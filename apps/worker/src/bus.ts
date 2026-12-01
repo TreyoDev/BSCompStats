@@ -34,7 +34,7 @@ export interface ScoreUpdate {
 }
 
 export interface RefreshRequest {
-  /** Restrict to one pool, or omit for everything tracked. */
+  /** Restrict to one pool, or omit for everything tracked. With `attempts`, that pool's maps only. */
   poolId?: string;
   playerIds?: string[];
   requestedBy?: string;

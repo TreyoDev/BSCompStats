@@ -1226,7 +1226,7 @@ export async function triggerRefresh(formData: FormData): Promise<void> {
     select: { playerId: true },
     distinct: ['playerId'],
   });
-  if (players.length) await requestAttempts(players.map((p) => p.playerId), actor.userId);
+  if (players.length) await requestAttempts(players.map((p) => p.playerId), actor.userId, poolId || undefined);
   revalidatePath('/t', 'layout');
 }
 

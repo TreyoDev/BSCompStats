@@ -1,7 +1,23 @@
 import { prisma, type AttemptEnd } from '@bscs/db';
-import { BL_END_TYPES, readReplayInfo, type BLAttempt, type ReplayInfo } from '@bscs/core/beatleader';
-import { client } from './sync.js';
+import {
+  BeatLeaderClient,
+  BL_END_TYPES,
+  readReplayInfo,
+  type BLAttempt,
+  type ReplayInfo,
+} from '@bscs/core/beatleader';
+import { config } from './config.js';
 import { log } from './log.js';
+
+/**
+ * Its own client, one request at a time. BeatLeader holds /map/scorestats to a
+ * few dozen calls per ten seconds per address and answers the rest with 429;
+ * the client waits out each Retry-After holding its slot. On the client the
+ * score poll uses, a forced sync of a tournament's players filled every slot
+ * with those waits, and polls that take 20s took an hour and a half - a pool
+ * made meanwhile showed none of the scores set before it.
+ */
+const client = new BeatLeaderClient({ baseUrl: config.BEATLEADER_API_URL, concurrency: 1, maxRetries: 8 });
 
 /**
  * The runs behind the leaderboard: fails, restarts, quits and every clear,
@@ -30,11 +46,65 @@ export interface AttemptSyncOptions {
   /** Only these players, and now, whatever the schedule says. */
   playerIds?: string[];
   force?: boolean;
+  /** Only these pools' maps. Omitted, every pool's. */
+  poolIds?: string[];
 }
 
-export async function syncAttempts(
-  options: AttemptSyncOptions = {},
-): Promise<{ players: number; written: number; hidden: number }> {
+export interface AttemptSyncResult {
+  players: number;
+  written: number;
+  hidden: number;
+}
+
+/**
+ * One sync at a time. A request made while one runs waits for it, merged with
+ * any others waiting into one: their players together, their pools together
+ * (all maps if any asked for all). Every refresh on a pool page asks for a
+ * whole tournament's runs; run side by side, six of them in half an hour held
+ * BeatLeader's limit for hours.
+ */
+let running: Promise<unknown> | null = null;
+let waiting: { options: AttemptSyncOptions; result: Promise<AttemptSyncResult> } | null = null;
+
+export function syncAttempts(options: AttemptSyncOptions = {}): Promise<AttemptSyncResult> {
+  if (!running) return start(options);
+  // The scheduled pass has nothing to add to one already running; it comes round again.
+  if (!options.force) return Promise.resolve({ players: 0, written: 0, hidden: 0 });
+  if (waiting) {
+    waiting.options = mergeOptions(waiting.options, options);
+    return waiting.result;
+  }
+  const entry = { options } as { options: AttemptSyncOptions; result: Promise<AttemptSyncResult> };
+  entry.result = running.then(
+    () => undefined,
+    () => undefined,
+  ).then(() => {
+    waiting = null;
+    return start(entry.options);
+  });
+  waiting = entry;
+  return entry.result;
+}
+
+function start(options: AttemptSyncOptions): Promise<AttemptSyncResult> {
+  const run = runSync(options);
+  running = run;
+  void run.finally(() => {
+    if (running === run) running = null;
+  }).catch(() => {});
+  return run;
+}
+
+/** Two forced requests as one. Unforced ones never wait, so are never merged. */
+export function mergeOptions(a: AttemptSyncOptions, b: AttemptSyncOptions): AttemptSyncOptions {
+  return {
+    playerIds: a.playerIds && b.playerIds ? [...new Set([...a.playerIds, ...b.playerIds])] : undefined,
+    force: true,
+    poolIds: a.poolIds && b.poolIds ? [...new Set([...a.poolIds, ...b.poolIds])] : undefined,
+  };
+}
+
+async function runSync(options: AttemptSyncOptions): Promise<AttemptSyncResult> {
   const now = Date.now();
   const players = await prisma.player.findMany({
     where: {
@@ -62,6 +132,7 @@ export async function syncAttempts(
   // Every map in any pool: the runs worth having are on maps people are
   // preparing for. Their history elsewhere is another matter and another size.
   const poolMaps = await prisma.poolMap.findMany({
+    where: options.poolIds ? { poolId: { in: options.poolIds } } : undefined,
     select: { leaderboardId: true },
     distinct: ['leaderboardId'],
   });
@@ -99,7 +170,8 @@ export async function syncAttempts(
             // No pool maps at all leaves visibility unknown, not proven.
             attemptsPublic: visible,
             attemptsCheckedAt: new Date(),
-            attemptsSyncedAt: new Date(),
+            // One pool's maps is not all of them: the scheduled pass still owes the rest.
+            ...(options.poolIds ? {} : { attemptsSyncedAt: new Date() }),
           },
         });
       }

@@ -119,12 +119,12 @@ export async function requestRefresh(poolId?: string, requestedBy?: string): Pro
   }
 }
 
-/** Ask the worker to pull these players' recorded runs from BeatLeader now. */
-export async function requestAttempts(playerIds: string[], requestedBy?: string): Promise<void> {
+/** Ask the worker to pull these players' recorded runs from BeatLeader now: on one pool's maps, or every pool's. */
+export async function requestAttempts(playerIds: string[], requestedBy?: string, poolId?: string): Promise<void> {
   try {
     await getPublisher().publish(
       CHANNELS.refreshRequest,
-      JSON.stringify({ playerIds, requestedBy, attempts: true }),
+      JSON.stringify({ playerIds, requestedBy, attempts: true, poolId }),
     );
   } catch {
     // The two-hourly sync will get there regardless.

@@ -140,7 +140,8 @@ async function main(): Promise<void> {
       const request = JSON.parse(raw) as RefreshRequest;
       if (request.attempts && request.playerIds?.length) {
         log.info(`attempts requested for ${request.playerIds.length} player(s)`);
-        void syncAttempts({ playerIds: request.playerIds, force: true })
+        const poolIds = request.poolId ? [request.poolId] : undefined;
+        void syncAttempts({ playerIds: request.playerIds, force: true, poolIds })
           .then((r) => log.info(`attempts: ${r.written} new runs, ${r.hidden} private`))
           .catch((err) => log.error('requested attempts sync failed', err));
         return;
