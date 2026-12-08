@@ -444,6 +444,7 @@ function toTeamView(team: {
   color: string;
   colorSecondary: string | null;
   logo: string | null;
+  adHoc?: boolean;
   members: Array<{
     available: boolean;
     player: { id: string; name: string; avatar: string | null; beatLeaderId: string; taPlatformId: string | null };
@@ -465,7 +466,9 @@ function toTeamView(team: {
       .filter((m) => everyone || m.available)
       .map((m) => ({
         ...shownAs({ id: m.player.id, name: m.player.name, avatar: m.player.avatar }, aliases),
-        replays: (aliases.get(m.player.id)?.replays ?? []).map((r) => r.ref),
+        // A custom match's team (ad hoc) only lends players: their replays are shown under their own teams, and an
+        // overlay listing them here as well had every one twice.
+        replays: team.adHoc ? [] : (aliases.get(m.player.id)?.replays ?? []).map((r) => r.ref),
         sabers,
         beatLeaderId: m.player.beatLeaderId,
         taPlatformId: m.player.taPlatformId,
