@@ -7,8 +7,14 @@ import { Panel } from '@/components/ui';
 /** Only a path on this site: "/x?y", never "//elsewhere" or "https://elsewhere". */
 const safeNext = (next: string | undefined) => (next && /^\/(?![\/\\])/.test(next) && !next.includes('\n') ? next : '/');
 
-export default async function SignInPage({ searchParams }: { searchParams: Promise<{ next?: string }> }) {
-  const next = safeNext((await searchParams).next);
+export default async function SignInPage({ searchParams }: { searchParams: Promise<{ next?: string; error?: string }> }) {
+  const query = await searchParams;
+  const next = safeNext(query.next);
+  const problem = !query.error
+    ? null
+    : query.error === 'OAuthAccountNotLinked'
+      ? 'That sign-in already belongs to another account here that could not be joined to this one (this account already has a sign-in of that kind). Ask a site admin to sort it out.'
+      : 'Signing in did not work. Try again; if it keeps happening, tell a site admin.';
   const user = await currentUser();
   const none = !hasDiscordAuth && !hasBeatLeaderAuth;
 
@@ -25,6 +31,7 @@ export default async function SignInPage({ searchParams }: { searchParams: Promi
         </p>
       </div>
 
+      {problem && <p className="mb-4 rounded-lg border border-red-400/40 bg-red-500/10 px-3 py-2 text-sm text-lose">{problem}</p>}
       <Panel>
         {none ? (
           <div className="space-y-3 text-sm text-muted">

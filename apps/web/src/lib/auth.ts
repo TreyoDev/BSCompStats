@@ -3,7 +3,9 @@ import { PrismaAdapter } from '@auth/prisma-adapter';
 import Discord from 'next-auth/providers/discord';
 import type { OAuthConfig } from 'next-auth/providers';
 import { prisma } from '@bscs/db';
+import { cookies } from 'next/headers';
 import { env, bootstrapAdmins, hasBeatLeaderAuth, hasDiscordAuth } from './env';
+import { mergeUsers } from './merge-users';
 
 /**
  * BeatLeader as an OAuth provider.
@@ -75,6 +77,30 @@ export const authConfig: NextAuthConfig = {
   secret: env.AUTH_SECRET,
   pages: { signIn: '/signin' },
   callbacks: {
+    /**
+     * Linking a sign-in that already has an account of its own (asked for while signed in: "Link BeatLeader" after
+     * signing in with Discord, by someone who signed in with BeatLeader before). Auth.js refuses that outright
+     * (OAuthAccountNotLinked) and the link did nothing. The person has just proved they own both accounts, so the
+     * two become one before Auth.js looks: everything the other account had moves to the one they are signed in to.
+     */
+    async signIn({ account }) {
+      try {
+        if (!account?.provider || !account.providerAccountId) return true;
+        const jar = await cookies();
+        const token = jar.get('__Secure-authjs.session-token')?.value ?? jar.get('authjs.session-token')?.value;
+        if (!token) return true;
+        const here = await prisma.session.findUnique({ where: { sessionToken: token }, select: { userId: true, expires: true } });
+        if (!here || here.expires < new Date()) return true;
+        const owner = await prisma.account.findUnique({
+          where: { provider_providerAccountId: { provider: account.provider, providerAccountId: account.providerAccountId } },
+          select: { userId: true },
+        });
+        if (owner && owner.userId !== here.userId) await mergeUsers(owner.userId, here.userId, account.provider);
+      } catch (err) {
+        console.error('[auth] could not merge two accounts of one person', err);
+      }
+      return true;
+    },
     async session({ session, user }) {
       if (session.user) {
         session.user.id = user.id;
