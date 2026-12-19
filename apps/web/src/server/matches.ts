@@ -438,7 +438,7 @@ export async function loadMatch(matchId: string): Promise<MatchView | null> {
   };
 }
 
-function toTeamView(team: {
+export function toTeamView(team: {
   id: string;
   name: string;
   color: string;
