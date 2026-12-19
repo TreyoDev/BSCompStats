@@ -233,6 +233,7 @@ export class FreeRoom {
     room.message = null;
     this.ta.playSong(this.session.taTournament, room.params, room.players.map((p) => p.guid));
     markPlayed(room.players.map((p) => p.guid), room.params.beatmap!.levelId);
+    void this.session.publish(); // who has played what is part of the published state
     room.startedAt = Date.now();
     room.phase = 'playing';
     this.watch();

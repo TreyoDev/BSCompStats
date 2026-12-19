@@ -41,6 +41,8 @@ export function markPlayed(guids: readonly string[], levelId: string): void {
     if (guid && mark(guid, norm(levelId)) && store) void store.add(guid, norm(levelId)).catch(() => {});
   }
 }
+/** The level ids (lower case) a connection has been started on: published with the connected players. */
+export const playedBy = (guid: string): string[] => [...(playedOn.get(guid) ?? [])].sort();
 export const playedBefore = (guid: string | null, levelId: string): boolean => !!guid && !!playedOn.get(guid)?.has(norm(levelId));
 /** The players (of those given) whose game would be started on a map it has already played on this connection. */
 export function replaying<T extends { guid: string | null }>(players: readonly T[], levelId: string): T[] {

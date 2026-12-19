@@ -29,6 +29,7 @@ import {
 import { getPublisher } from '../bus.js';
 import { log } from '../log.js';
 import { FreeRoom } from './room.js';
+import { playedBy } from './repeat-map.js';
 import { MapRuns } from './runs.js';
 
 /** The stored half of a link: what an organiser set, and the sign-in. */
@@ -395,6 +396,7 @@ export class TaSession {
             ? (roster.byId.get(u.platformId) ?? roster.byName.get(u.name.trim().toLowerCase()) ?? null)
             : null,
         isMock: u.isMock,
+        played: playedBy(u.guid),
       }))
       .sort((a, b) => a.kind.localeCompare(b.kind) * -1 || a.name.localeCompare(b.name));
 

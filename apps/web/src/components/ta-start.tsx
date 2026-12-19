@@ -33,6 +33,11 @@ export interface TaLinkSummary {
   message: string | null;
   /** Roster players connected to the TA tournament right now. */
   connected: string[];
+  /**
+   * By roster player: the maps (level ids, lower case) their game has been started on since they opened
+   * TournamentAssistant. Played again on one of them, the game would probably drop straight out of the song.
+   */
+  played?: Record<string, string[]>;
   /** The TA tournament players join in game. */
   tournamentName: string | null;
 }
@@ -118,6 +123,49 @@ export function TaStart({
     </p>
   );
   const lineup = [match.teamA.id, match.teamB.id].flatMap((id) => planned.lineups[id] ?? []).filter(visible);
+  // Who, of the lineups, has already played this map since opening TournamentAssistant: each of them has to close and
+  // reopen it in game before the map is played (again), or their game drops straight out of the song.
+  const levelId = `custom_level_${planned.map.hash}`.toLowerCase();
+  const inTa = new Set(link?.connected ?? []);
+  const stale = new Set(lineup.filter((id) => inTa.has(id) && link?.played?.[id]?.includes(levelId)));
+  const names = (ids: string[]) => ids.map(playerName).join(', ');
+  /** Staff's list for a replay: who still has to reopen TournamentAssistant, who is away doing so, who is back. */
+  const reopen = (always: boolean) => {
+    if (!staff || link?.phase !== 'ready' || !lineup.length || (!always && !stale.size)) return null;
+    const away = lineup.filter((id) => !inTa.has(id));
+    const fresh = lineup.filter((id) => inTa.has(id) && !stale.has(id));
+    return (
+      <div className="space-y-0.5 rounded border border-warn/30 bg-warn/5 px-2 py-1.5 text-xs">
+        <p className="text-muted">
+          To play this map again, each player first closes and reopens TournamentAssistant in game (leave the tournament and join it again):
+        </p>
+        <p className="flex flex-wrap gap-x-3 gap-y-0.5">
+          {lineup.map((id) =>
+            stale.has(id) ? (
+              <span key={id} className="font-medium text-warn" title="Already played this map since opening TournamentAssistant: has to leave and rejoin">
+                ↻ {playerName(id)}: not yet
+              </span>
+            ) : inTa.has(id) ? (
+              <span key={id} className="text-green-300" title="Back in TournamentAssistant on a new connection: good to go">
+                ● {playerName(id)}: done
+              </span>
+            ) : (
+              <span key={id} className="text-lose" title="Not connected to the TA tournament right now">
+                ○ {playerName(id)}: not in TA
+              </span>
+            ),
+          )}
+        </p>
+        <p className="text-muted">
+          {stale.size > 0
+            ? `Still to leave and rejoin: ${names([...stale])}.`
+            : away.length > 0
+              ? `Waiting for ${names(away)} to come back.`
+              : `Everyone is back (${names(fresh)}).`}
+        </p>
+      </div>
+    );
+  };
 
   if (!start) {
     if (!isNext || planned.scoresClosed) return null;
@@ -156,6 +204,7 @@ export function TaStart({
             ))}
           </p>
         )}
+        {reopen(false)}
       </div>
     );
   }
@@ -219,6 +268,8 @@ export function TaStart({
       {/* before the start (a player already played this map) and during the song (a game dropped straight out) */}
       {(phase === 'ready' || phase === 'playing') && status?.message && <p className="text-xs text-warn">{status.message}</p>}
       {phase === 'ready' && !staff && <p className="text-xs text-muted">Everyone has the map. An organiser starts the song.</p>}
+      {/* after the song (a replay may follow), and while a start waits: who has reopened TournamentAssistant, who not */}
+      {phase !== 'playing' && phase !== 'loading' && reopen(phase === 'finished')}
       {phase === 'error' && <p className="text-xs text-lose">{status?.message || 'TournamentAssistant could not start the map.'}</p>}
       {phase === 'finished' && staff && (
         <p className="text-xs text-muted">The scores below came from TournamentAssistant. The map was left open: check them, then close it.</p>

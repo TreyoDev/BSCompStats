@@ -200,6 +200,7 @@ export default async function MatchPage({
       phase: !link ? 'none' : !link.enabled ? 'off' : !state ? 'noWorker' : state.phase,
       message: state?.message ?? null,
       connected: (state?.users ?? []).flatMap((u) => (u.playerId ? [u.playerId] : [])),
+      played: Object.fromEntries((state?.users ?? []).flatMap((u) => (u.playerId && u.played?.length ? [[u.playerId, u.played]] : []))),
       tournamentName: state?.tournament?.name ?? link?.taTournamentName ?? null,
     };
   }

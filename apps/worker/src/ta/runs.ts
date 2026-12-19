@@ -457,6 +457,7 @@ export class MapRuns {
     // One command to everyone, so they start together.
     this.ta.playSong(this.session.taTournament, run.params, run.slots.map((s) => s.guid!));
     markPlayed(run.slots.map((s) => s.guid!), run.params.beatmap!.levelId);
+    void this.session.publish(); // who has played what is part of the published state
     run.startedAt = Date.now();
     run.phase = 'playing';
     run.scores.clear();

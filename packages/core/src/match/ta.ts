@@ -272,6 +272,12 @@ export interface TaUser {
   /** The roster player this is, where one matches (TA id, else BeatLeader id, else name). */
   playerId: string | null;
   isMock: boolean;
+  /**
+   * The maps (level ids, lower case) this game has been started on since the player opened TournamentAssistant:
+   * started on one of them again it would probably drop straight out of the song, until the player closes and
+   * reopens TournamentAssistant in game (which makes them a new connection, with nothing played).
+   */
+  played?: string[];
 }
 
 export interface TaTournamentSummary {
