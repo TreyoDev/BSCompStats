@@ -39,6 +39,14 @@ describe('deciding a map', () => {
     );
   });
 
+  it('gives a run at 0% no points, and a team of them none either', () => {
+    const result = mapResult([run('A', 'a1', 0), run('A', 'a2', 0), run('B', 'b1', 0.97), run('B', 'b2', 0)], ['A', 'B'], POINTS, 0.97);
+    expect(result.teams.A!.points).toBe(0);
+    expect(result.teams.A!.runs.every((r) => r.points === 0)).toBe(true);
+    expect(result.teams.B!.runs.find((r) => r.playerId === 'b1')!.points).toBeCloseTo(DEFAULT_POINTS_CURVE.perfectPoints, 9);
+    expect(result.teams.B!.points).toBeCloseTo(DEFAULT_POINTS_CURVE.perfectPoints / 2, 9);
+  });
+
   it('never lets the perfect accuracy decide who wins, only how big the points are', () => {
     for (const perfect of [0.9, 0.95, 0.99, null]) {
       expect(mapResult(carried, ['A', 'B'], POINTS, perfect).winnerId).toBe('A');

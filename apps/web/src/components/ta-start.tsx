@@ -94,7 +94,7 @@ export function TaStart({
   const taPage = `/t/${match.tournament.slug}/ta`;
 
   const button = (
-    step: 'start' | 'play' | 'restart' | 'cancel',
+    step: 'start' | 'play' | 'playAnyway' | 'restart' | 'cancel',
     label: string,
     variant: 'primary' | 'ghost',
     title: string,
@@ -171,6 +171,7 @@ export function TaStart({
   }
   const players = (status?.players ?? []).filter((p) => visible(p.playerId));
   const phase = status?.phase;
+  const replaying = (status?.replaying?.length ?? 0) > 0;
   return (
     <div className="space-y-2 rounded-lg border border-accent/30 bg-accent/5 p-2.5">
       <div className="flex flex-wrap items-center gap-2 text-xs">
@@ -202,19 +203,27 @@ export function TaStart({
         )}
       </div>
       {linkWarning}
-      {phase === 'ready' && staff && (
+      {phase === 'ready' && staff && !replaying && (
         <div className="flex flex-wrap items-center gap-3">
           {button('play', 'Start song', 'primary', 'Start the song for every player at the same moment')}
           <span className="text-xs text-muted">Everyone has the map. Press when the players are in their headsets and ready.</span>
         </div>
       )}
-      {phase === 'ready' && status?.message && <p className="text-xs text-warn">{status.message}</p>}
+      {/* someone already played this map on their TA connection: the song waits for them to reconnect, or for staff */}
+      {phase === 'ready' && staff && replaying && (
+        <div className="flex flex-wrap items-center gap-3">
+          {button('playAnyway', 'Start anyway', 'ghost', 'Start the song for every player now, without waiting for anyone to reopen TournamentAssistant')}
+          <span className="text-xs text-muted">Held back: see below. The map loads again by itself when they are back in TournamentAssistant.</span>
+        </div>
+      )}
+      {/* before the start (a player already played this map) and during the song (a game dropped straight out) */}
+      {(phase === 'ready' || phase === 'playing') && status?.message && <p className="text-xs text-warn">{status.message}</p>}
       {phase === 'ready' && !staff && <p className="text-xs text-muted">Everyone has the map. An organiser starts the song.</p>}
       {phase === 'error' && <p className="text-xs text-lose">{status?.message || 'TournamentAssistant could not start the map.'}</p>}
       {phase === 'finished' && staff && (
         <p className="text-xs text-muted">The scores below came from TournamentAssistant. The map was left open: check them, then close it.</p>
       )}
-      {status && phase !== 'error' && status.message && <p className="text-xs text-muted">{status.message}</p>}
+      {status && phase !== 'error' && phase !== 'ready' && phase !== 'playing' && status.message && <p className="text-xs text-muted">{status.message}</p>}
       {players.length > 0 && (
         <ul className="grid gap-x-4 gap-y-0.5 text-xs sm:grid-cols-2">
           {players.map((p) => (

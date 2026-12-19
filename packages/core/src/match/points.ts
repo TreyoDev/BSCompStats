@@ -11,12 +11,17 @@ import { z } from 'zod';
  * averaging, never after:
  *
  *   raw(acc)    = 1 / ((1 + padding) - acc) + slope * acc
- *   points(acc) = perfectPoints * raw(acc) / raw(perfectAcc)
+ *   points(acc) = perfectPoints * (raw(acc) - raw(0)) / (raw(perfectAcc) - raw(0))
  *
  * The first term climbs steeply towards 100% (padding keeps it finite and
  * decides how steep); the second keeps lower accuracies from flattening out
  * entirely. `perfectAcc` is what a "perfect" score on the map is - set per
  * map by the organisers - and a score there is worth `perfectPoints`.
+ *
+ * raw(0) is taken off both sides (Wynttter, 2026-12) so that 0% is worth 0
+ * points; dividing by raw(perfectAcc) alone left 0% worth a little over 1% of
+ * the perfect points. Points are a straight-line function of raw, so a mean of
+ * points is the points of the mean raw, and who wins a map does not change.
  *
  * The perfect accuracy only scales a map's points. Both teams on a map share
  * it, so it never decides who wins the map; it is there so that the number a
@@ -46,14 +51,22 @@ export function rawCurve(acc: number, curve: Pick<PointsCurve, 'padding' | 'slop
   return 1 / (1 + curve.padding - a) + curve.slope * a;
 }
 
-/** What makes this map's perfect accuracy worth `perfectPoints`. */
+/**
+ * What makes this map's perfect accuracy worth `perfectPoints`: points per
+ * unit of raw above raw(0). Only meaningful for a perfect accuracy above 0.
+ */
 export function mapScale(perfectAcc: number, curve: PointsCurve): number {
-  return curve.perfectPoints / rawCurve(perfectAcc, curve);
+  return curve.perfectPoints / (rawCurve(perfectAcc, curve) - rawCurve(0, curve));
+}
+
+/** Match points for a raw curve value (or a mean of them) on a map with this scale. 0% is 0 points. */
+export function pointsForRaw(raw: number, scale: number, curve: Pick<PointsCurve, 'padding' | 'slope'>): number {
+  return scale * (raw - rawCurve(0, curve));
 }
 
 /** Match points for an accuracy (0..1) on a map with this perfect accuracy. */
 export function matchPoints(acc: number, perfectAcc: number, curve: PointsCurve): number {
-  return mapScale(perfectAcc, curve) * rawCurve(acc, curve);
+  return pointsForRaw(rawCurve(acc, curve), mapScale(perfectAcc, curve), curve);
 }
 
 /**
@@ -76,5 +89,5 @@ export function accuracyForRaw(raw: number, curve: Pick<PointsCurve, 'padding' |
 
 /** The accuracy that earns these points on this map. Null past what 100% earns. */
 export function accuracyForPoints(points: number, perfectAcc: number, curve: PointsCurve): number | null {
-  return accuracyForRaw(points / mapScale(perfectAcc, curve), curve);
+  return accuracyForRaw(points / mapScale(perfectAcc, curve) + rawCurve(0, curve), curve);
 }

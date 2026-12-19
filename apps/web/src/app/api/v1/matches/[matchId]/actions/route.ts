@@ -44,7 +44,8 @@ export const dynamic = 'force-dynamic';
  *
  * TA mode (staff only; see docs/api.md):
  *   startMap         { matchMapId }                  load the next map in TournamentAssistant for its lineup players
- *   playMap          { matchMapId }                  start the song for all of them, once TA reports them ready
+ *   playMap          { matchMapId, anyway? }         start the song for all of them, once TA reports them ready (`anyway`: also
+ *                                                    when status.replaying lists players who would drop out of the song)
  *   restartMap       { matchMapId }                  load again after a failed or aborted start
  *   cancelStart      { matchMapId }                  take the request back; players return to the menu
  *
@@ -100,6 +101,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ mat
         }
         const before = await matchForApi(matchId, actor);
         const step = before.pending;
+        if (before.state === 'COMPLETE') throw new ApiError(409, 'This match is complete. Reopen it to pick or ban.');
         if (!step) throw new ApiError(409, 'Pick and ban is finished.');
         if (step.waitingForPoolMapId) throw new ApiError(409, 'The picked map has to be played (scores closed) before the next step.');
         if (step.type.toLowerCase() !== body.action) throw new ApiError(409, `The next step is a ${step.type.toLowerCase()}, not a ${body.action}.`);
@@ -185,7 +187,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ mat
         ta(await cancelMapStart(matchId, str('matchMapId')));
         break;
       case 'playMap':
-        ta(await playMapInTa(matchId, str('matchMapId')));
+        ta(await playMapInTa(matchId, str('matchMapId'), body.anyway === true));
         break;
       case 'reopen':
         await run(() => reopenMatch(form({})));

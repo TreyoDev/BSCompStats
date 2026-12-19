@@ -130,6 +130,9 @@ async function main() {
   await prisma.account.create({ data: { userId: captainMaroon.id, type: 'oauth', provider: 'discord', providerAccountId: '111122223333444455' } });
 
   const teams: Record<string, { id: string; players: Record<string, string> }> = {};
+  // player id -> BeatLeader id, as mock-from-public.ts writes it: the rehearsal's fake TA players
+  // (ta-server/tools/players-from-fixture.ts) join TA under these
+  const playerIds: Record<string, string> = {};
   let bl = 76561190000000000n;
   for (const t of TEAMS) {
     const team = await prisma.team.create({ data: { divisionId: division.id, name: t.name, color: t.color, colorSecondary: t.colorSecondary } });
@@ -144,6 +147,7 @@ async function main() {
         data: { teamId: team.id, playerId: p.id, order: i, role: i === 0 ? 'CAPTAIN' : 'PLAYER' },
       });
       players[name] = p.id;
+      playerIds[p.id] = String(bl);
     }
     teams[t.name] = { id: team.id, players };
   }
@@ -250,6 +254,7 @@ async function main() {
     sideTournament: { id: sideCup.id, slug: sideCup.slug },
     users: { admin: admin.id, organiser: organiser.id, captainMaroon: captainMaroon.id, captainWhite: captainWhite.id, viewer: viewer.id, outsider: outsider.id },
     teams,
+    players: playerIds,
     pools: { group: groupPool, playoffs: playoffPool, finals: finalsPool },
     bracket: { id: bracket.id, nodes: bracket.nodes },
     keys,

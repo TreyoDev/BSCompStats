@@ -821,8 +821,19 @@ function RoomPanel({ room, hidden }: { room: TaRoom; hidden: React.ReactNode }) 
           {(room.phase === 'ready' || room.phase === 'finished') && (
             <form action={taRoomPlay}>
               {hidden}
-              <Button type="submit" className="h-8 text-xs">
-                {room.phase === 'finished' ? 'Play it again' : 'Start song'}
+              {/* someone already played this map on their TA connection: their game would drop out of the song */}
+              {room.replaying?.length ? <input type="hidden" name="anyway" value="1" /> : null}
+              <Button
+                type="submit"
+                className="h-8 text-xs"
+                variant={room.replaying?.length ? 'ghost' : undefined}
+                title={
+                  room.replaying?.length
+                    ? `${room.replaying.join(', ')} already played this map since opening TournamentAssistant and will probably drop straight out. Better: have them close and reopen TournamentAssistant in game, then load the map again.`
+                    : undefined
+                }
+              >
+                {room.replaying?.length ? 'Start anyway' : room.phase === 'finished' ? 'Play it again' : 'Start song'}
               </Button>
             </form>
           )}
@@ -837,6 +848,12 @@ function RoomPanel({ room, hidden }: { room: TaRoom; hidden: React.ReactNode }) 
       flush
     >
       {room.message && <p className="px-4 pt-3 text-sm text-warn">{room.message}</p>}
+      {room.replaying?.length ? (
+        <p className="px-4 pt-3 text-sm text-warn">
+          {room.replaying.join(', ')} already played this map since opening TournamentAssistant: {room.replaying.length === 1 ? 'that game' : 'those games'} will
+          probably drop straight back out of the song. Have them close and reopen TournamentAssistant in game, then load the map again. Or start anyway.
+        </p>
+      ) : null}
       <table className="w-full text-sm">
         <thead>
           <tr className="text-left text-[10px] uppercase tracking-wider text-faint">

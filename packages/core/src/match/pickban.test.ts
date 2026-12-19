@@ -238,3 +238,45 @@ describe('a pool with its own pick/ban order', () => {
     expect(parsePickBanSequence([{ actor: 'NOBODY', action: 'PICK' }])).toBeNull();
   });
 });
+
+describe('a match closed before its pick/ban finished', () => {
+  // Treyo inbox #29: closing a match after one song still offered the next pick/ban, also after a hard refresh.
+  // Completing a match closes every map's scores, and under play-each-pick a closed map is what opens the next step.
+  const eachPick = { ...MSU_DUOS_FORMAT, playOrder: 'PLAY_EACH_PICK' as const };
+  const afterOneSong = (matchClosed: boolean): PickBanContext => {
+    const ctx: PickBanContext = { ...base(), format: eachPick };
+    const pick = prepareAction(ctx, { teamId: 'maroon', poolMapId: 'madeleine' });
+    return { ...ctx, actions: [pick], playedPoolMapIds: ['madeleine'], matchClosed };
+  };
+
+  it('while still open, the played pick lets the next step open (what the closed match must not do)', () => {
+    const step = currentStep(afterOneSong(false));
+    expect(step).not.toBeNull();
+    expect(step!.waitingForPoolMapId).toBeNull();
+  });
+
+  it('offers no step and takes no pick or ban once closed', () => {
+    const ctx = afterOneSong(true);
+    expect(currentStep(ctx)).toBeNull();
+    let thrown: unknown;
+    try {
+      prepareAction(ctx, { teamId: 'white', poolMapId: 'casino' });
+    } catch (err) {
+      thrown = err;
+    }
+    expect(thrown).toBeInstanceOf(PickBanError);
+    expect((thrown as PickBanError).code).toBe('MATCH_COMPLETE');
+  });
+
+  it('keeps the maps it played and gains no tiebreaker: its pick/ban never finished', () => {
+    const ctx = afterOneSong(true);
+    expect(isComplete(ctx)).toBe(false);
+    expect(resolveMapPlan(ctx).map((m) => m.poolMapId)).toEqual(['madeleine']);
+  });
+
+  it('a match closed after its whole pick/ban still has its tiebreaker', () => {
+    const ctx = { ...playScrim(), matchClosed: true };
+    expect(isComplete(ctx)).toBe(true);
+    expect(resolveMapPlan(ctx).at(-1)).toMatchObject({ poolMapId: 'girlsnight', isTiebreaker: true });
+  });
+});

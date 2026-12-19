@@ -381,7 +381,7 @@ export default async function MatchPage({
                 : 'Complete'
             }
             actions={
-              can(actor, 'UNDO_ACTION') && match.actions.length > 0 ? (
+              match.state !== 'COMPLETE' && can(actor, 'UNDO_ACTION') && match.actions.length > 0 ? (
                 <form action={undoLastAction}>
                   <input type="hidden" name="matchId" value={match.id} />
                   <Button variant="ghost" type="submit">
@@ -538,17 +538,19 @@ export default async function MatchPage({
                   {can(actor, 'MANAGE_TOURNAMENT') && (
                     <form action={match.state === 'COMPLETE' ? reopenMatch : completeMatch}>
                       <input type="hidden" name="matchId" value={match.id} />
-                      <Button
-                        variant={match.state === 'COMPLETE' ? 'ghost' : 'primary'}
-                        type="submit"
-                        title={
-                          match.state === 'COMPLETE'
-                            ? 'Unfreeze so scores can be corrected'
-                            : 'Freeze the result - later practice on these maps will not change it'
-                        }
-                      >
-                        {match.state === 'COMPLETE' ? 'Reopen' : 'Complete match'}
-                      </Button>
+                      {match.state === 'COMPLETE' ? (
+                        <Button variant="ghost" type="submit" title="Unfreeze so scores can be corrected">
+                          Reopen
+                        </Button>
+                      ) : (
+                        <ConfirmButton
+                          question={`Complete ${match.name} now, at ${match.scoreboard.a} : ${match.scoreboard.b}?\n\nThe result is final and the bracket moves on. A map being loaded or played in TournamentAssistant is stopped, and maps not played yet are closed.`}
+                          title="Freeze the result - later practice on these maps will not change it"
+                          className="inline-flex h-9 shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-lg bg-accent px-3 text-sm font-semibold text-surface shadow-[0_6px_16px_-8px_var(--color-accent)] transition hover:brightness-110"
+                        >
+                          Complete match
+                        </ConfirmButton>
+                      )}
                     </form>
                   )}
                 </div>

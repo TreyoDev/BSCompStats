@@ -23,9 +23,28 @@ describe('the match points curve', () => {
   it('matches the formula worked by hand', () => {
     // Brown Eyes (Hard), max score 398,469, perfect 99.5%: 370,000 is 92.855%.
     // raw = 1/(1.03 - 0.928554) + 80 * 0.928554 = 9.85768 + 74.28432
+    // points = 100 * (raw(acc) - raw(0)) / (raw(0.995) - raw(0)), raw(0) = 1/1.03
     const acc = 370_000 / 398_469;
     expect(rawCurve(acc, curve)).toBeCloseTo(1 / (1.03 - acc) + 80 * acc, 12);
-    expect(matchPoints(acc, 0.995, curve)).toBeCloseTo(77.7856, 3);
+    const raw = (a: number) => 1 / (1.03 - a) + 80 * a;
+    expect(matchPoints(acc, 0.995, curve)).toBeCloseTo((100 * (raw(acc) - raw(0))) / (raw(0.995) - raw(0)), 9);
+    expect(matchPoints(acc, 0.995, curve)).toBeCloseTo(77.5844, 3);
+  });
+
+  it('is worth nothing at 0%, on any map and any curve', () => {
+    // calculator.png: a map whose perfect score is 97.49%, worth 10 points, showed 0.10 points for 0%.
+    const ten = { ...curve, perfectPoints: 10 };
+    expect(matchPoints(0, 0.9749, ten)).toBe(0);
+    expect(matchPoints(0.9749, 0.9749, ten)).toBeCloseTo(10, 9);
+    for (const c of [curve, { padding: 0.01, slope: 0, perfectPoints: 50 }, { padding: 1, slope: 150, perfectPoints: 7 }]) {
+      for (const perfect of [0.5, 0.9, 0.97, 1]) {
+        expect(matchPoints(0, perfect, c)).toBe(0);
+        expect(matchPoints(perfect, perfect, c)).toBeCloseTo(c.perfectPoints, 9);
+        expect(matchPoints(0.01, perfect, c)).toBeGreaterThan(0);
+      }
+    }
+    // and 0 points is 0% when run backwards
+    expect(accuracyForPoints(0, 0.9749, ten)).toBe(0);
   });
 
   it('climbs faster the nearer it gets to 100%', () => {

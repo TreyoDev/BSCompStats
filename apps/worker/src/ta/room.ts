@@ -1,7 +1,9 @@
 import { parseSongRef, taCountedScore, taHalvedByNoFail, type TaDifficulty, type TaOptions, type TaPlayerState, type TaRoom } from '@bscs/core/match';
 import { Push_SongFinished_CompletionType, Response_ResponseType, type GameplayParameters, type Push_SongFinished, type RealtimeScore } from 'moons-ta-client';
 import { log } from '../log.js';
-import { DIFFICULTY, gameplayParams, markPlayed } from './runs.js';
+import { markPlayed, replayWarning, replaying } from './repeat-map.js';
+import { dropLeftoverMatches } from './leftover.js';
+import { DIFFICULTY, gameplayParams } from './runs.js';
 import type { TaSession } from './session.js';
 
 const LOAD_TIMEOUT_MS = 120_000;
@@ -97,6 +99,9 @@ export class FreeRoom {
       message: room.message,
       song: { key: room.song.key, hash: room.song.hash, name: room.song.name, mapper: room.song.mapper, difficulty: room.song.difficulty, characteristic: room.song.characteristic, duration: room.song.duration },
       startedAt: room.startedAt,
+      ...(room.phase === 'ready' || room.phase === 'finished'
+        ? { replaying: replaying(room.players, room.params.beatmap!.levelId).filter((p) => here.has(p.guid)).map((p) => p.name) }
+        : {}),
       players: room.players.map((p) => {
         const f = room.finished.get(p.guid);
         const rt = room.scores.get(p.guid);
@@ -181,6 +186,7 @@ export class FreeRoom {
     const guids = room.players.map((p) => p.guid);
     try {
       const self = this.ta.stateManager.getSelfGuid();
+      await dropLeftoverMatches(this.ta, tournament, guids, this.session.slug);
       const made = await this.ta.createMatch(tournament, { guid: crypto.randomUUID(), leader: self, associatedUsers: [self, ...guids], selectedMap: undefined });
       const match = made.details.oneofKind === 'createMatch' ? made.details.createMatch.match : undefined;
       if (made.type !== Response_ResponseType.Success || !match) throw new Error('TournamentAssistant would not make a match for these players.');
@@ -209,7 +215,7 @@ export class FreeRoom {
   }
 
   /** Start the loaded song for everyone at once; with a finished room, play the same map again. */
-  async play(): Promise<void> {
+  async play(anyway = false): Promise<void> {
     const room = this.room;
     if (!room) throw new Error('Load a map into the free room first.');
     if (room.phase === 'loading') throw new Error('The map is still loading for the players.');
@@ -218,6 +224,9 @@ export class FreeRoom {
     const here = new Set(this.session.users().map((u) => u.guid));
     const gone = room.players.filter((p) => !here.has(p.guid));
     if (gone.length) throw new Error(`${gone.map((p) => p.name).join(', ')} left TournamentAssistant. Load the map again for whoever is here.`);
+    // the free room's reconnect is not seen by itself: the room is for the connections it was loaded for
+    const again = replaying(room.players, room.params.beatmap!.levelId);
+    if (again.length && !anyway) throw new Error(`${replayWarning(again.map((p) => p.name))} (After they reconnect, load the map again.)`);
     room.scores.clear();
     room.died.clear();
     room.finished.clear();
@@ -266,7 +275,9 @@ export class FreeRoom {
     const room = this.room;
     const guid = finished.player?.guid;
     if (!guid || room?.phase !== 'playing' || !room.players.some((p) => p.guid === guid)) return;
-    if (finished.matchId && room.taMatch && finished.matchId !== room.taMatch) return;
+    // (one under a match TA no longer has is ours all the same: see runs.ts onFinished)
+    if (finished.matchId && room.taMatch && finished.matchId !== room.taMatch
+      && this.ta.stateManager.getMatch(this.session.taTournament, finished.matchId)) return;
     room.finished.set(guid, finished);
     if (room.players.every((p) => room.finished.has(p.guid))) this.finish(room);
     else void this.session.publish();

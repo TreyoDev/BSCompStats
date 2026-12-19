@@ -287,7 +287,7 @@ export default async function SettingsPage({
       <div id="curve" className="scroll-mt-20">
         <Panel
           title="Match points curve"
-          subtitle="points = perfect points × raw(accuracy) / raw(perfect %), where raw(a) = 1 / (1 + padding − a) + slope × a. Each player's accuracy goes through it before the team averages."
+          subtitle="points = perfect points × (raw(accuracy) − raw(0)) / (raw(perfect %) − raw(0)), where raw(a) = 1 / (1 + padding − a) + slope × a, so 0% is 0 points. Each player's accuracy goes through it before the team averages."
           actions={saved === 'curve' ? <Saved /> : undefined}
         >
           <form action={setScoringSettings} key={JSON.stringify(curve)}>

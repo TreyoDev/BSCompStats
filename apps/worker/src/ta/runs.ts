@@ -1,4 +1,4 @@
-import { TA_KEYS, parseFormat, readTaStatus, taCountedScore, taHalvedByNoFail, type TaLive, type TaOptions, type TaPhase, type TaPlayerState, type TaStatusInput } from '@bscs/core/match';
+import { TA_KEYS, parseFormat, readTaStatus, taCountedScore, taDroppedStraightOut, taHalvedByNoFail, taLoadFailureMessage, type TaLive, type TaOptions, type TaPhase, type TaPlayerState, type TaStatusInput } from '@bscs/core/match';
 import { Prisma, prisma } from '@bscs/db';
 import {
   GameplayModifiers_GameOptions,
@@ -15,6 +15,8 @@ import {
   type User,
 } from 'moons-ta-client';
 import { getPublisher } from '../bus.js';
+import { markPlayed, replayWarning, replaying } from './repeat-map.js';
+import { dropLeftoverMatches } from './leftover.js';
 import { log } from '../log.js';
 import type { TaSession } from './session.js';
 
@@ -82,28 +84,11 @@ export function gameplayParams(options: TaOptions, map: { name: string; hash: st
   };
 }
 
-/**
- * Which maps each connected game has been started on, by its TA connection (a user's guid: new every time the player
- * opens TA in game).
- *
- * A game that is started on a map it has already played on the same TA connection goes into the song and straight
- * back out (seen 2026-11-13, a Quest player on TA 1.4.0, twice in a row). Closing and reopening TA in game clears it,
- * and gives the player a new guid, so what is kept here goes stale exactly when the problem does.
- */
-const playedOn = new Map<string, Set<string>>();
-export function markPlayed(guids: readonly string[], levelId: string): void {
-  for (const guid of guids) {
-    const set = playedOn.get(guid) ?? new Set<string>();
-    set.add(levelId);
-    playedOn.set(guid, set);
-  }
-}
-export const playedBefore = (guid: string | null, levelId: string): boolean => !!guid && !!playedOn.get(guid)?.has(levelId);
-/** What staff are told about players who would be started on a map again; null when there are none. */
-export function replayWarning(names: readonly string[]): string | null {
+/** What staff are told about players whose game dropped straight out of the song; null when there are none. */
+export function droppedOutMessage(names: readonly string[]): string | null {
   if (!names.length) return null;
   const one = names.length === 1;
-  return `${names.join(', ')} already played this map since opening TournamentAssistant: ${one ? 'that game' : 'those games'} will drop straight back out of the song. Close and reopen TournamentAssistant in game first; the map loads again by itself once ${one ? 'the player is' : 'they are'} back.`;
+  return `${names.join(', ')}: ${one ? 'their game' : 'their games'} dropped straight out of the song as it started. TournamentAssistant does this when a game is started on a map it already played since TournamentAssistant was opened. Have ${one ? 'them' : 'each of them'} close and reopen TournamentAssistant in game, then restart the map. No score was entered for them.`;
 }
 
 /** One map being started for its lineups: from the request to the scores. */
@@ -126,11 +111,15 @@ interface Run {
   taMatch: string | null;
   /** A step is in flight (loading takes as long as the slowest download). */
   busy: boolean;
+  /** Player ids whose game already played this map on its TA connection, as last told to staff (ready only). */
+  replaying: string[];
   loaded: Set<string>;
   loadFailed: Set<string>;
   scores: Map<string, RealtimeScore>;
   /** Players the No Fail modifier caught this run: they died and the game halved their score from there on. */
   died: Set<string>;
+  /** Players whose game left the song the moment it started (see `taDroppedStraightOut`): the repeat-map problem. */
+  droppedOut: Set<string>;
   /** The song settings this run was started with. */
   options: Pick<TaOptions, 'disableFail' | 'modifiers'>;
   /** The match counts a fail doubled back. */
@@ -302,10 +291,12 @@ export class MapRuns {
       duration: lb.duration || lb.map.duration || 180,
       taMatch: null,
       busy: false,
+      replaying: [],
       loaded: new Set(),
       loadFailed: new Set(),
       scores: new Map(),
       died: new Set(),
+      droppedOut: new Set(),
       options: { disableFail: options.disableFail, modifiers: options.modifiers },
       doubleFails: row.match.doubleFailedRuns,
       finished: new Map(),
@@ -354,6 +345,7 @@ export class MapRuns {
         log.info(`ta[${this.session.slug}]: ${run.matchName}: ${gone.map((s) => s.name).join(', ')} left TA before the start`);
         await this.release(run, false);
         run.phase = 'waiting';
+        run.replaying = [];
         run.loaded.clear();
         run.loadFailed.clear();
         // "Start song" was for the players who were ready then; it has to be pressed again.
@@ -362,8 +354,29 @@ export class MapRuns {
         return;
       }
     }
-    if (run.phase === 'ready' && row.playRequestedAt) {
-      await this.play(run);
+    if (run.phase === 'ready') {
+      // Who would be started on this map a second time on the same TA connection. Looked at every time: another match,
+      // or the free room, may have played it for one of them since this one loaded.
+      const again = replaying(run.slots, run.params.beatmap!.levelId);
+      const ids = again.map((s) => s.playerId);
+      if (ids.join() !== run.replaying.join()) {
+        const more = ids.some((id) => !run.replaying.includes(id));
+        run.replaying = ids;
+        run.message = replayWarning(again.map((s) => s.name));
+        if (run.message) log.warn(`ta[${this.session.slug}]: ${run.matchName}: ${run.message}`);
+        // A start asked for before staff could see this warning is not a "start anyway": it has to be pressed again.
+        // The warning is written first, then exactly that request is taken back: a start pressed after the warning
+        // is on the site (it can only be "start anyway" by then) is a later request, and stands.
+        if (more && row.playRequestedAt) {
+          await this.report(run);
+          await prisma.matchMap.updateMany({ where: { id: run.matchMapId, startRequestedAt: run.requestedAt, playRequestedAt: row.playRequestedAt }, data: { playRequestedAt: null } });
+          this.poke();
+          return;
+        }
+      }
+      // (again every time: a write that failed is tried again, and nothing starts on a warning the site never got)
+      const told = await this.report(run);
+      if (row.playRequestedAt && (told || !run.replaying.length)) await this.play(run);
       return;
     }
     if (run.phase === 'playing') {
@@ -396,6 +409,7 @@ export class MapRuns {
     const guids = run.slots.map((s) => s.guid!);
     try {
       const self = this.ta.stateManager.getSelfGuid();
+      await dropLeftoverMatches(this.ta, tournament, guids, this.session.slug);
       // We are in the match ourselves: TA sends live scores only to its non-players.
       const made = await this.ta.createMatch(tournament, { guid: crypto.randomUUID(), leader: self, associatedUsers: [self, ...guids], selectedMap: undefined });
       const match = made.details.oneofKind === 'createMatch' ? made.details.createMatch.match : undefined;
@@ -413,11 +427,16 @@ export class MapRuns {
       const failed = run.slots.filter((s) => !run.loaded.has(s.guid!));
       if (failed.length) {
         run.phase = 'error';
-        run.message = `Could not load the map: ${failed.map((s) => s.name).join(', ')}. Their game did not fetch it in time. Press Restart to try again.`;
+        run.message = taLoadFailureMessage(
+          failed.filter((s) => run.loadFailed.has(s.guid!)).map((s) => s.name),
+          failed.filter((s) => !run.loadFailed.has(s.guid!)).map((s) => s.name),
+        );
         await this.release(run, false);
       } else {
         run.phase = 'ready';
-        run.message = replayWarning(run.slots.filter((s) => playedBefore(s.guid, run.params.beatmap!.levelId)).map((s) => s.name));
+        const again = replaying(run.slots, run.params.beatmap!.levelId);
+        run.replaying = again.map((s) => s.playerId);
+        run.message = replayWarning(again.map((s) => s.name));
         if (run.message) log.warn(`ta[${this.session.slug}]: ${run.matchName}: ${run.message}`);
         log.info(`ta[${this.session.slug}]: ${run.matchName}: ${run.mapName} loaded for ${run.slots.map((s) => s.name).join(', ')}`);
       }
@@ -442,6 +461,7 @@ export class MapRuns {
     run.phase = 'playing';
     run.scores.clear();
     run.died.clear();
+    run.droppedOut.clear();
     run.finished.clear();
     await this.report(run);
     await this.live(run, 'playing');
@@ -457,6 +477,8 @@ export class MapRuns {
       const f = slot.guid ? run.finished.get(slot.guid) : undefined;
       // A player who quit has no score worth recording; the referee decides what happens.
       if (!f || f.type === Push_SongFinished_CompletionType.Quit) continue;
+      // Not a run: the game left the song at its start. A 0 would count against the team as a real fail.
+      if (run.droppedOut.has(slot.guid!)) continue;
       const { score, failed, halved } = this.counted(run, slot.guid!, f);
       const data = {
         score,
@@ -482,22 +504,26 @@ export class MapRuns {
       );
     }
     const unreported = run.slots.filter((s) => !(s.guid && run.finished.has(s.guid)));
-    const quit = run.slots.filter((s) => s.guid && run.finished.get(s.guid)?.type === Push_SongFinished_CompletionType.Quit);
-    const failed = run.slots.filter((s) => s.guid && run.finished.has(s.guid) && this.counted(run, s.guid, run.finished.get(s.guid)!).failed);
+    const dropped = run.slots.filter((s) => s.guid && run.droppedOut.has(s.guid));
+    const quit = run.slots.filter((s) => s.guid && !run.droppedOut.has(s.guid) && run.finished.get(s.guid)?.type === Push_SongFinished_CompletionType.Quit);
+    const failed = run.slots.filter((s) => s.guid && !run.droppedOut.has(s.guid) && run.finished.has(s.guid) && this.counted(run, s.guid, run.finished.get(s.guid)!).failed);
     run.message =
       [
         unreported.length ? `No score came from ${unreported.map((s) => s.name).join(', ')} (their game dropped off TournamentAssistant, or never answered): type theirs in, or play the map again.` : '',
+        dropped.length ? droppedOutMessage(dropped.map((s) => s.name)) : '',
         quit.length ? `${quit.map((s) => s.name).join(', ')} left the song before it ended, so no score was entered for them.` : '',
         failed.length ? `${failed.map((s) => s.name).join(', ')} ran out of health: entered as a failed run, which ${run.doubleFails ? 'counts in full (this tournament counts a failed run double)' : 'counts halved (this tournament does not count a failed run double)'}.` : '',
       ]
         .filter(Boolean)
         .join(' ') || null;
-    let closed = false;
-    try {
+    let closed = false, saved = false;
+    // The database can be away for a moment just as a song ends (a restart, a stall): the scores are tried again for
+    // half a minute before the referee is asked to type them in.
+    for (let attempt = 1; !saved; attempt++) try {
       // Only while this is still the request: a map closed or restarted a moment ago keeps what it has.
       const still = await prisma.matchMap.count({ where: { id: run.matchMapId, startRequestedAt: run.requestedAt, scoresClosedAt: null } });
       // A clean run closes its own map: a score from every lineup player. Anything else is the referee's call.
-      const clean = writes.length === run.slots.length && !unreported.length && !quit.length;
+      const clean = writes.length === run.slots.length && !unreported.length && !quit.length && !dropped.length;
       closed = !!still && clean && this.session.options.autoClose;
       if (still) {
         await prisma.$transaction([
@@ -505,15 +531,27 @@ export class MapRuns {
           ...(closed ? [prisma.matchMap.updateMany({ where: { id: run.matchMapId, startRequestedAt: run.requestedAt, scoresClosedAt: null }, data: { scoresClosedAt: new Date() } })] : []),
         ]);
       }
+      saved = true;
     } catch (err) {
       closed = false;
-      log.error(`ta[${this.session.slug}]: could not enter scores for ${run.mapName}`, err);
-      run.message = `The scores could not be saved (${err instanceof Error ? err.message : String(err)}). Type them in.`;
+      log.error(`ta[${this.session.slug}]: could not enter scores for ${run.mapName} (try ${attempt})`, err);
+      if (attempt >= 6) {
+        const got = run.slots.flatMap((s) => { const f = s.guid ? run.finished.get(s.guid) : undefined; return f ? [`${s.name} ${this.counted(run, s.guid!, f).score}`] : []; });
+        run.message = `The scores could not be saved (the database did not answer). Type them in${got.length ? `: ${got.join(', ')}` : ''}.`;
+        break;
+      }
+      await new Promise((r) => setTimeout(r, 2000 * attempt));
     }
-    await this.report(run);
+    let told = await this.report(run);
     await this.live(run, 'over');
     await this.release(run, false);
-    log.info(`ta[${this.session.slug}]: ${run.matchName}: ${run.mapName} finished, ${writes.length}/${run.slots.length} scores entered from TA${closed ? ', map closed' : ''}`);
+    log.info(`ta[${this.session.slug}]: ${run.matchName}: ${run.mapName} finished, ${saved ? `${writes.length}/${run.slots.length} scores entered from TA` : `its scores NOT saved (${run.message ?? ''})`}${closed ? ', map closed' : ''}`);
+    // The database was away for the report too: the map must not stay on "playing" with nothing said. Tried again
+    // until it is written (the message carries the scores to type in), for ten minutes.
+    for (let i = 0; !told && i < 120; i++) {
+      await new Promise((r) => setTimeout(r, 5000));
+      told = await this.report(run);
+    }
   }
 
   /** Take the TA match down; `toMenu` also pulls the players out of the song or the loaded map. */
@@ -589,8 +627,19 @@ export class MapRuns {
     const run = guid ? this.runOf(guid) : undefined;
     if (!guid || run?.phase !== 'playing') return;
     // TA sends everyone's results to everyone: only take one for the match we made.
-    if (finished.matchId && run.taMatch && finished.matchId !== run.taMatch) return;
+    // One under a match TA no longer has is ours all the same: a game can go on naming a match that was deleted
+    // (a load cancelled at "ready", seen 2026-12-18: the next map's results came under the old id, were dropped
+    // here, and the site sat on "playing" for the map's whole length before reporting no scores).
+    if (finished.matchId && run.taMatch && finished.matchId !== run.taMatch
+      && this.ta.stateManager.getMatch(this.session.taTournament, finished.matchId)) return;
     run.finished.set(guid, finished);
+    if (taDroppedStraightOut({ passed: finished.type === Push_SongFinished_CompletionType.Passed, endTime: finished.endTime, startedAt: run.startedAt, at: Date.now() })) {
+      // Said at once, while the others still play: staff can get the player to reopen TA before the song is over.
+      run.droppedOut.add(guid);
+      run.message = droppedOutMessage(run.slots.filter((s) => s.guid && run.droppedOut.has(s.guid)).map((s) => s.name));
+      const name = run.slots.find((s) => s.guid === guid)?.name ?? guid;
+      log.warn(`ta[${this.session.slug}]: ${run.matchName}: ${name}'s game dropped straight out of ${run.mapName} (ended at ${finished.endTime.toFixed(2)} s)`);
+    }
     void this.live(run, 'playing');
     if (run.slots.every((s) => s.guid && run.finished.has(s.guid))) {
       void this.finish(run).catch((err) => log.error(`ta[${this.session.slug}]: finishing ${run.mapName} failed`, err));
@@ -632,7 +681,8 @@ export class MapRuns {
   }
 
   /** Write how the start stands on the map, if that changed, and tell open match pages. */
-  private async report(run: Run): Promise<void> {
+  /** Writes the run's status where it changed. False: the write failed (it is tried again at the next call). */
+  private async report(run: Run): Promise<boolean> {
     const status: TaStatusInput = {
       phase: run.phase,
       ...(run.message ? { message: run.message.slice(0, 500) } : {}),
@@ -646,18 +696,22 @@ export class MapRuns {
         };
       }),
       ...(run.startedAt ? { startedAt: new Date(run.startedAt).toISOString() } : {}),
+      ...(run.phase === 'ready' && run.replaying.length ? { replaying: run.replaying } : {}),
     };
     const body = JSON.stringify(status);
-    if (body === run.lastStatus) return;
+    if (body === run.lastStatus) return true;
     run.lastStatus = body;
     try {
       const updated = await prisma.matchMap.updateMany({
         where: { id: run.matchMapId, startRequestedAt: run.requestedAt },
         data: { taStatus: { ...status, reportedAt: new Date().toISOString() } as unknown as Prisma.InputJsonValue },
       });
-      if (updated.count) await getPublisher().publish(MATCH_CHANGE, JSON.stringify({ matchId: run.matchId, at: Date.now() }));
+      if (updated.count) await getPublisher().publish(MATCH_CHANGE, JSON.stringify({ matchId: run.matchId, at: Date.now() })).catch(() => {});
+      return true;
     } catch (err) {
+      run.lastStatus = '';      // not written: the next report must not take it for said
       log.warn(`ta[${this.session.slug}]: could not write status`, err);
+      return false;
     }
   }
 

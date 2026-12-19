@@ -2,6 +2,7 @@ import { TA_KEYS, type TaCommand, type TaReply } from '@bscs/core/match';
 import { prisma } from '@bscs/db';
 import { createSubscriber, getPublisher } from '../bus.js';
 import { log } from '../log.js';
+import { restorePlayed, type PlayedStore } from './repeat-map.js';
 import { TaSession, type LinkRow } from './session.js';
 
 /**
@@ -65,7 +66,33 @@ async function handle(cmd: TaCommand): Promise<TaReply> {
   return session.command(cmd);
 }
 
+/** The repeat-map marks, in Redis for two days: longer than any session of a game stays connected to TA. */
+const PLAYED_KEY = 'bscs:ta:played:';
+const PLAYED_TTL_SECONDS = 2 * 24 * 3600;
+const playedStore: PlayedStore = {
+  async load() {
+    const redis = getPublisher();
+    const out: [string, string[]][] = [];
+    let cursor = '0';
+    do {
+      const [next, keys] = await redis.scan(cursor, 'MATCH', `${PLAYED_KEY}*`, 'COUNT', 200);
+      cursor = next;
+      for (const key of keys) out.push([key.slice(PLAYED_KEY.length), await redis.smembers(key)]);
+    } while (cursor !== '0');
+    return out;
+  },
+  async add(guid, levelId) {
+    const redis = getPublisher();
+    await redis.sadd(PLAYED_KEY + guid, levelId);
+    await redis.expire(PLAYED_KEY + guid, PLAYED_TTL_SECONDS);
+  },
+};
+
 export async function startTa(): Promise<void> {
+  // (not waited for longer than a few seconds: Redis being slow must not hold up the TA connections)
+  await Promise.race([restorePlayed(playedStore), new Promise<number>((_, no) => setTimeout(() => no(new Error('Redis did not answer in 5 s')), 5_000).unref())])
+    .then((n) => n && log.info(`ta: ${n} map(s) already played on TA connections, kept from before the restart`))
+    .catch((err) => log.warn('ta: could not read which maps were already played', err));
   await sync().catch((err) => log.error('ta: could not load links', err));
   timer = setInterval(() => void sync().catch((err) => log.error('ta: could not load links', err)), SYNC_MS);
 

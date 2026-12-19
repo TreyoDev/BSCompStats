@@ -131,6 +131,13 @@ export async function submitPickBan(formData: FormData): Promise<void> {
 
   try {
     await prisma.$transaction([
+      // Checked again as it is written, and the match row held: a match completed between the read above and this
+      // write takes no pick or ban (the update finds no row: P2025).
+      prisma.match.update({
+        where: { id: matchId, state: { not: 'COMPLETE' } },
+        data: { updatedAt: new Date() },
+        select: { id: true },
+      }),
       prisma.matchAction.deleteMany({
         where: { matchId, seq: action.seq, undoneAt: { not: null } },
       }),
@@ -149,8 +156,10 @@ export async function submitPickBan(formData: FormData): Promise<void> {
     ]);
   } catch (err) {
     // The unique (matchId, seq) did its job: someone else took this step a
-    // moment earlier. Same answer as a stale tab.
-    if ((err as { code?: string }).code !== 'P2002') throw err;
+    // moment earlier (P2002). Or the match was completed meanwhile (P2025).
+    // Same answer as a stale tab.
+    const code = (err as { code?: string }).code;
+    if (code !== 'P2002' && code !== 'P2025') throw err;
     await matchChanged(match.tournament.slug, matchId);
     return;
   }
@@ -175,6 +184,24 @@ export async function undoLastAction(formData: FormData): Promise<void> {
     orderBy: { seq: 'desc' },
   });
   if (!last) return;
+
+  // Taking back a pick takes its map off the card, with its lineups and scores. One press must not wipe a map that
+  // has been played (or is being played): it happened to the map just finished, whose pick is the "last" one while
+  // the next team is choosing.
+  if (last.type === 'PICK') {
+    const picked = await prisma.matchMap.findFirst({
+      where: { matchId, poolMapId: last.poolMapId },
+      select: { startRequestedAt: true, _count: { select: { attempts: true } } },
+    });
+    if (picked && (picked._count.attempts > 0 || picked.startRequestedAt)) {
+      failBack(
+        `/t/${match.tournament.slug}/match/${matchId}`,
+        picked._count.attempts > 0
+          ? 'The last pick has been played: undoing it would delete that map and its scores. To play it over, restart the map or call a replay instead.'
+          : 'The last pick is being started in TournamentAssistant: cancel that first.',
+      );
+    }
+  }
 
   // Tombstoned rather than deleted, so a step that was taken back stays on
   // record until someone retakes it (see submitPickBan).
@@ -216,6 +243,11 @@ export async function saveLineup(formData: FormData): Promise<{ error?: string }
   if (teamId !== match.teamAId && teamId !== match.teamBId) {
     throw new Error('That team is not in this match.');
   }
+  // A changed lineup takes back the map's TournamentAssistant start (the wrong players must not be sent in). In a
+  // song that pulled all four players out, on a captain's Save: nobody changes a lineup mid-song. (While it is only
+  // loading, a change still cancels the load, as before: the players are not in a song yet.)
+  const under = await underWay(matchMapId);
+  if (under === 'playing') return { error: 'This map is being played right now. Cancel the song first (the organisers can), then change the lineup.' };
 
   const format = parseFormat(match.format ?? match.tournament.defaultFormat);
 
@@ -469,6 +501,10 @@ export async function callReplay(formData: FormData): Promise<void> {
 
   const back = `/t/${match.tournament.slug}/match/${matchId}`;
   if (match.state === 'COMPLETE') failBack(back, 'This match is complete.');
+  // (calling one takes back the map's TournamentAssistant start: mid-song that pulled everyone out, and spent the
+  // replay on a run that never finished)
+  const under = await underWay(matchMapId);
+  if (under === 'playing') failBack(back, 'This map is being played right now: a replay is called once the song is over.');
 
   const format = parseFormat(match.format ?? match.tournament.defaultFormat);
   const maps = await prisma.matchMap.findMany({
@@ -668,17 +704,19 @@ export async function completeMatch(formData: FormData): Promise<void> {
     ));
   }
 
+  // one time for the match and the maps this closes, so reopening it can tell those maps from ones closed by hand
+  const completedAt = new Date();
   await prisma.$transaction([
     prisma.match.update({
       where: { id: matchId },
       data: {
         state: 'COMPLETE',
-        completedAt: new Date(),
+        completedAt,
         winnerId: a === b ? null : a > b ? match.teamAId : match.teamBId,
       },
     }),
     // A finished match's scores are final, map by map.
-    prisma.matchMap.updateMany({ where: { matchId, scoresClosedAt: null }, data: { scoresClosedAt: new Date() } }),
+    prisma.matchMap.updateMany({ where: { matchId, scoresClosedAt: null }, data: { scoresClosedAt: completedAt } }),
     // A bracket match reports its winner to the bracket; a draw leaves the slot for an organiser.
     prisma.bracketNode.updateMany({ where: { matchId }, data: { winnerId: a === b ? null : a > b ? match.teamAId : match.teamBId } }),
   ]);
@@ -726,11 +764,23 @@ export async function reopenMatch(formData: FormData): Promise<void> {
   if (!actor) throw new Error('Sign in first.');
   assertCan(actor, 'MANAGE_TOURNAMENT');
 
+  const { completedAt } = await prisma.match.findUniqueOrThrow({ where: { id: matchId }, select: { completedAt: true } });
   await prisma.$transaction([
     prisma.match.update({
       where: { id: matchId },
       data: { state: 'PLAYING', completedAt: null, winnerId: null },
     }),
+    // The maps completing it closed that nobody played (picked, or the tiebreaker, when it was completed early) are
+    // open again: closed, they would count as played and could not be started. A map that was played, or closed by
+    // hand before, stays as it was.
+    ...(completedAt
+      ? [prisma.matchMap.updateMany({
+          where: { matchId, scoresClosedAt: completedAt, attempts: { none: {} } },
+          // (a TournamentAssistant start that completing the match cut short is gone with it: left on the map, the
+          // worker would find a start it is not running and report an error nobody caused)
+          data: { scoresClosedAt: null, ...NO_START },
+        })]
+      : []),
     // Its bracket slot is undecided again, and so is everything after it.
     prisma.bracketNode.updateMany({ where: { matchId }, data: { winnerId: null } }),
   ]);
@@ -941,6 +991,10 @@ export async function closeMapScores(formData: FormData): Promise<void> {
     can(actor, 'PULL_SCORES', context) ||
     [match.teamAId, match.teamBId].some((teamId) => can(actor, 'ENTER_SCORE', { ...context, teamId }));
   if (!mayFill) throw new Error('You cannot close these scores.');
+  // A map nobody has a score on is closed by the organisers only (it then counts as played, with no winner).
+  if (!can(actor, 'MANAGE_TOURNAMENT') && (await prisma.matchMapAttempt.count({ where: { matchMapId } })) === 0) {
+    failBack(`/t/${match.tournament.slug}/match/${matchId}`, 'This map has no scores yet: only an organiser can close it.');
+  }
   await prisma.matchMap.updateMany({
     where: { id: matchMapId, matchId, scoresClosedAt: null },
     data: { scoresClosedAt: new Date() },
@@ -980,6 +1034,15 @@ const TA_NO_PULL =
   'This match runs through TournamentAssistant: its scores come from TA, not BeatLeader. An organiser can type them in if TA did not report them.';
 
 /** Clears a start request and whatever was said about it. */
+/** Is this map's TournamentAssistant start under way? "playing": in the song; "loading": asked for, loading or ready. */
+async function underWay(matchMapId: string): Promise<'playing' | 'loading' | null> {
+  const map = await prisma.matchMap.findUnique({ where: { id: matchMapId }, select: { startRequestedAt: true, scoresClosedAt: true, taStatus: true } });
+  if (!map?.startRequestedAt || map.scoresClosedAt) return null;
+  const phase = readTaStatus(map.taStatus)?.phase;
+  if (phase === 'playing') return 'playing';
+  return phase === 'finished' || phase === 'error' ? null : 'loading';
+}
+
 const NO_START = { startRequestedAt: null, startRequestedById: null, playRequestedAt: null, taStatus: Prisma.DbNull };
 
 /** A TA step's outcome. `status` is the HTTP status the API answers a refusal with. */
@@ -1049,6 +1112,25 @@ export async function startMapInTa(matchId: string, matchMapId: string, restart 
     };
   }
 
+  // A player can be in one song at a time: a second map loaded for someone whose other match is loading or playing
+  // sent both starts to the same games, and one match's scores never came.
+  const mine = map.lineups.flatMap((l) => l.slots.map((s) => s.playerId));
+  const busy = await prisma.matchMap.findFirst({
+    where: {
+      id: { not: map.id },
+      startRequestedAt: { not: null },
+      scoresClosedAt: null,
+      match: { tournamentId: match.tournamentId, state: { not: 'COMPLETE' } },
+      lineups: { some: { slots: { some: { playerId: { in: mine } } } } },
+    },
+    select: { taStatus: true, match: { select: { name: true } }, lineups: { select: { slots: { select: { playerId: true, player: { select: { name: true } } } } } } },
+  });
+  const busyPhase = busy ? readTaStatus(busy.taStatus)?.phase : null;
+  if (busy && busyPhase !== 'finished' && busyPhase !== 'error') {
+    const who = [...new Set(busy.lineups.flatMap((l) => l.slots).filter((s) => mine.includes(s.playerId)).map((s) => s.player.name))];
+    return { error: `${who.join(', ')} ${who.length === 1 ? 'is' : 'are'} in a map being started in another match (${busy.match.name}). Finish or cancel that one first.`, status: 409 };
+  }
+
   // Conditional, so two organisers pressing at once make one request, not two.
   const operator = (await realUser())?.id ?? actor.userId;
   const updated = await prisma.matchMap.updateMany({
@@ -1070,12 +1152,13 @@ export async function startMapInTa(matchId: string, matchMapId: string, restart 
  * Staff only. Refused until TA reports them all ready, so a press cannot start
  * the song for some players and not others.
  */
-export async function playMapInTa(matchId: string, matchMapId: string): Promise<TaOutcome> {
+export async function playMapInTa(matchId: string, matchMapId: string, anyway = false): Promise<TaOutcome> {
   const t = await taTarget(matchId, matchMapId);
   if ('error' in t) return t;
   const { match, map } = t;
   if (!map.startRequestedAt) return { error: 'Load the map for the players first.', status: 409 };
-  const phase = readTaStatus(map.taStatus)?.phase;
+  const status = readTaStatus(map.taStatus);
+  const phase = status?.phase;
   if (phase !== 'ready') {
     return {
       error:
@@ -1086,6 +1169,14 @@ export async function playMapInTa(matchId: string, matchMapId: string): Promise<
             : phase === 'error'
               ? 'The last start failed. Restart the map first.'
               : 'Not every player has the map loaded yet.',
+      status: 409,
+    };
+  }
+  // A game started on a map it already played on the same TA connection drops straight out of the song. The worker
+  // names those players; the song is held back for them unless staff say to start anyway.
+  if (status?.replaying?.length && !anyway) {
+    return {
+      error: `${status.message ?? 'A player has already played this map since opening TournamentAssistant.'} (Not started.)`,
       status: 409,
     };
   }
@@ -1122,8 +1213,8 @@ export async function taStartForm(formData: FormData): Promise<void> {
   const outcome =
     step === 'cancel'
       ? await cancelMapStart(matchId, matchMapId)
-      : step === 'play'
-        ? await playMapInTa(matchId, matchMapId)
+      : step === 'play' || step === 'playAnyway'
+        ? await playMapInTa(matchId, matchMapId, step === 'playAnyway')
         : await startMapInTa(matchId, matchMapId, step === 'restart');
   if ('error' in outcome) {
     const match = await prisma.match.findUnique({ where: { id: matchId }, select: { tournament: { select: { slug: true } } } });

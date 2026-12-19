@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { parseSongRef, DEFAULT_TA_OPTIONS, taCountedScore, taHalvedByNoFail, taModifierMultiplier, nextMapToPlay, parseTaOptions, parseTaStatus, readTaStatus, TA_MAX_PLAYERS, TA_PHASES } from './ta.js';
+import { parseSongRef, DEFAULT_TA_OPTIONS, taCountedScore, taHalvedByNoFail, taModifierMultiplier, nextMapToPlay, parseTaOptions, taDroppedStraightOut, taLoadFailureMessage, parseTaStatus, readTaStatus, TA_MAX_PLAYERS, TA_PHASES } from './ta.js';
 
 const now = new Date('2026-10-29T20:00:00Z');
 
@@ -27,6 +27,13 @@ describe('a report on a TA start', () => {
         reportedAt: '2026-10-29T20:00:00.000Z',
       },
     });
+  });
+
+  it('takes the players who would be started on the map again, and nothing else it does not know', () => {
+    expect(parseTaStatus({ phase: 'ready', replaying: ['p1', 'p2'] }, now)).toMatchObject({ status: { replaying: ['p1', 'p2'] } });
+    expect(readTaStatus({ phase: 'ready', replaying: ['p1'], reportedAt: now.toISOString() })?.replaying).toEqual(['p1']);
+    expect(parseTaStatus({ phase: 'ready', replaying: 'p1' })).toMatchObject({ error: expect.stringContaining('status.replaying') });
+    expect(parseTaStatus({ phase: 'ready', held: true })).toHaveProperty('error');
   });
 
   it('needs only a phase', () => {
@@ -144,5 +151,35 @@ describe('a map typed for the free room', () => {
     expect(parseSongRef('custom_level_' + 'ab'.repeat(20))).toEqual({ hash: 'AB'.repeat(20) });
     expect(parseSongRef('not a map')).toBeNull();
     expect(parseSongRef('')).toBeNull();
+  });
+});
+
+describe('a game that drops straight out of the song (inbox #15: the same map again on one TA connection)', () => {
+  const start = 1_800_000_000_000;
+  const out = (over: Partial<Parameters<typeof taDroppedStraightOut>[0]>) =>
+    taDroppedStraightOut({ passed: false, endTime: 0.1, startedAt: start, at: start + 3_000, ...over });
+
+  it('is a result that is not a pass, from the first moments of the song, soon after the start', () => {
+    expect(out({})).toBe(true);
+    expect(out({ endTime: 0 })).toBe(true);
+    expect(out({ endTime: 1.9, at: start + 14_000 })).toBe(true);
+  });
+
+  it('is not a player who played a while and quit or failed, nor a pass, nor a late result', () => {
+    expect(out({ endTime: 2 })).toBe(false);
+    expect(out({ endTime: 45 })).toBe(false);
+    expect(out({ passed: true })).toBe(false);
+    expect(out({ at: start + 16_000 })).toBe(false);       // the start reached them late: a real quit after a moment
+    expect(out({ startedAt: null })).toBe(false);
+    expect(out({ at: start - 1 })).toBe(false);            // a result from before this start (the run before)
+    expect(out({ endTime: Number.NaN })).toBe(false);
+  });
+});
+
+describe('a map that did not load for everyone', () => {
+  it('tells a failed download (said at once) from a game that never answered', () => {
+    expect(taLoadFailureMessage(['Cat', 'Noah'], [])).toBe('Could not load the map. Cat, Noah: their game could not download it. Press Restart to try again.');
+    expect(taLoadFailureMessage([], ['Ivy'])).toBe('Could not load the map. Ivy: their game did not fetch it in time. Press Restart to try again.');
+    expect(taLoadFailureMessage(['Cat'], ['Ivy'])).toBe('Could not load the map. Cat: their game could not download it. Ivy: their game did not fetch it in time. Press Restart to try again.');
   });
 });

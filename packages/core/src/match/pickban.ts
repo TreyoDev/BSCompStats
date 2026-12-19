@@ -30,6 +30,13 @@ export interface PickBanContext {
    * when the format plays each pick before the next step.
    */
   playedPoolMapIds?: readonly string[];
+  /**
+   * The match is over (completed by an organiser, possibly before every map
+   * was played). No further step opens, whatever is left of the sequence:
+   * completing closes every map's scores, which would otherwise open the next
+   * step of a play-each-pick match.
+   */
+  matchClosed?: boolean;
 }
 
 export interface PendingStep {
@@ -47,6 +54,7 @@ export interface PendingStep {
 
 export type PickBanErrorCode =
   | 'PICKBAN_COMPLETE'
+  | 'MATCH_COMPLETE'
   | 'NOT_YOUR_TURN'
   | 'MAP_NOT_IN_POOL'
   | 'MAP_ALREADY_USED'
@@ -95,6 +103,7 @@ export function mapAwaitingPlay(ctx: PickBanContext): string | null {
  * exist but be on hold (`waitingForPoolMapId`) until a picked map is played.
  */
 export function currentStep(ctx: PickBanContext): PendingStep | null {
+  if (ctx.matchClosed) return null;
   const taken = liveActions(ctx).length;
   const step = ctx.format.pickBanSequence[taken];
   if (!step) return null;
@@ -108,8 +117,13 @@ export function currentStep(ctx: PickBanContext): PendingStep | null {
   };
 }
 
+/**
+ * Every step of the sequence has been taken. Not the same as "no step is
+ * open": a match closed part way through has no open step, but its pick/ban
+ * did not finish (so, for one, it gets no tiebreaker).
+ */
 export function isComplete(ctx: PickBanContext): boolean {
-  return currentStep(ctx) === null;
+  return ctx.format.pickBanSequence[liveActions(ctx).length] === undefined;
 }
 
 /**
@@ -120,6 +134,9 @@ export function prepareAction(
   ctx: PickBanContext,
   input: { teamId: string; poolMapId: string },
 ): AppliedAction {
+  if (ctx.matchClosed) {
+    throw new PickBanError('MATCH_COMPLETE', 'This match is complete. Reopen it to pick or ban.');
+  }
   const step = currentStep(ctx);
   if (!step) {
     throw new PickBanError('PICKBAN_COMPLETE', 'Every pick and ban has already been made.');

@@ -294,7 +294,7 @@ export async function taRoomLoad(formData: FormData): Promise<void> {
 
 export async function taRoomPlay(formData: FormData): Promise<void> {
   const { tournament, back } = await staffOf(formData);
-  await run(tournament.id, back, { type: 'roomPlay' }, 'roomPlaying');
+  await run(tournament.id, back, { type: 'roomPlay', ...(formData.get('anyway') ? { anyway: true } : {}) }, 'roomPlaying');
 }
 
 export async function taRoomEnd(formData: FormData): Promise<void> {

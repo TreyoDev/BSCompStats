@@ -53,6 +53,12 @@ export const taStatusSchema = z
       .max(TA_MAX_PLAYERS)
       .optional(),
     startedAt: isoDate.optional(),
+    /**
+     * Lineup players (their ids) whose game has already been started on this map on its current TA connection: it
+     * would probably drop straight back out of the song. While any are listed, starting the song has to be asked for
+     * with `anyway`.
+     */
+    replaying: z.array(z.string().min(1).max(64)).max(TA_MAX_PLAYERS).optional(),
   })
   .strict();
 
@@ -202,6 +208,24 @@ export function taCountedScore(input: { shown: number; halved: boolean; reported
   const shown = Math.max(0, Math.round(input.shown));
   if (!input.halved) return { score: shown, failed: input.reportedFailed };
   return { score: input.maxScore > 0 ? Math.min(input.maxScore, shown * 2) : shown * 2, failed: true };
+}
+
+/**
+ * A game that left the song the moment it started: the result came in within a few seconds of the start and from
+ * (almost) the very beginning of the song, and is not a pass. That is how a game started again on a map it already
+ * played since it opened TournamentAssistant behaves (Treyo inbox #15: "played a song in a match, then played it
+ * again in another match, TA crashes"; seen 2026-11-13 on Quest): it goes into the song and straight back out. It is
+ * not a player choosing to quit, and the cure is on their side: close and reopen TournamentAssistant, then restart.
+ *
+ * `passed`: TA said the song was cleared. `endTime`: song seconds the run ended at. `startedAt`/`at`: when the song
+ * was started and when the result arrived (ms). A run with no known start is never called a drop-out.
+ */
+export const TA_DROP_OUT_SONG_S = 2;
+export const TA_DROP_OUT_WALL_MS = 15_000;
+export function taDroppedStraightOut(input: { passed: boolean; endTime: number; startedAt: number | null | undefined; at: number }): boolean {
+  if (input.passed || !input.startedAt) return false;
+  if (!(input.at >= input.startedAt) || input.at - input.startedAt > TA_DROP_OUT_WALL_MS) return false;
+  return Number.isFinite(input.endTime) && input.endTime < TA_DROP_OUT_SONG_S;
 }
 
 export const DEFAULT_TA_OPTIONS: TaOptions = { disableFail: true, disablePause: false, showScoreboard: false, autoClose: true, modifiers: [], disableScoresaberSubmission: false, disableCustomNotesOnStream: false };
@@ -354,7 +378,8 @@ export type TaCommand = { id: string; tournamentId: string } & (
   | { type: 'setImage'; uploadId: string | null }
   /** Free room: load a BeatSaver map (key or hash) for these connected players. */
   | { type: 'roomLoad'; guids: string[]; song: string; difficulty: TaDifficulty; characteristic: string }
-  | { type: 'roomPlay' }
+  /** `anyway`: also when a player has already played the map on this TA connection. */
+  | { type: 'roomPlay'; anyway?: boolean }
   /** Free room: pull the players out and close it. */
   | { type: 'roomEnd' }
   /** Replays TA recorded for the tournament, newest first; answers with a TaReplayPage. */
@@ -394,6 +419,8 @@ export interface TaRoom {
   message: string | null;
   song: { key: string | null; hash: string; name: string; mapper: string; difficulty: TaDifficulty; characteristic: string; duration: number };
   players: TaRoomPlayer[];
+  /** Names of the players whose game already played this map on its TA connection: starting needs `anyway`. */
+  replaying?: string[];
   /** When the song was started, ms; 0 before. */
   startedAt: number;
 }
@@ -469,4 +496,16 @@ export interface TaLive {
   startedAt: number;
   players: TaLivePlayer[];
   at: number;
+}
+
+/**
+ * Why a map did not load for everyone: the players whose game answered that it could not get the map (a failed
+ * download, said at once) apart from the ones whose game never answered before the load timed out.
+ */
+export function taLoadFailureMessage(failed: readonly string[], silent: readonly string[]): string {
+  const parts = [
+    failed.length ? `${failed.join(', ')}: their game could not download it.` : '',
+    silent.length ? `${silent.join(', ')}: their game did not fetch it in time.` : '',
+  ].filter(Boolean);
+  return `Could not load the map. ${parts.join(' ')} Press Restart to try again.`;
 }

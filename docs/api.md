@@ -104,7 +104,7 @@ that's ready. It's played on the slot's own pool if it has one, else the bracket
 | `callReplay` / `cancelReplay` | `matchMapId` (+ `teamId` to call) | |
 | `complete` / `reopen` | | finish the match / reopen it |
 | `startMap` | `matchMapId` | TA mode, staff: load the map in TA for the players in its lineups |
-| `playMap` | `matchMapId` | TA mode, staff: start the song for all of them at once (refused, 409, until TA reports everyone ready) |
+| `playMap` | `matchMapId`, `anyway?` | TA mode, staff: start the song for all of them at once (refused, 409, until TA reports everyone ready; and while `start.status.replaying` lists anyone, unless `anyway` is `true`) |
 | `restartMap` | `matchMapId` | TA mode, staff: load it again after a failed or aborted start, or to play it over |
 | `cancelStart` | `matchMapId` | TA mode, staff: take the request back; players go back to the menu (fine if there is none) |
 
@@ -163,6 +163,11 @@ server time):
 `players[].state` is `loading`, `ready`, `playing`, `finished`, `failed` (could not load the map, or failed the
 song), `quit` (left the song, or their game dropped off TA) or `missing`. Finished players carry `score` and
 `accuracy` (0..1, of the whole map).
+
+While `ready`, `status.replaying` lists the lineup players (ids) whose game has already been started on this map
+since it connected to TournamentAssistant: such a game drops straight back out of the song. `message` names them.
+`playMap` is refused (409) while anyone is listed, unless it is sent with `"anyway": true`; when a listed player
+closes and reopens TournamentAssistant in game, the map loads again by itself and the list empties.
 
 `playMap` sets `playRequestedAt` and the song starts within a second or two. `cancelStart` puts `start` back to
 `null` and sends the players back to the menu; so does any change to either lineup of that map (TA must not start

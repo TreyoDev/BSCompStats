@@ -485,6 +485,8 @@ export function buildPickBanContext(
     actions: Array<{ seq: number; type: 'PICK' | 'BAN'; teamId: string; poolMapId: string }>;
     /** Materialised maps; a closed one counts as played for PLAY_EACH_PICK. */
     maps?: Array<{ poolMapId: string; scoresClosedAt: Date | null }>;
+    /** A COMPLETE match opens no more pick/ban steps, however far it got. */
+    state: string;
   },
   format: MatchFormat,
 ): PickBanContext {
@@ -510,6 +512,7 @@ export function buildPickBanContext(
       poolMapId: a.poolMapId,
     })),
     playedPoolMapIds: (match.maps ?? []).filter((m) => m.scoresClosedAt != null).map((m) => m.poolMapId),
+    matchClosed: match.state === 'COMPLETE',
   };
 }
 

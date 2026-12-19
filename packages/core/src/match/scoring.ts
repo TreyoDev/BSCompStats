@@ -1,4 +1,4 @@
-import { accuracyForRaw, mapScale, rawCurve, type PointsCurve } from './points.js';
+import { accuracyForRaw, mapScale, pointsForRaw, rawCurve, type PointsCurve } from './points.js';
 
 /**
  * How a map is decided, and by how much.
@@ -172,12 +172,12 @@ function scoreRuns(counted: readonly RecordedRun[], scoring: Scoring, scale: num
   return {
     runs: counted.map((r) => ({
       ...base(r),
-      points: scale == null ? null : scale * rawCurve(r.accuracy, scoring.curve),
+      points: scale == null ? null : pointsForRaw(rawCurve(r.accuracy, scoring.curve), scale, scoring.curve),
     })),
     totalScore,
     // A mean of values the curve produced is always one it can produce.
     accEquivalent: accuracyForRaw(raw, scoring.curve) ?? 1,
-    points: scale == null ? null : scale * raw,
+    points: scale == null ? null : pointsForRaw(raw, scale, scoring.curve),
     key: raw,
   };
 }

@@ -583,7 +583,7 @@ export class TaSession {
           return { ok: true };
         case 'roomPlay':
           this.need('ready');
-          await this.room.play();
+          await this.room.play(!!cmd.anyway);
           return { ok: true };
         case 'roomEnd':
           await this.room.close();

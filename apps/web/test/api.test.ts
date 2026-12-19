@@ -357,6 +357,81 @@ describe('play each map as it is picked', () => {
 });
 
 // ===========================================================================
+describe('a play-each-pick match completed after one song', () => {
+  // Completing closes every map's scores, which is what opens the next step of a play-each-pick match: the next
+  // pick/ban used to be offered on the completed match, also on a fresh load of it.
+  let match: Json;
+
+  it('offers no pick or ban once completed, on a fresh read too, and refuses one', async () => {
+    const res = await api(K.organiser!, 'POST', `/api/v1/tournaments/${F.tournament.slug}/matches`, {
+      poolId: F.pools.group, teamAId: team('Cowbell').id, teamBId: team('Bulldogs').id, coinFlip: 'A', playOrder: 'PLAY_EACH_PICK',
+    });
+    expect(res.status, JSON.stringify(res.json)).toBe(201);
+    match = await takeStep(res.json.match, () => K.organiser!);
+    const [a1, a2] = players('Cowbell');
+    const [b1, b2] = players('Bulldogs');
+    match = await playMap(K.organiser!, match, 1, [a1!, a2!], [b1!, b2!]);
+    expect(match.pending).toMatchObject({ waitingForPoolMapId: null });   // still open: the next step is up
+    const next = match.pending;
+
+    const done = await act(K.organiser!, match.id, { action: 'complete' });
+    expect(done.status, JSON.stringify(done.json)).toBe(200);
+    expect(done.json.match.state).toBe('COMPLETE');
+    expect(done.json.match.pending).toBeNull();
+
+    const fresh = await get(K.organiser!, match.id);
+    expect(fresh.pending).toBeNull();
+    expect(fresh.plannedMaps).toHaveLength(1);              // what was played, and no tiebreaker
+    const late = await act(K.organiser!, match.id, { action: next.type.toLowerCase(), teamId: next.teamId, poolMapId: next.availableMapIds[0] });
+    expect(late.status).toBe(409);
+    expect((await get(K.organiser!, match.id)).plannedMaps).toHaveLength(1);
+  });
+
+  it('offers the step again once reopened', async () => {
+    const reopened = await act(K.organiser!, match.id, { action: 'reopen' });
+    expect(reopened.status, JSON.stringify(reopened.json)).toBe(200);
+    expect(reopened.json.match.state).not.toBe('COMPLETE');
+    expect(reopened.json.match.pending).toMatchObject({ waitingForPoolMapId: null });
+  });
+});
+
+// ===========================================================================
+describe('a match with its maps picked first, completed after one map', () => {
+  // Completing closes every map's scores, the ones nobody played too. Reopening must open those again: closed, they
+  // count as played (and the overlay showed them as results), and the referee could not start them.
+  let match: Json;
+
+  it('closes only to reopen: the unplayed maps are open again, the played one stays closed', async () => {
+    const res = await api(K.organiser!, 'POST', `/api/v1/tournaments/${F.tournament.slug}/matches`, {
+      poolId: F.pools.group, teamAId: team('Cowbell').id, teamBId: team('Bulldogs').id, coinFlip: 'A',
+    });
+    expect(res.status, JSON.stringify(res.json)).toBe(201);
+    match = res.json.match;
+    for (let i = 0; i < 20 && match.pending && !match.pending.waitingForPoolMapId; i++) match = await takeStep(match, () => K.organiser!);
+    expect(match.pending).toBeNull();
+    const picked = match.plannedMaps.length;
+    expect(picked).toBeGreaterThan(1);
+    const [a1, a2] = players('Cowbell');
+    const [b1, b2] = players('Bulldogs');
+    match = await playMap(K.organiser!, match, 1, [a1!, a2!], [b1!, b2!]);
+
+    const done = await act(K.organiser!, match.id, { action: 'complete' });
+    expect(done.status, JSON.stringify(done.json)).toBe(200);
+    // every map is closed by the completion, but only map 1 has scores
+    for (const pm of done.json.match.plannedMaps) {
+      expect(pm.scoresClosed).toBe(true);
+      expect(Object.values(pm.scores as Record<string, unknown[]>).some((r) => r.length)).toBe(pm.order === 1);
+    }
+
+    const reopened = await act(K.organiser!, match.id, { action: 'reopen' });
+    expect(reopened.status, JSON.stringify(reopened.json)).toBe(200);
+    const after = await get(K.organiser!, match.id);
+    expect(after.plannedMaps).toHaveLength(picked);
+    for (const pm of after.plannedMaps) expect(pm.scoresClosed, `map ${pm.order}`).toBe(pm.order === 1);
+  });
+});
+
+// ===========================================================================
 describe('blind lineups', () => {
   it('hide one team’s lineup from the other team, even through the API', async () => {
     const res = await api(K.organiser!, 'POST', `/api/v1/tournaments/${F.tournament.slug}/matches`, {
@@ -567,10 +642,30 @@ describe('TournamentAssistant mode', () => {
     expect(seen).toMatchObject({ phase: 'ready' });
     expect(seen.reportedAt).toBeTruthy();
     expect((await act(K.captainMaroon!, match.id, { action: 'playMap', matchMapId: map1.matchMapId })).status).toBe(403);
+
+    // A player who already played this map on their TA connection would drop straight out: the song is held back
+    // for them, until they have reconnected (the worker then lists nobody) or staff say to start anyway.
+    await report({ phase: 'ready', players: players('ready'), replaying: [a2], message: 'A2 already played this map since opening TournamentAssistant.' });
+    expect((await get(K.captainWhite!, match.id)).plannedMaps[0].start.status.replaying).toEqual([a2]);
+    const held = await act(K.organiser!, match.id, { action: 'playMap', matchMapId: map1.matchMapId });
+    expect(held.status).toBe(409);
+    expect(held.json.error).toMatch(/already played this map.*Not started/);
+    expect((await get(K.organiser!, match.id)).plannedMaps[0].start.playRequestedAt).toBeNull();
+    expect((await act(K.captainMaroon!, match.id, { action: 'playMap', matchMapId: map1.matchMapId, anyway: true })).status).toBe(403);
+    expect((await act(K.organiser!, match.id, { action: 'playMap', matchMapId: map1.matchMapId, anyway: 'yes' })).status).toBe(409);
+    await report({ phase: 'ready', players: players('ready') });
+
     const go = await act(K.organiser!, match.id, { action: 'playMap', matchMapId: map1.matchMapId });
     expect(go.status, JSON.stringify(go.json)).toBe(200);
     expect(Date.parse(go.json.match.plannedMaps[0].start.playRequestedAt)).toBeGreaterThan(Date.now() - 60_000);
     expect((await act(K.organiser!, match.id, { action: 'playMap', matchMapId: map1.matchMapId })).status).toBe(409);
+
+    // "start anyway": the same start, with the held-back players as they are
+    await prisma.matchMap.update({ where: { id: map1.matchMapId }, data: { playRequestedAt: null } });
+    await report({ phase: 'ready', players: players('ready'), replaying: [a2] });
+    const anyway = await act(K.organiser!, match.id, { action: 'playMap', matchMapId: map1.matchMapId, anyway: true });
+    expect(anyway.status, JSON.stringify(anyway.json)).toBe(200);
+    expect(anyway.json.match.plannedMaps[0].start.playRequestedAt).toBeTruthy();
 
     await report({ phase: 'playing', players: players('playing'), startedAt: new Date().toISOString() });
     const playing = await act(K.organiser!, match.id, { action: 'playMap', matchMapId: map1.matchMapId });
