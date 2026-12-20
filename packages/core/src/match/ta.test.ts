@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { parseSongRef, DEFAULT_TA_OPTIONS, taCountedScore, taHalvedByNoFail, taModifierMultiplier, nextMapToPlay, parseTaOptions, taDroppedStraightOut, taLoadFailureMessage, parseTaStatus, readTaStatus, TA_MAX_PLAYERS, TA_PHASES } from './ta.js';
+import { taLiveReachedEnd, parseSongRef, DEFAULT_TA_OPTIONS, taCountedScore, taHalvedByNoFail, taModifierMultiplier, nextMapToPlay, parseTaOptions, taDroppedStraightOut, taLoadFailureMessage, parseTaStatus, readTaStatus, TA_MAX_PLAYERS, TA_PHASES } from './ta.js';
 
 const now = new Date('2026-10-29T20:00:00Z');
 
@@ -181,5 +181,15 @@ describe('a map that did not load for everyone', () => {
     expect(taLoadFailureMessage(['Cat', 'Noah'], [])).toBe('Could not load the map. Cat, Noah: their game could not download it. Press Restart to try again.');
     expect(taLoadFailureMessage([], ['Ivy'])).toBe('Could not load the map. Ivy: their game did not fetch it in time. Press Restart to try again.');
     expect(taLoadFailureMessage(['Cat'], ['Ivy'])).toBe('Could not load the map. Cat: their game could not download it. Ivy: their game did not fetch it in time. Press Restart to try again.');
+  });
+});
+
+describe('taLiveReachedEnd', () => {
+  it('takes the live feed as the result only when it reached the end of the song', () => {
+    expect(taLiveReachedEnd({ songPosition: 199.2, duration: 200 })).toBe(true);
+    expect(taLiveReachedEnd({ songPosition: 192, duration: 200 })).toBe(true);
+    expect(taLiveReachedEnd({ songPosition: 150, duration: 200 })).toBe(false); // left or dropped mid-song
+    expect(taLiveReachedEnd({ songPosition: 0, duration: 0 })).toBe(false);     // a map of unknown length
+    expect(taLiveReachedEnd({ songPosition: NaN, duration: 200 })).toBe(false);
   });
 });

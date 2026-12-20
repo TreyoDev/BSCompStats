@@ -211,6 +211,17 @@ export function taCountedScore(input: { shown: number; halved: boolean; reported
 }
 
 /**
+ * A game that played the song to its end but never sent its result (seen 2026-12-19 on TA 1.5.0: both players sat
+ * stuck in the finished map and no result came, so the site entered nothing). The live feed's last numbers are then
+ * the player's score, when they are from the end of the song: `songPosition` (song seconds of the last live update)
+ * within `LIVE_END_SECONDS` of the map's `duration`. A feed that stopped earlier is a player who left or dropped.
+ */
+export const LIVE_END_SECONDS = 8;
+export function taLiveReachedEnd(input: { songPosition: number; duration: number }): boolean {
+  return input.duration > 0 && Number.isFinite(input.songPosition) && input.songPosition >= input.duration - LIVE_END_SECONDS;
+}
+
+/**
  * A game that left the song the moment it started: the result came in within a few seconds of the start and from
  * (almost) the very beginning of the song, and is not a pass. That is how a game started again on a map it already
  * played since it opened TournamentAssistant behaves (Treyo inbox #15: "played a song in a match, then played it

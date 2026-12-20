@@ -16,6 +16,7 @@ import {
 } from 'moons-ta-client';
 import { getPublisher } from '../bus.js';
 import { markPlayed, replayWarning, replaying } from './repeat-map.js';
+import { taLiveReachedEnd } from '@bscs/core/match';
 import { dropLeftoverMatches } from './leftover.js';
 import { log } from '../log.js';
 import type { TaSession } from './session.js';
@@ -122,6 +123,8 @@ interface Run {
   died: Set<string>;
   /** Players whose game left the song the moment it started (see `taDroppedStraightOut`): the repeat-map problem. */
   droppedOut: Set<string>;
+  /** Players whose game never sent its result: theirs was taken from the last live numbers (see `taLiveReachedEnd`). */
+  fromLive: Set<string>;
   /** The song settings this run was started with. */
   options: Pick<TaOptions, 'disableFail' | 'modifiers'>;
   /** The match counts a fail doubled back. */
@@ -299,6 +302,7 @@ export class MapRuns {
       scores: new Map(),
       died: new Set(),
       droppedOut: new Set(),
+      fromLive: new Set(),
       options: { disableFail: options.disableFail, modifiers: options.modifiers },
       doubleFails: row.match.doubleFailedRuns,
       finished: new Map(),
@@ -465,6 +469,7 @@ export class MapRuns {
     run.scores.clear();
     run.died.clear();
     run.droppedOut.clear();
+    run.fromLive.clear();
     run.finished.clear();
     await this.report(run);
     await this.live(run, 'playing');
@@ -475,6 +480,30 @@ export class MapRuns {
   private async finish(run: Run): Promise<void> {
     if (run.phase !== 'playing') return;
     run.phase = 'finished';
+    // A game that played to the end but never sent its result (it sat stuck in the finished map: seen 2026-12-19,
+    // TA 1.5.0, both players): the last live numbers are its score. It is also sent back to the menu, which is where
+    // a game that had reported would be by now.
+    const here = new Set(this.session.users().map((u) => u.guid));
+    const stuck: string[] = [];
+    for (const slot of run.slots) {
+      if (!slot.guid || run.finished.has(slot.guid)) continue;
+      const rt = run.scores.get(slot.guid);
+      const at = rt ? `${rt.songPosition.toFixed(1)} of ${run.duration} s, score ${rt.scoreWithModifiers || rt.score}` : 'no live numbers';
+      log.warn(`ta[${this.session.slug}]: ${run.matchName}: no result from ${slot.name} for ${run.mapName} (${here.has(slot.guid) ? 'still in TA' : 'gone from TA'}; live feed last at ${at})`);
+      if (here.has(slot.guid)) stuck.push(slot.guid);
+      if (!rt || !taLiveReachedEnd({ songPosition: rt.songPosition, duration: run.duration })) continue;
+      run.fromLive.add(slot.guid);
+      run.finished.set(slot.guid, {
+        player: { guid: slot.guid }, matchId: run.taMatch ?? '', beatmap: run.params.beatmap,
+        // (a death under No Fail is known from the feed itself: see `counted`)
+        type: !run.options.disableFail && rt.playerHealth <= 0 ? Push_SongFinished_CompletionType.Failed : Push_SongFinished_CompletionType.Passed,
+        score: rt.scoreWithModifiers || rt.score, misses: rt.notesMissed, badCuts: rt.badCuts, goodCuts: 0, endTime: rt.songPosition,
+        tournamentId: this.session.taTournament, maxScore: rt.maxScoreWithModifiers || rt.maxScore, accuracy: rt.accuracy,
+      } as unknown as Push_SongFinished);
+    }
+    if (stuck.length && this.session.taTournament && this.ta.isConnected) {
+      try { this.ta.returnToMenu(this.session.taTournament, stuck); } catch (err) { log.warn(`ta[${this.session.slug}]: could not send the stuck players back to the menu`, err); }
+    }
     const writes = [];
     for (const slot of run.slots) {
       const f = slot.guid ? run.finished.get(slot.guid) : undefined;
@@ -510,8 +539,10 @@ export class MapRuns {
     const dropped = run.slots.filter((s) => s.guid && run.droppedOut.has(s.guid));
     const quit = run.slots.filter((s) => s.guid && !run.droppedOut.has(s.guid) && run.finished.get(s.guid)?.type === Push_SongFinished_CompletionType.Quit);
     const failed = run.slots.filter((s) => s.guid && !run.droppedOut.has(s.guid) && run.finished.has(s.guid) && this.counted(run, s.guid, run.finished.get(s.guid)!).failed);
+    const live = run.slots.filter((s) => s.guid && run.fromLive.has(s.guid));
     run.message =
       [
+        live.length ? `${live.map((s) => s.name).join(', ')}: ${live.length === 1 ? 'their game' : 'their games'} never sent a result (stuck at the end of the song?), so the score entered is the last one the live feed showed, from the end of the song. Check it, then close the map. They were sent back to the menu.` : '',
         unreported.length ? `No score came from ${unreported.map((s) => s.name).join(', ')} (their game dropped off TournamentAssistant, or never answered): type theirs in, or play the map again.` : '',
         dropped.length ? droppedOutMessage(dropped.map((s) => s.name)) : '',
         quit.length ? `${quit.map((s) => s.name).join(', ')} left the song before it ended, so no score was entered for them.` : '',
@@ -526,7 +557,7 @@ export class MapRuns {
       // Only while this is still the request: a map closed or restarted a moment ago keeps what it has.
       const still = await prisma.matchMap.count({ where: { id: run.matchMapId, startRequestedAt: run.requestedAt, scoresClosedAt: null } });
       // A clean run closes its own map: a score from every lineup player. Anything else is the referee's call.
-      const clean = writes.length === run.slots.length && !unreported.length && !quit.length && !dropped.length;
+      const clean = writes.length === run.slots.length && !unreported.length && !quit.length && !dropped.length && !live.length;
       closed = !!still && clean && this.session.options.autoClose;
       if (still) {
         await prisma.$transaction([
