@@ -217,7 +217,7 @@ export class TaSession {
       this.taTournament = '';
       this.set('signIn', this.row.token ? 'TournamentAssistant no longer accepts the saved sign-in. Sign in again.' : null);
     });
-    const changed = () => void this.publish();
+    const changed = () => { this.logPlayers(); void this.publish(); };
     for (const event of ['userConnected', 'userUpdated', 'userDisconnected', 'tournamentCreated', 'tournamentUpdated', 'tournamentDeleted'] as const) {
       ta.stateManager.on(event, changed);
     }
@@ -441,6 +441,33 @@ export class TaSession {
       room: tournament ? this.room.view() : null,
       at: Date.now(),
     };
+  }
+
+  /** What each player's game was last seen doing, for the log. */
+  private seen = new Map<string, { name: string; what: string }>();
+  /**
+   * The log says when a player's game joins or leaves the TA tournament and each change of what it is doing (in the
+   * menu, holding a loaded map, in a song; downloading, downloaded, download failed). A game that "loads" a map and
+   * then never enters the song, or drops off TA as the song starts, sends no error: this trail is what there is.
+   */
+  private logPlayers(): void {
+    try {
+      const now = new Map<string, { name: string; what: string }>();
+      for (const u of this.taTournament ? this.users() : []) {
+        if (u.clientType !== User_ClientTypes.Player) continue;
+        const play = u.playState === User_PlayStates.InGame ? 'in a song' : u.playState === User_PlayStates.WaitingForCoordinator ? 'holding a loaded map' : 'in the menu';
+        const dl = u.downloadState === User_DownloadStates.Downloading ? ', downloading' : u.downloadState === User_DownloadStates.Downloaded ? ', map downloaded'
+          : u.downloadState === User_DownloadStates.DownloadError ? ', DOWNLOAD FAILED' : '';
+        now.set(u.guid, { name: u.name || 'Unnamed', what: play + dl });
+      }
+      for (const [guid, v] of now) {
+        const was = this.seen.get(guid);
+        if (!was) log.info(`ta[${this.slug}]: player ${v.name} joined TA (${v.what}; connection ${guid.slice(0, 8)})`);
+        else if (was.what !== v.what) log.info(`ta[${this.slug}]: player ${v.name}: ${was.what} -> ${v.what}`);
+      }
+      for (const [guid, v] of this.seen) if (!now.has(guid)) log.info(`ta[${this.slug}]: player ${v.name} LEFT TA (was ${v.what}; connection ${guid.slice(0, 8)})`);
+      this.seen = now;
+    } catch { /* the log only */ }
   }
 
   /**
