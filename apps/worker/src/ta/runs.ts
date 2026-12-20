@@ -667,6 +667,11 @@ export class MapRuns {
     if (finished.matchId && run.taMatch && finished.matchId !== run.taMatch
       && this.ta.stateManager.getMatch(this.session.taTournament, finished.matchId)) return;
     run.finished.set(guid, finished);
+    {
+      const name = run.slots.find((s) => s.guid === guid)?.name ?? guid;
+      const how = finished.type === Push_SongFinished_CompletionType.Passed ? 'passed' : finished.type === Push_SongFinished_CompletionType.Failed ? 'failed' : 'left the song';
+      log.info(`ta[${this.session.slug}]: ${run.matchName}: ${name} ${how} at ${finished.endTime.toFixed(1)} of ${run.duration} s of ${run.mapName}, ${((Date.now() - run.startedAt) / 1000).toFixed(1)} s after the start (score ${finished.score})`);
+    }
     if (taDroppedStraightOut({ passed: finished.type === Push_SongFinished_CompletionType.Passed, endTime: finished.endTime, startedAt: run.startedAt, at: Date.now() })) {
       // Said at once, while the others still play: staff can get the player to reopen TA before the song is over.
       run.droppedOut.add(guid);

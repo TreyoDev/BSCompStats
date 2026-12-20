@@ -557,6 +557,8 @@ export class TaSession {
         }
         case 'returnToMenu':
           this.need('ready');
+          // (said in the log: a song that ends with everyone "left the song" has to be traceable to who ended it)
+          log.info(`ta[${this.slug}]: the TA page's "back to the menu" was pressed, for ${cmd.guids.length} player(s)`);
           this.ta.returnToMenu(this.taTournament, cmd.guids);
           return { ok: true };
         case 'listAuthorizedUsers':
