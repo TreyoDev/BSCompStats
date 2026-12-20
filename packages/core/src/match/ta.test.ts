@@ -188,7 +188,10 @@ describe('taLiveReachedEnd', () => {
   it('takes the live feed as the result only when it reached the end of the song', () => {
     expect(taLiveReachedEnd({ songPosition: 199.2, duration: 200 })).toBe(true);
     expect(taLiveReachedEnd({ songPosition: 192, duration: 200 })).toBe(true);
-    expect(taLiveReachedEnd({ songPosition: 150, duration: 200 })).toBe(false); // left or dropped mid-song
+    expect(taLiveReachedEnd({ songPosition: 150, duration: 200 })).toBe(false); // gone from TA mid-song
+    expect(taLiveReachedEnd({ songPosition: 288.6, duration: 298 })).toBe(true); // the last note is before the end of the audio
+    expect(taLiveReachedEnd({ songPosition: 150, duration: 200, stillConnected: true })).toBe(true);  // stuck in the map: it played on
+    expect(taLiveReachedEnd({ songPosition: 60, duration: 200, stillConnected: true })).toBe(false);
     expect(taLiveReachedEnd({ songPosition: 0, duration: 0 })).toBe(false);     // a map of unknown length
     expect(taLiveReachedEnd({ songPosition: NaN, duration: 200 })).toBe(false);
   });

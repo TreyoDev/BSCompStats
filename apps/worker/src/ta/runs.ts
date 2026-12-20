@@ -491,7 +491,7 @@ export class MapRuns {
       const at = rt ? `${rt.songPosition.toFixed(1)} of ${run.duration} s, score ${rt.scoreWithModifiers || rt.score}` : 'no live numbers';
       log.warn(`ta[${this.session.slug}]: ${run.matchName}: no result from ${slot.name} for ${run.mapName} (${here.has(slot.guid) ? 'still in TA' : 'gone from TA'}; live feed last at ${at})`);
       if (here.has(slot.guid)) stuck.push(slot.guid);
-      if (!rt || !taLiveReachedEnd({ songPosition: rt.songPosition, duration: run.duration })) continue;
+      if (!rt || !taLiveReachedEnd({ songPosition: rt.songPosition, duration: run.duration, stillConnected: here.has(slot.guid) })) continue;
       run.fromLive.add(slot.guid);
       run.finished.set(slot.guid, {
         player: { guid: slot.guid }, matchId: run.taMatch ?? '', beatmap: run.params.beatmap,
@@ -542,7 +542,7 @@ export class MapRuns {
     const live = run.slots.filter((s) => s.guid && run.fromLive.has(s.guid));
     run.message =
       [
-        live.length ? `${live.map((s) => s.name).join(', ')}: ${live.length === 1 ? 'their game' : 'their games'} never sent a result (stuck at the end of the song?), so the score entered is the last one the live feed showed, from the end of the song. Check it, then close the map. They were sent back to the menu.` : '',
+        live.length ? `${live.map((s) => s.name).join(', ')}: ${live.length === 1 ? 'their game' : 'their games'} never sent a result (stuck at the end of the song?), so the score entered is the last one the live feed showed (${live.map((s) => `${s.name} at ${Math.round(run.scores.get(s.guid!)?.songPosition ?? 0)} of ${Math.round(run.duration)} s`).join(', ')}). Check it, then close the map. They were sent back to the menu.` : '',
         unreported.length ? `No score came from ${unreported.map((s) => s.name).join(', ')} (their game dropped off TournamentAssistant, or never answered): type theirs in, or play the map again.` : '',
         dropped.length ? droppedOutMessage(dropped.map((s) => s.name)) : '',
         quit.length ? `${quit.map((s) => s.name).join(', ')} left the song before it ended, so no score was entered for them.` : '',

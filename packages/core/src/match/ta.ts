@@ -213,12 +213,20 @@ export function taCountedScore(input: { shown: number; halved: boolean; reported
 /**
  * A game that played the song to its end but never sent its result (seen 2026-12-19 on TA 1.5.0: both players sat
  * stuck in the finished map and no result came, so the site entered nothing). The live feed's last numbers are then
- * the player's score, when they are from the end of the song: `songPosition` (song seconds of the last live update)
- * within `LIVE_END_SECONDS` of the map's `duration`. A feed that stopped earlier is a player who left or dropped.
+ * the player's score. The feed stops at the map's last note, which can be well before the end of the audio (Bad
+ * Apple!!, 2026-12-19: last update at 288.6 of 298 s, and the first rule here, "within 8 s of the end", entered
+ * nothing). So:
+ *  - a player still connected to TA when the wait ran out, who sent no result at all: their game was in the song to
+ *    the end (one that leaves a song early says so, as a quit). The feed counts from `LIVE_STUCK_SHARE` of the map on.
+ *  - a player gone from TA: only a feed from the last `LIVE_END_SECONDS` (their game may have died mid-song).
+ * `songPosition`: song seconds of the last live update.
  */
-export const LIVE_END_SECONDS = 8;
-export function taLiveReachedEnd(input: { songPosition: number; duration: number }): boolean {
-  return input.duration > 0 && Number.isFinite(input.songPosition) && input.songPosition >= input.duration - LIVE_END_SECONDS;
+export const LIVE_END_SECONDS = 30;
+export const LIVE_STUCK_SHARE = 0.6;
+export function taLiveReachedEnd(input: { songPosition: number; duration: number; stillConnected?: boolean }): boolean {
+  if (!(input.duration > 0) || !Number.isFinite(input.songPosition)) return false;
+  if (input.songPosition >= input.duration - LIVE_END_SECONDS) return true;
+  return input.stillConnected === true && input.songPosition >= input.duration * LIVE_STUCK_SHARE;
 }
 
 /**
