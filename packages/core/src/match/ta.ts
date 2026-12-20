@@ -199,6 +199,19 @@ export function taHalvedByNoFail(options: Pick<TaOptions, 'disableFail' | 'modif
 }
 
 /**
+ * A live accuracy as the run will count. TA's live accuracy is the score against the most it could be so far, and
+ * the game halves BOTH once the No Fail modifier has kicked in: a player who died still reads 55 % live, and their
+ * run then counts 27.5 % (seen 2026-12-19: the overlay had the other side winning a map the site gave to this one).
+ * `withModifiers`/`plain`: the feed's two scores. `full`: the match counts a death in full (and the site knows of
+ * the death), so nothing is taken off.
+ */
+export function taLiveAccuracy(input: { accuracy: number; withModifiers: number; plain: number; modifiers: readonly TaModifier[]; full: boolean }): number {
+  const acc = Math.min(1, Math.max(0, input.accuracy));
+  if (input.full || !input.modifiers.includes('NoFail') || input.plain <= 0) return acc;
+  return input.withModifiers < input.plain * taModifierMultiplier(input.modifiers) * 0.75 ? acc / 2 : acc;
+}
+
+/**
  * What a result from TA is recorded as. TA sends the score the results screen shows: halved once the No Fail
  * modifier has kicked in, whole when TA's "cannot fail" carried a dead player to the end. Either way a death is
  * stored like every other source stores one: at the whole score, flagged as a fail, for the match's scoring to

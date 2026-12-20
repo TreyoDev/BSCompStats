@@ -16,7 +16,7 @@ import {
 } from 'moons-ta-client';
 import { getPublisher } from '../bus.js';
 import { markPlayed, replayWarning, replaying } from './repeat-map.js';
-import { taLiveReachedEnd } from '@bscs/core/match';
+import { taLiveAccuracy, taLiveReachedEnd } from '@bscs/core/match';
 import { dropLeftoverMatches } from './leftover.js';
 import { log } from '../log.js';
 import type { TaSession } from './session.js';
@@ -779,7 +779,17 @@ export class MapRuns {
           platformId: slot.platformId,
           // A player No Fail has halved is shown at what the run will count for.
           score: Math.round((f?.score ?? rt?.scoreWithModifiers ?? rt?.score ?? 0) * (back(slot.guid) ? 2 : 1)),
-          accuracy: Math.min(1, Math.max(0, (f?.accuracy ?? rt?.accuracy ?? 0) * (back(slot.guid) ? 2 : 1))),
+          // (the accuracy as the run counts: a finished run's is its score of the whole map, as the site stores it;
+          // a live one's is halved once No Fail has caught the player, which TA's own live accuracy never shows)
+          accuracy: f
+            ? (() => {
+                const c = this.counted(run, slot.guid!, f);
+                const whole = run.maxScore > 0 ? Math.min(1, c.score / run.maxScore) : Math.min(1, Math.max(0, f.accuracy));
+                return c.failed && !run.doubleFails ? whole / 2 : whole;
+              })()
+            : rt
+              ? taLiveAccuracy({ accuracy: rt.accuracy, withModifiers: rt.scoreWithModifiers, plain: rt.score, modifiers: run.options.modifiers, full: back(slot.guid) })
+              : 0,
           combo: f ? 0 : (rt?.combo ?? 0),
           misses: f ? f.misses + f.badCuts : (rt?.notesMissed ?? 0) + (rt?.badCuts ?? 0),
           songPosition: f?.endTime ?? rt?.songPosition ?? elapsed,

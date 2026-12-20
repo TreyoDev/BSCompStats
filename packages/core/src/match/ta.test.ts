@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { taLiveReachedEnd, parseSongRef, DEFAULT_TA_OPTIONS, taCountedScore, taHalvedByNoFail, taModifierMultiplier, nextMapToPlay, parseTaOptions, taDroppedStraightOut, taLoadFailureMessage, parseTaStatus, readTaStatus, TA_MAX_PLAYERS, TA_PHASES } from './ta.js';
+import { taLiveAccuracy, taLiveReachedEnd, parseSongRef, DEFAULT_TA_OPTIONS, taCountedScore, taHalvedByNoFail, taModifierMultiplier, nextMapToPlay, parseTaOptions, taDroppedStraightOut, taLoadFailureMessage, parseTaStatus, readTaStatus, TA_MAX_PLAYERS, TA_PHASES } from './ta.js';
 
 const now = new Date('2026-10-29T20:00:00Z');
 
@@ -194,5 +194,16 @@ describe('taLiveReachedEnd', () => {
     expect(taLiveReachedEnd({ songPosition: 60, duration: 200, stillConnected: true })).toBe(false);
     expect(taLiveReachedEnd({ songPosition: 0, duration: 0 })).toBe(false);     // a map of unknown length
     expect(taLiveReachedEnd({ songPosition: NaN, duration: 200 })).toBe(false);
+  });
+});
+
+describe('taLiveAccuracy', () => {
+  const live = (over: Partial<Parameters<typeof taLiveAccuracy>[0]>) => taLiveAccuracy({ accuracy: 0.55, withModifiers: 500_000, plain: 500_000, modifiers: ['NoFail'], full: false, ...over });
+  it('halves a player the No Fail modifier has caught, as their run will count', () => {
+    expect(live({})).toBe(0.55);                                    // alive
+    expect(live({ withModifiers: 250_000 })).toBe(0.275);           // died: the game halved the score, not the accuracy
+    expect(live({ withModifiers: 250_000, full: true })).toBe(0.55); // a match that counts a death in full
+    expect(live({ withModifiers: 250_000, modifiers: [] })).toBe(0.55);
+    expect(live({ plain: 0, withModifiers: 0 })).toBe(0.55);
   });
 });
