@@ -80,6 +80,8 @@ export function gameplayParams(options: TaOptions, map: { name: string; hash: st
     disableScoresaberSubmission: options.disableScoresaberSubmission,
     disableCustomNotesOnStream: options.disableCustomNotesOnStream,
     useSync: false,
+    // TA 1.5.0: a countdown in game before the song. None: the site's own two presses are the countdown.
+    countdownMs: 0,
     target: 0,
   };
 }
