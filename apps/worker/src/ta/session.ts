@@ -5,6 +5,7 @@ import {
   TA_KEYS,
   TA_STATE_TTL_SECONDS,
   parseTaOptions,
+  taPatchedBuild,
   type TaAuthorizedUser,
   type TaCommand,
   type TaLinkPhase,
@@ -23,11 +24,14 @@ import {
   User_ClientTypes,
   User_DownloadStates,
   User_PlayStates,
+  type Push_SongFinished,
   type Tournament,
   type User,
 } from 'moons-ta-client';
 import { getPublisher } from '../bus.js';
 import { log } from '../log.js';
+import { ctl } from './patched.js';
+import { noteJoined, noteLeft } from './room-entry.js';
 import { FreeRoom } from './room.js';
 import { playedBy } from './repeat-map.js';
 import { MapRuns } from './runs.js';
@@ -144,6 +148,32 @@ export class TaSession {
     return this.taTournament ? (this.ta.stateManager.getUsers(this.taTournament) ?? []) : [];
   }
 
+  /** Connections of patched games that have been told this worker confirms results (see patched.ts). */
+  private greeted = new Set<string>();
+
+  /** Tells each patched game, once per connection, that results are confirmed here: it then repeats one until they are. */
+  private async greet(): Promise<void> {
+    if (this.phase !== 'ready' || !this.taTournament) return;
+    const fresh = this.users().filter((u) => u.clientType === User_ClientTypes.Player && taPatchedBuild(u.modList) && !this.greeted.has(u.guid));
+    if (!fresh.length) return;
+    for (const u of fresh) this.greeted.add(u.guid);
+    const answers = await ctl(this.ta, this.taTournament, fresh.map((u) => u.guid), 'hello', 5_000);
+    for (const u of fresh) {
+      if (answers.has(u.guid)) log.info(`ta[${this.slug}]: ${u.name} runs the patched TournamentAssistant ${answers.get(u.guid)}`);
+      else this.greeted.delete(u.guid); // not heard: asked again at the next change
+    }
+  }
+
+  /** Tells the patched game that sent this result that it arrived. */
+  private async confirm(finished: Push_SongFinished): Promise<void> {
+    const sent = finished.player?.guid;
+    const platformId = finished.player?.platformId;
+    // (the result names the connection the song started on; the game may be on a new one since)
+    const to = this.users().filter((u) => u.clientType === User_ClientTypes.Player && taPatchedBuild(u.modList) && (u.guid === sent || (!!platformId && u.platformId === platformId)));
+    if (!to.length) return;
+    await ctl(this.ta, this.taTournament, to.map((u) => u.guid), `ack ${finished.beatmap?.levelId ?? '-'} ${finished.score}`, 3_000);
+  }
+
   /** Close the connection. `reason` is what a map that was being started or played is left saying. */
   async dispose(reason = 'The TournamentAssistant link was switched off or changed. Restart the map once it is connected again.'): Promise<void> {
     this.disposed = true;
@@ -217,20 +247,24 @@ export class TaSession {
       this.taTournament = '';
       this.set('signIn', this.row.token ? 'TournamentAssistant no longer accepts the saved sign-in. Sign in again.' : null);
     });
-    const changed = () => { this.logPlayers(); void this.publish(); };
+    const changed = () => { this.logPlayers(); void this.publish(); void this.greet(); };
     for (const event of ['userConnected', 'userUpdated', 'userDisconnected', 'tournamentCreated', 'tournamentUpdated', 'tournamentDeleted'] as const) {
       ta.stateManager.on(event, changed);
     }
-    ta.stateManager.on('userDisconnected', () => this.runs.poke());
-    ta.stateManager.on('userConnected', () => this.runs.poke());
+    // (first: a start that is waiting for this player must find the join already noted, see room-entry.ts)
+    const guidOf = (e: unknown) => String((Array.isArray(e) ? e[0] : e)?.guid ?? '');
+    ta.stateManager.on('userDisconnected', (e: unknown) => { noteLeft(guidOf(e)); this.greeted.delete(guidOf(e)); this.runs.poke(); });
+    ta.stateManager.on('userConnected', (e: unknown) => { noteJoined(guidOf(e)); this.runs.poke(); });
     ta.stateManager.on('userUpdated', () => this.runs.userChanged());
     ta.on('realtimeScore', (score) => {
       this.runs.onScore(score);
       this.room.onScore(score);
     });
     ta.on('songFinished', (finished) => {
-      this.runs.onFinished(finished);
-      this.room.onFinished(finished);
+      const taken = [this.runs.onFinished(finished), this.room.onFinished(finished)];
+      // Confirmed to a patched game once recorded, and when it is nobody's here to record (so it stops sending);
+      // not when it is for one of our maps and could not be taken.
+      if (taken.includes(true) || taken.every((t) => t === null)) void this.confirm(finished);
     });
 
     try {
@@ -391,6 +425,7 @@ export class TaSession {
                 ? ('error' as const)
                 : ('none' as const),
         mods: u.modList ?? [],
+        ...(taPatchedBuild(u.modList) ? { build: taPatchedBuild(u.modList)! } : {}),
         playerId:
           u.clientType === User_ClientTypes.Player
             ? (roster.byId.get(u.platformId) ?? roster.byName.get(u.name.trim().toLowerCase()) ?? null)
@@ -447,7 +482,7 @@ export class TaSession {
   private seen = new Map<string, { name: string; what: string }>();
   /**
    * The log says when a player's game joins or leaves the TA tournament and each change of what it is doing (in the
-   * menu, holding a loaded map, in a song; downloading, downloaded, download failed). A game that "loads" a map and
+   * menu, in the tournament room, in a song; downloading, downloaded, download failed). A game that "loads" a map and
    * then never enters the song, or drops off TA as the song starts, sends no error: this trail is what there is.
    */
   private logPlayers(): void {
@@ -455,7 +490,7 @@ export class TaSession {
       const now = new Map<string, { name: string; what: string }>();
       for (const u of this.taTournament ? this.users() : []) {
         if (u.clientType !== User_ClientTypes.Player) continue;
-        const play = u.playState === User_PlayStates.InGame ? 'in a song' : u.playState === User_PlayStates.WaitingForCoordinator ? 'holding a loaded map' : 'in the menu';
+        const play = u.playState === User_PlayStates.InGame ? 'in a song' : u.playState === User_PlayStates.WaitingForCoordinator ? 'in the tournament room' : 'in the menu';
         const dl = u.downloadState === User_DownloadStates.Downloading ? ', downloading' : u.downloadState === User_DownloadStates.Downloaded ? ', map downloaded'
           : u.downloadState === User_DownloadStates.DownloadError ? ', DOWNLOAD FAILED' : '';
         now.set(u.guid, { name: u.name || 'Unnamed', what: play + dl });

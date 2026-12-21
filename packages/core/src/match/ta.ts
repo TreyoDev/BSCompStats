@@ -289,6 +289,16 @@ export const TA_LINK_PHASES = [
 ] as const;
 export type TaLinkPhase = (typeof TA_LINK_PHASES)[number];
 
+/**
+ * The patched TournamentAssistant build a game runs, from its mod list: the patched plugin and mod add
+ * "TA-MSU/<build>" to it. Null for the stock plugin (and for builds from before the label).
+ */
+export const TA_PATCHED_MOD_PREFIX = 'TA-MSU/';
+export function taPatchedBuild(mods: readonly string[] | null | undefined): string | null {
+  const mod = mods?.find((m) => m.startsWith(TA_PATCHED_MOD_PREFIX));
+  return mod ? mod.slice(TA_PATCHED_MOD_PREFIX.length).trim() || null : null;
+}
+
 /** Someone connected to the TA tournament. */
 export interface TaUser {
   guid: string;
@@ -301,6 +311,8 @@ export interface TaUser {
   downloadState: 'none' | 'downloading' | 'downloaded' | 'error';
   /** The mods their game reports, where TA collects them. */
   mods: string[];
+  /** The patched TournamentAssistant build their game runs (see `taPatchedBuild`); absent on the stock plugin. */
+  build?: string;
   /** The roster player this is, where one matches (TA id, else BeatLeader id, else name). */
   playerId: string | null;
   isMock: boolean;

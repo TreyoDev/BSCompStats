@@ -272,16 +272,18 @@ export class FreeRoom {
     if (taHalvedByNoFail(room.options, score.scoreWithModifiers, score.score)) room.died.add(score.userGuid);
   }
 
-  onFinished(finished: Push_SongFinished): void {
+  /** True: recorded; null: not this room's (see runs.ts onFinished). */
+  onFinished(finished: Push_SongFinished): boolean | null {
     const room = this.room;
     const guid = finished.player?.guid;
-    if (!guid || room?.phase !== 'playing' || !room.players.some((p) => p.guid === guid)) return;
+    if (!guid || room?.phase !== 'playing' || !room.players.some((p) => p.guid === guid)) return null;
     // (one under a match TA no longer has is ours all the same: see runs.ts onFinished)
     if (finished.matchId && room.taMatch && finished.matchId !== room.taMatch
-      && this.ta.stateManager.getMatch(this.session.taTournament, finished.matchId)) return;
+      && this.ta.stateManager.getMatch(this.session.taTournament, finished.matchId)) return null;
     room.finished.set(guid, finished);
     if (room.players.every((p) => room.finished.has(p.guid))) this.finish(room);
     else void this.session.publish();
+    return true;
   }
 
   private async release(room: Active, toMenu: boolean): Promise<void> {

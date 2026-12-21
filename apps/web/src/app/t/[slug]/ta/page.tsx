@@ -902,6 +902,11 @@ function PlayerRow({ user, rosterName }: { user: TaUser; rosterName: string | nu
             <Badge tone="warn">mock</Badge>
           </span>
         )}
+        {user.build && (
+          <span className="ml-1.5" title="Runs the patched TournamentAssistant build: it reconnects by itself, confirms its results and says when it is ready.">
+            <Badge tone="accent">patched {user.build}</Badge>
+          </span>
+        )}
         <span className="block font-mono text-[10px] text-faint">{user.platformId}</span>
       </td>
       <td className="px-2 py-1.5">{rosterName ?? <span className="text-warn">not matched to anyone</span>}</td>
