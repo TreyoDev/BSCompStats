@@ -1,0 +1,20 @@
+{
+  "type": "state",
+  "rev": 1,
+  "you": {
+    "id": "p1",
+    "name": "Erin",
+    "avatar": null,
+    "teamId": "A",
+    "teamName": "Maroon",
+    "teamColor": "#7a0019"
+  },
+  "active": true,
+  "event": {
+    "id": "t1",
+    "name": "Winter Cup"
+  },
+  "match": null,
+  "run": null,
+  "stopped": []
+}

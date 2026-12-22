@@ -10,5 +10,7 @@
 		flush_interval -1
 	}
 
+	reverse_proxy /mod/* mod:3003
+
 	reverse_proxy web:3000
 }

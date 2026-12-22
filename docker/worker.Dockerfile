@@ -6,8 +6,10 @@ RUN apk add --no-cache libc6-compat openssl
 COPY package.json package-lock.json ./
 COPY packages/core/package.json packages/core/
 COPY packages/db/package.json packages/db/
+COPY packages/mod/package.json packages/mod/
 COPY apps/web/package.json apps/web/
 COPY apps/worker/package.json apps/worker/
+COPY apps/mod/package.json apps/mod/
 RUN npm ci
 
 FROM node:24-alpine AS build

@@ -1,0 +1,26 @@
+import { prisma } from '@bscs/db';
+import { log } from './log.js';
+import { startServer } from './server.js';
+
+/** The One Fifteen game server: its own process, so a deploy of the site never drops a game. */
+async function main(): Promise<void> {
+  await prisma.$queryRaw`SELECT 1`;
+  const server = await startServer({
+    port: Number(process.env.MOD_PORT ?? 3003),
+    redisUrl: process.env.REDIS_URL ?? 'redis://localhost:6379',
+    filesDir: process.env.MOD_FILES_DIR ?? '/mod-files',
+  });
+  const stop = async (signal: string) => {
+    log.info(`${signal} received, shutting down`);
+    await server.stop();
+    await prisma.$disconnect();
+    process.exit(0);
+  };
+  process.on('SIGTERM', () => void stop('SIGTERM'));
+  process.on('SIGINT', () => void stop('SIGINT'));
+}
+
+main().catch((err) => {
+  log.error('the One Fifteen server failed to start', err);
+  process.exit(1);
+});

@@ -262,3 +262,43 @@ export function describeActions(
       `${teamName(a.teamId)} ${a.type === 'PICK' ? 'picked' : 'banned'} ${mapName(a.poolMapId)}`,
   );
 }
+
+/** The state machine's view of a match as it is stored: the live actions, and the maps made from them. */
+export function buildPickBanContext(
+  match: {
+    teamAId: string;
+    teamBId: string;
+    coinFlipWinnerId: string | null;
+    pool: { maps: Array<{ id: string; isTiebreaker: boolean }> };
+    actions: Array<{ seq: number; type: 'PICK' | 'BAN'; teamId: string; poolMapId: string }>;
+    /** Materialised maps; a closed one counts as played for PLAY_EACH_PICK. */
+    maps?: Array<{ poolMapId: string; scoresClosedAt: Date | null; isTiebreaker: boolean }>;
+    /** A COMPLETE match opens no more pick/ban steps, however far it got. */
+    state: string;
+  },
+  format: MatchFormat,
+): PickBanContext {
+  const coinWinnerTeamId = match.coinFlipWinnerId ?? match.teamAId;
+  const coinLoserTeamId =
+    coinWinnerTeamId === match.teamAId ? match.teamBId : match.teamAId;
+
+  // Once a match has its tiebreaker it keeps it, whatever is marked in the pool later.
+  const designated =
+    match.maps?.find((m) => m.isTiebreaker)?.poolMapId ?? setAsideTiebreaker(format, match.pool.maps, match.actions);
+
+  return {
+    format,
+    poolMapIds: match.pool.maps.map((m) => m.id),
+    coinWinnerTeamId,
+    coinLoserTeamId,
+    designatedTiebreakerId: designated,
+    actions: match.actions.map((a) => ({
+      seq: a.seq,
+      type: a.type,
+      teamId: a.teamId,
+      poolMapId: a.poolMapId,
+    })),
+    playedPoolMapIds: (match.maps ?? []).filter((m) => m.scoresClosedAt != null).map((m) => m.poolMapId),
+    matchClosed: match.state === 'COMPLETE',
+  };
+}

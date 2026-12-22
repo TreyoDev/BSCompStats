@@ -1,0 +1,175 @@
+{
+  "type": "state",
+  "rev": 2,
+  "you": {
+    "id": "p1",
+    "name": "Erin",
+    "avatar": null,
+    "teamId": "A",
+    "teamName": "Maroon",
+    "teamColor": "#7a0019"
+  },
+  "active": true,
+  "event": {
+    "id": "t1",
+    "name": "Winter Cup"
+  },
+  "match": {
+    "id": "m1",
+    "name": "Maroon vs White",
+    "state": "PICKBAN",
+    "scheduledAt": 1767999000000,
+    "teams": [
+      {
+        "id": "A",
+        "name": "Maroon",
+        "color": "#7a0019",
+        "color2": "#d9c79f",
+        "logo": "msu",
+        "wins": 1,
+        "players": [
+          {
+            "id": "p1",
+            "name": "Erin",
+            "avatar": null
+          },
+          {
+            "id": "p2",
+            "name": "Trey",
+            "avatar": null
+          }
+        ]
+      },
+      {
+        "id": "B",
+        "name": "White",
+        "color": "#e8e8e8",
+        "color2": "#7a0019",
+        "logo": null,
+        "wins": 0,
+        "players": [
+          {
+            "id": "p3",
+            "name": "Kaiden",
+            "avatar": null
+          },
+          {
+            "id": "p4",
+            "name": "Žofie 音",
+            "avatar": null
+          }
+        ]
+      }
+    ],
+    "winnerId": null,
+    "turn": {
+      "teamId": "B",
+      "action": "PICK",
+      "waitingForMapId": null
+    },
+    "maps": [
+      {
+        "id": "pm1",
+        "hash": "00112233445566778899aabbccddeeff00112233",
+        "difficulty": "ExpertPlus",
+        "mode": "Standard",
+        "name": "First Song",
+        "artist": "Artist",
+        "mapper": "Mapper",
+        "label": "Expert+",
+        "category": "Tech",
+        "bpm": 174,
+        "duration": 150,
+        "status": "picked",
+        "teamId": "A",
+        "order": 1,
+        "played": true,
+        "winnerId": "A",
+        "lineups": {
+          "A": [
+            "p1",
+            "p2"
+          ],
+          "B": [
+            "p3",
+            "p4"
+          ]
+        },
+        "scores": [
+          {
+            "playerId": "p1",
+            "teamId": "A",
+            "accuracy": 0.9512
+          },
+          {
+            "playerId": "p3",
+            "teamId": "B",
+            "accuracy": 0.9401
+          }
+        ]
+      },
+      {
+        "id": "pm2",
+        "hash": "a1b2c3d4e5f60718293a4b5c6d7e8f9001122334",
+        "difficulty": "ExpertPlus",
+        "mode": "Standard",
+        "name": "Second \"Song\" \\ é",
+        "artist": "Artist",
+        "mapper": "Mapper",
+        "label": "Expert+",
+        "category": "Tech",
+        "bpm": 174,
+        "duration": 150,
+        "status": "open",
+        "teamId": null,
+        "order": null,
+        "played": false,
+        "winnerId": null,
+        "lineups": {},
+        "scores": []
+      },
+      {
+        "id": "pm3",
+        "hash": "ffffffffffffffffffffffffffffffffffffffff",
+        "difficulty": "ExpertPlus",
+        "mode": "Standard",
+        "name": "Banned Song",
+        "artist": null,
+        "mapper": null,
+        "label": "Expert+",
+        "category": null,
+        "bpm": 174,
+        "duration": 150,
+        "status": "banned",
+        "teamId": "B",
+        "order": null,
+        "played": false,
+        "winnerId": null,
+        "lineups": {},
+        "scores": []
+      },
+      {
+        "id": "pm4",
+        "hash": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+        "difficulty": "ExpertPlus",
+        "mode": "Standard",
+        "name": "Last Song",
+        "artist": "Artist",
+        "mapper": "Mapper",
+        "label": "Expert+",
+        "category": "Tech",
+        "bpm": 174,
+        "duration": 150,
+        "status": "tiebreaker",
+        "teamId": null,
+        "order": null,
+        "played": false,
+        "winnerId": null,
+        "lineups": {},
+        "scores": []
+      }
+    ]
+  },
+  "run": null,
+  "stopped": []
+}

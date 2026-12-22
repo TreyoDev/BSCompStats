@@ -122,6 +122,37 @@ services:
       migrate:
         condition: service_completed_successfully
 
+  # The game server of One Fifteen, the mod. Its own process: the site and the
+  # worker can be deployed without a single game losing its connection.
+  mod:
+    build:
+      context: .
+      dockerfile: docker/mod.Dockerfile
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      DATABASE_URL: postgresql://${POSTGRES_USER:-bscs}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-bscompstats}?schema=public&connection_limit=10
+      REDIS_URL: redis://redis:6379
+      MOD_PORT: 3003
+      MOD_FILES_DIR: /mod-files
+    volumes:
+      - mod-files:/mod-files
+    ports:
+      - '${MOD_PORT:-3003}:3003'
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ['CMD', 'node', '-e', "fetch('http://127.0.0.1:3003/mod/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+
   caddy:
     image: caddy:2-alpine
     profiles: ['tls']
@@ -142,5 +173,6 @@ volumes:
   postgres-data:
   redis-data:
   replays:
+  mod-files:
   caddy-data:
   caddy-config:

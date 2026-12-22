@@ -44,6 +44,10 @@ model User {
   actionsPerformed   MatchAction[]      @relation("ActingUser")
   actionsOnBehalfOf  MatchAction[]      @relation("OnBehalfOfUser")
   mapStartsRequested MatchMap[]         @relation("StartRequestedBy")
+  modDevicesLinked   ModDevice[]
+  modLinksRequested  ModLink[]          @relation("ModLinkRequestedBy")
+  modLinksClaimed    ModLink[]          @relation("ModLinkClaimedBy")
+  modRunsStarted     ModRun[]
 }
 
 model Account {
@@ -181,6 +185,9 @@ model Player {
   profile      PlayerProfile?
   tournamentEntries TournamentPlayer[]
   replayFiles       ReplayFile[]
+  modDevices        ModDevice[]
+  modLinks          ModLink[]
+  modRuns           ModRunPlayer[]
 
   @@index([userId])
   @@index([name])
@@ -970,6 +977,7 @@ model MatchMap {
   lineups  Lineup[]
   attempts MatchMapAttempt[]
   taRuns      TaRun[]
+  modRuns     ModRun[]
   replayFiles ReplayFile[]
 
   @@unique([matchId, order])
@@ -1037,7 +1045,7 @@ model MatchMapAttempt {
   misses   Int?
 
   /// AUTO when pulled from BeatLeader, MANUAL when someone typed it, TA when
-  /// TournamentAssistant reported it.
+  /// TournamentAssistant reported it, MOD when our own mod (One Fifteen) did.
   source            String  @default("AUTO")
   beatLeaderScoreId Int?
   /// The BeatLeader run this was pulled from.
@@ -1326,4 +1334,128 @@ model ApiKeyPerson {
 
   @@id([keyId, userId])
   @@index([userId])
+}
+
+// ===========================================================================
+//  One Fifteen, the mod
+// ===========================================================================
+
+/// A game that has been linked to a player. The key it was given proves who it
+/// is; nothing else about it (its ids, its names) is ever used to match anyone.
+model ModDevice {
+  id       String @id @default(cuid())
+  playerId String
+  player   Player @relation(fields: [playerId], references: [id], onDelete: Cascade)
+
+  /// SHA-256 of the key. The key itself is only ever in the game.
+  keyHash String @unique
+
+  /// "pc" or "quest".
+  platform    String
+  modVersion  String
+  gameVersion String
+  /// What the game says about its own account. Shown to organisers, never used to match.
+  reportedId   String?
+  reportedName String?
+
+  /// Who linked it: the player's own account, or an organiser.
+  linkedById String?
+  linkedBy   User?   @relation(fields: [linkedById], references: [id], onDelete: SetNull)
+
+  createdAt   DateTime  @default(now())
+  /// Null until the game has used its key: it may never have received it.
+  firstUsedAt DateTime?
+  lastSeenAt  DateTime?
+  /// When it was last started, or chosen with "Use this game". Of a player's
+  /// connected games the one with the latest is in use, so a reconnect or a
+  /// restart of the server never hands a match to the other one.
+  activeAt    DateTime?
+  unlinkedAt  DateTime?
+
+  @@index([playerId])
+}
+
+/// A code shown in a game that is not linked yet.
+model ModLink {
+  id         String @id @default(cuid())
+  /// SHA-256 of the code, and of the secret with which the game asks how its code is doing.
+  codeHash   String @unique
+  secretHash String
+
+  platform     String
+  modVersion   String
+  gameVersion  String
+  reportedId   String?
+  reportedName String?
+
+  createdAt DateTime @default(now())
+  expiresAt DateTime
+
+  /// Someone signed in, with no player of their own, typed the code: an organiser says who they are.
+  requestedById String?
+  requestedBy   User?     @relation("ModLinkRequestedBy", fields: [requestedById], references: [id], onDelete: SetNull)
+  requestedAt   DateTime?
+
+  claimedAt   DateTime?
+  claimedById String?
+  claimedBy   User?     @relation("ModLinkClaimedBy", fields: [claimedById], references: [id], onDelete: SetNull)
+  playerId    String?
+  player      Player?   @relation(fields: [playerId], references: [id], onDelete: Cascade)
+  /// The device made from it.
+  deviceId    String?   @unique
+
+  @@index([expiresAt])
+}
+
+/// One start of a match map in the mod. A restart is a new run of the same attempt.
+model ModRun {
+  id         String   @id @default(cuid())
+  matchMapId String
+  matchMap   MatchMap @relation(fields: [matchMapId], references: [id], onDelete: Cascade)
+  /// Which go at the map its scores are for, as MatchMapAttempt.attempt.
+  attempt    Int
+
+  /// "loading", "entering", "playing", "done" or "stopped".
+  phase String @default("loading")
+
+  startedById String?
+  startedBy   User?    @relation(fields: [startedById], references: [id], onDelete: SetNull)
+  createdAt   DateTime @default(now())
+  /// The shared moment the song begins for everyone. Set once, never moved.
+  startAt     DateTime?
+  endedAt     DateTime?
+
+  players ModRunPlayer[]
+
+  @@index([matchMapId])
+  @@index([phase])
+}
+
+model ModRunPlayer {
+  runId    String
+  run      ModRun @relation(fields: [runId], references: [id], onDelete: Cascade)
+  playerId String
+  player   Player @relation(fields: [playerId], references: [id], onDelete: Cascade)
+  /// Normally one. A player fielded by both sides plays once, for each.
+  teamIds  String[]
+
+  /// See PLAYER_STATES in packages/mod.
+  state   String   @default("waiting")
+  error   String?
+  stateAt DateTime @default(now())
+  /// An organiser chose not to wait for them.
+  waived  Boolean  @default(false)
+  /// The game they are playing this run on: nothing may displace it during the song.
+  deviceId String?
+
+  /// The id the game gave its result. The same one arriving again does nothing.
+  resultId   String?   @unique
+  result     Json?
+  receivedAt DateTime?
+  /// Whether it became the player's score, and if not, why.
+  counted    Boolean   @default(false)
+  notCounted String?
+
+  @@id([runId, playerId])
+  @@index([playerId])
 }

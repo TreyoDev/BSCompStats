@@ -1,0 +1,12 @@
+{
+  "type": "live",
+  "runId": "run_0000000000000000000001",
+  "songTime": 61.25,
+  "score": 402113,
+  "maxSoFar": 431250,
+  "combo": 118,
+  "misses": 2,
+  "health": 0.93,
+  "failed": false,
+  "paused": false
+}

@@ -1,0 +1,279 @@
+import { prisma, Prisma } from '@bscs/db';
+import { FINAL_STATES, OPEN_PHASES, type PlayerState, type Progress, type Result } from './protocol.js';
+
+/**
+ * A run: one start of a match map, from "load it" to everyone's result.
+ *
+ *   loading   every game downloads the map and gets it into memory
+ *   entering  an organiser pressed Start: every game goes into the song and
+ *             holds it before the first note
+ *   playing   `startAt` is set, once: the song begins for everyone at that moment
+ *   done      nobody is playing any more
+ *   stopped   an organiser stopped it: its results do not count
+ *
+ * Everything that lines players up is over once `startAt` has passed. Nothing
+ * here can change a song that is being played, except an organiser's stop.
+ */
+
+/** From "everyone is ready" to the first moment of the song: time for the news to reach every game. */
+export const START_LEAD_MS = 3000;
+/** A result is still expected this long after the song should be over. */
+export const RESULT_GRACE_MS = 90_000;
+
+export type Outcome = { ok: true; runId: string } | { ok: false; error: string };
+const no = (error: string): Outcome => ({ ok: false, error });
+
+type Tx = Prisma.TransactionClient;
+
+/** Every change to a run goes through here one at a time: two organisers, or a game and an organiser, never interleave. */
+function locked<T>(work: (tx: Tx) => Promise<T>): Promise<T> {
+  return prisma.$transaction(
+    async (tx) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(115115)`;
+      return work(tx);
+    },
+    { timeout: 15_000, maxWait: 15_000 },
+  );
+}
+
+const final = (state: string) => (FINAL_STATES as readonly string[]).includes(state);
+const names = (list: string[]) => (list.length < 2 ? (list[0] ?? '') : `${list.slice(0, -1).join(', ')} and ${list.at(-1)}`);
+
+async function stopWithin(tx: Tx, runId: string): Promise<void> {
+  await tx.modRun.update({ where: { id: runId }, data: { phase: 'stopped', endedAt: new Date() } });
+  const run = await tx.modRun.findUniqueOrThrow({ where: { id: runId }, include: { players: true } });
+  for (const p of run.players.filter((p) => p.counted)) {
+    await tx.matchMapAttempt.deleteMany({ where: { matchMapId: run.matchMapId, playerId: p.playerId, attempt: run.attempt, source: 'MOD' } });
+  }
+  await tx.modRunPlayer.updateMany({ where: { runId, counted: true }, data: { counted: false, notCounted: 'An organiser stopped this map.' } });
+}
+
+/**
+ * Ask everyone in the map's lineups to load it. With `restart`, whatever was
+ * going on with this map is stopped first, and its scores for this go are
+ * taken back.
+ */
+export function loadMap(matchMapId: string, byUserId: string | null, restart = false): Promise<Outcome> {
+  return locked(async (tx) => {
+    const map = await tx.matchMap.findUnique({
+      where: { id: matchMapId },
+      include: {
+        match: { select: { id: true, state: true, teamAId: true, teamBId: true } },
+        lineups: { include: { slots: true } },
+        attempts: { select: { attempt: true, source: true } },
+        modRuns: { where: { phase: { not: 'stopped' } }, orderBy: { createdAt: 'desc' } },
+      },
+    });
+    if (!map) return no('That map is not part of a match.');
+    if (map.match.state === 'COMPLETE') return no('This match is complete.');
+    if (map.scoresClosedAt) return no("This map's scores are final. Reopen them to play it again.");
+
+    const attempt = 1 + map.replayCalledByTeamIds.length;
+    const current = map.modRuns.filter((r) => r.attempt === attempt || (OPEN_PHASES as string[]).includes(r.phase));
+    if (!restart) {
+      if (current.some((r) => (OPEN_PHASES as string[]).includes(r.phase))) return no('This map is already loaded for the players.');
+      if (current.length) return no('This map has been played. Restart it to play it again.');
+    }
+
+    const teams = new Map<string, string[]>();
+    for (const teamId of [map.match.teamAId, map.match.teamBId]) {
+      const slots = map.lineups.find((l) => l.teamId === teamId)?.slots ?? [];
+      if (!slots.length) return no('Both teams need a lineup for this map first.');
+      for (const s of slots) teams.set(s.playerId, [...(teams.get(s.playerId) ?? []), teamId]);
+    }
+
+    const elsewhere = await tx.modRunPlayer.findFirst({
+      where: { playerId: { in: [...teams.keys()] }, run: { phase: { in: OPEN_PHASES }, matchMapId: { not: matchMapId } }, state: { notIn: [...FINAL_STATES] } },
+      include: { player: { select: { name: true } }, run: { select: { matchMap: { select: { match: { select: { id: true, name: true } } } } } } },
+    });
+    if (elsewhere) {
+      const where = elsewhere.run.matchMap.match;
+      return no(where.id === map.match.id ? 'Another map of this match is still going. Stop it first.' : `${elsewhere.player.name} is still playing in ${where.name}.`);
+    }
+
+    for (const r of current) await stopWithin(tx, r.id);
+    const run = await tx.modRun.create({
+      data: {
+        matchMapId, attempt, startedById: byUserId,
+        players: { create: [...teams].map(([playerId, teamIds]) => ({ playerId, teamIds })) },
+      },
+    });
+    return { ok: true, runId: run.id };
+  });
+}
+
+/**
+ * Start the loaded map. Everyone goes into the song and holds; it begins for
+ * all of them together once the last one is there. `anyway` stops waiting for
+ * whoever is not ready at this moment.
+ */
+export function startRun(runId: string, anyway = false): Promise<Outcome> {
+  return locked(async (tx) => {
+    const run = await tx.modRun.findUnique({ where: { id: runId }, include: { players: { include: { player: { select: { name: true } } } } } });
+    if (!run) return no('That start is gone.');
+    if (run.phase === 'stopped') return no('This map was stopped. Load it again.');
+    if (run.phase === 'playing' || run.phase === 'done') return no('This map has already started.');
+
+    const good = run.phase === 'loading' ? ['loaded'] : ['ready'];
+    const late = run.players.filter((p) => !p.waived && !good.includes(p.state));
+    if (run.phase === 'entering' && !anyway) return no('The players are going into the song. It starts when all of them are there.');
+    if (late.length && !anyway) return no(`${names(late.map((p) => p.player.name))} ${late.length > 1 ? 'have' : 'has'} not loaded the map yet.`);
+    if (late.length === run.players.length) return no('Nobody is ready to play.');
+
+    if (late.length) await tx.modRunPlayer.updateMany({ where: { runId, playerId: { in: late.map((p) => p.playerId) } }, data: { waived: true } });
+    if (run.phase === 'loading') await tx.modRun.update({ where: { id: runId }, data: { phase: 'entering' } });
+    return { ok: true, runId };
+  });
+}
+
+/** Stop a map: whoever is in the song leaves it, and nothing from this run counts. */
+export function stopRun(runId: string): Promise<Outcome> {
+  return locked(async (tx) => {
+    const run = await tx.modRun.findUnique({ where: { id: runId } });
+    if (!run) return no('That start is gone.');
+    if (run.phase === 'done') return no('Everyone has finished this map. Restart it to play it again.');
+    if (run.phase !== 'stopped') await stopWithin(tx, runId);
+    return { ok: true, runId };
+  });
+}
+
+/** What a game says about where it is. False when it no longer matters. */
+export function recordProgress(deviceId: string, playerId: string, msg: Progress): Promise<boolean> {
+  return locked(async (tx) => {
+    const p = await tx.modRunPlayer.findUnique({ where: { runId_playerId: { runId: msg.runId, playerId } }, include: { run: true } });
+    if (!p || final(p.state) || !(OPEN_PHASES as string[]).includes(p.run.phase)) return false;
+    // the song is this device's alone, once begun
+    if (p.state === 'playing' && p.deviceId && p.deviceId !== deviceId) return false;
+    // said before it heard that the song had begun, or arriving out of order
+    if (p.state === 'playing' && msg.state !== 'left') return false;
+    if (p.state === msg.state && p.deviceId === deviceId && p.error === (msg.error ?? null)) return false;
+    // nobody goes into a song they were not waited for, once it has begun
+    if (p.run.startAt && msg.state === 'entering') return false;
+    // leaving before the song began is not the end of it: they can still come back
+    const state: PlayerState = msg.state === 'left' && !p.run.startAt ? 'waiting' : msg.state;
+    await tx.modRunPlayer.update({
+      where: { runId_playerId: { runId: msg.runId, playerId } },
+      data: { state, error: state === 'failed' ? (msg.error ?? 'The map did not load.') : null, stateAt: new Date(), deviceId },
+    });
+    return true;
+  });
+}
+
+/**
+ * A game has (re)connected and said what it is doing. If it is not in the run
+ * we thought it was, that game was closed or crashed.
+ */
+export function reconcile(deviceId: string, playerId: string, inRunId: string | null, unsent: readonly string[]): Promise<boolean> {
+  return locked(async (tx) => {
+    const open = await tx.modRunPlayer.findMany({
+      where: { playerId, deviceId, run: { phase: { in: OPEN_PHASES } }, runId: { notIn: [...unsent, ...(inRunId ? [inRunId] : [])] }, state: { notIn: ['waiting', ...FINAL_STATES] } },
+      include: { run: { select: { startAt: true } } },
+    });
+    for (const p of open) {
+      // the map is in the memory of a game that is gone; a new one has to load it again
+      const state: PlayerState = p.run.startAt && ['entering', 'ready', 'playing'].includes(p.state) ? 'lost' : 'waiting';
+      await tx.modRunPlayer.update({ where: { runId_playerId: { runId: p.runId, playerId } }, data: { state, stateAt: new Date(), error: null } });
+    }
+    return open.length > 0;
+  });
+}
+
+export interface Ack {
+  counted: boolean;
+  reason: string | null;
+  /** Something changed: false for a repeat. */
+  fresh: boolean;
+  matchId: string | null;
+}
+
+/** Take a finished run in. The same result again changes nothing and gets the same answer. */
+export function recordResult(deviceId: string, playerId: string, r: Result): Promise<Ack> {
+  return locked(async (tx) => {
+    const p = await tx.modRunPlayer.findUnique({
+      where: { runId_playerId: { runId: r.runId, playerId } },
+      include: { run: { include: { matchMap: { include: { poolMap: { include: { leaderboard: { include: { map: true } } } } } } } } },
+    });
+    const nothing = (reason: string): Ack => ({ counted: false, reason, fresh: false, matchId: null });
+    if (!p) return nothing('This player was not in that run.');
+    const { run } = p;
+    const { matchMap } = run;
+    if (p.resultId) return { ...(p.resultId === r.id ? { counted: p.counted, reason: p.notCounted } : { counted: false, reason: 'There is already a result for this run.' }), fresh: false, matchId: matchMap.matchId };
+
+    const board = matchMap.poolMap.leaderboard;
+    let reason: string | null = null;
+    if (run.phase === 'stopped') reason = 'An organiser stopped this map.';
+    else if (r.end !== 'clear') reason = r.end === 'stopped' ? 'An organiser stopped this map.' : 'The song was not played to the end.';
+    else if (r.hash !== board.map.hash.toLowerCase()) reason = 'It was another version of the map.';
+    else if (r.score > r.maxScore || (board.maxScore > 0 && r.maxScore !== board.maxScore)) reason = "The score does not fit the map's highest possible score.";
+    else if (matchMap.scoresClosedAt) reason = "The map's scores were already final.";
+    else {
+      const there = await tx.matchMapAttempt.findFirst({ where: { matchMapId: matchMap.id, playerId, attempt: run.attempt } });
+      if (there) reason = 'There was already a score for this player.';
+    }
+
+    if (!reason) {
+      const maxScore = board.maxScore || r.maxScore;
+      await tx.matchMapAttempt.createMany({
+        data: p.teamIds.map((teamId) => ({
+          matchMapId: matchMap.id, teamId, playerId, attempt: run.attempt,
+          // before No Fail's halving, as every other source is kept
+          score: r.score, accuracy: r.score / maxScore, failed: r.failed,
+          misses: r.misses + r.badCuts, source: 'MOD', endType: 'CLEAR', timeset: Math.floor(r.endedAt / 1000),
+        })),
+      });
+    }
+    await tx.modRunPlayer.update({
+      where: { runId_playerId: { runId: r.runId, playerId } },
+      data: { state: r.end === 'quit' ? 'left' : 'finished', stateAt: new Date(), error: null, deviceId, resultId: r.id, result: r as unknown as Prisma.InputJsonValue, receivedAt: new Date(), counted: !reason, notCounted: reason },
+    });
+    return { counted: !reason, reason, fresh: true, matchId: matchMap.matchId };
+  });
+}
+
+/**
+ * Move open runs along: set the start time once everyone waited for is ready
+ * and can hear it, and close runs that are over. Returns the matches changed.
+ */
+export function advance(isOnline: (deviceId: string | null) => boolean, now = Date.now()): Promise<string[]> {
+  return locked(async (tx) => {
+    const changed: string[] = [];
+    const runs = await tx.modRun.findMany({
+      where: { phase: { in: ['entering', 'playing'] } },
+      include: { players: true, matchMap: { select: { matchId: true, poolMap: { select: { leaderboard: { select: { duration: true, map: { select: { duration: true } } } } } } } } },
+    });
+    for (const run of runs) {
+      if (run.phase === 'entering') {
+        const waitedFor = run.players.filter((p) => !p.waived);
+        // someone ready with a dropped connection would not hear the start: they are waited for too
+        if (waitedFor.length && waitedFor.every((p) => p.state === 'ready' && isOnline(p.deviceId))) {
+          await tx.modRun.update({ where: { id: run.id }, data: { phase: 'playing', startAt: new Date(now + START_LEAD_MS) } });
+          changed.push(run.matchMap.matchId);
+        }
+        continue;
+      }
+      const board = run.matchMap.poolMap.leaderboard;
+      const songMs = (board.duration || board.map.duration || 600) * 1000;
+      const overdue = now > run.startAt!.getTime() + songMs + RESULT_GRACE_MS;
+      const going = run.players.filter((p) => !final(p.state));
+      // a waived player who never got into the song is not playing it
+      const absent = going.filter((p) => overdue || (p.waived && !['entering', 'ready', 'playing'].includes(p.state)));
+      for (const p of absent) {
+        await tx.modRunPlayer.update({ where: { runId_playerId: { runId: run.id, playerId: p.playerId } }, data: { state: 'lost', stateAt: new Date(now) } });
+      }
+      if (absent.length === going.length) {
+        await tx.modRun.update({ where: { id: run.id }, data: { phase: 'done', endedAt: new Date(now) } });
+      }
+      if (absent.length || !going.length) changed.push(run.matchMap.matchId);
+    }
+    return changed;
+  });
+}
+
+/** The device a player is playing a song on right now: no other game of theirs may take over from it. */
+export async function deviceInSong(playerId: string): Promise<string | null> {
+  const p = await prisma.modRunPlayer.findFirst({
+    where: { playerId, state: { in: ['entering', 'ready', 'playing'] }, run: { phase: { in: ['entering', 'playing'] } } },
+    select: { deviceId: true },
+  });
+  return p?.deviceId ?? null;
+}

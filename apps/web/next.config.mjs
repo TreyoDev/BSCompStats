@@ -6,7 +6,7 @@ const nextConfig = {
   // The mock tournament (scripts/mock.sh) builds into its own folder, so it can run next to the tests' dev server.
   distDir: process.env.NEXT_DIST_DIR || '.next',
   outputFileTracingRoot: new URL('../../', import.meta.url).pathname,
-  transpilePackages: ['@bscs/core', '@bscs/db'],
+  transpilePackages: ['@bscs/core', '@bscs/db', '@bscs/mod'],
   // A local preview opened from another machine (DEV_LOGIN_HOST) is another origin to the dev server.
   allowedDevOrigins: process.env.DEV_LOGIN_HOST ? [process.env.DEV_LOGIN_HOST] : [],
   images: {

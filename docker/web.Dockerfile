@@ -11,8 +11,10 @@ RUN apk add --no-cache libc6-compat openssl
 COPY package.json package-lock.json ./
 COPY packages/core/package.json packages/core/
 COPY packages/db/package.json packages/db/
+COPY packages/mod/package.json packages/mod/
 COPY apps/web/package.json apps/web/
 COPY apps/worker/package.json apps/worker/
+COPY apps/mod/package.json apps/mod/
 
 # `allowScripts` in the root package.json is what permits Prisma and esbuild to
 # run their install scripts under npm 12, which blocks them by default.
@@ -33,7 +35,7 @@ RUN npx prisma generate --schema packages/db/prisma/schema.prisma
 # deliberately keeps host build output out of the context - so they are built
 # here rather than copied in.
 RUN npm run build --workspace @bscs/core
-RUN npx tsc -b packages/db/tsconfig.json
+RUN npx tsc -b packages/db/tsconfig.json packages/mod/tsconfig.json
 
 # The runtime stage copies apps/web/public, and COPY fails outright on a path
 # that does not exist. Git does not track empty directories, so a fresh clone

@@ -1,0 +1,24 @@
+{
+  "type": "result",
+  "id": "3f2b8c1e-5d47-4a0c-9b1e-6a7f0c2d9e11",
+  "runId": "run_0000000000000000000001",
+  "end": "clear",
+  "hash": "a1b2c3d4e5f60718293a4b5c6d7e8f9001122334",
+  "score": 851234,
+  "maxScore": 900000,
+  "shownScore": 851234,
+  "failed": false,
+  "modifiers": [
+    "NF"
+  ],
+  "goodCuts": 798,
+  "badCuts": 1,
+  "misses": 1,
+  "bombs": 0,
+  "walls": 0,
+  "maxCombo": 512,
+  "pauses": 0,
+  "songTime": 150.2,
+  "startedAt": 1767999600000,
+  "endedAt": 1767999750200
+}

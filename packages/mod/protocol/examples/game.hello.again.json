@@ -1,0 +1,15 @@
+{
+  "type": "hello",
+  "protocol": 1,
+  "mod": {
+    "version": "0.1.0",
+    "platform": "quest",
+    "gameVersion": "1.40.8_7379"
+  },
+  "account": null,
+  "fresh": false,
+  "runId": "run_0000000000000000000001",
+  "unsent": [
+    "run_0000000000000000000000"
+  ]
+}

@@ -1,0 +1,16 @@
+{
+  "type": "hello",
+  "protocol": 1,
+  "mod": {
+    "version": "0.1.0",
+    "platform": "pc",
+    "gameVersion": "1.40.8"
+  },
+  "account": {
+    "id": "76561190000000001",
+    "name": "Example"
+  },
+  "fresh": true,
+  "runId": null,
+  "unsent": []
+}
