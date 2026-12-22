@@ -20,19 +20,56 @@ namespace OneFifteen
         }
     }
 
+    // Nobody can pause a match song. Everything that pauses goes through the first of these: the menu button, the headset coming off, a
+    // window or SteamVR taking the focus, the game being put to sleep, the P key, "start paused", and other mods. The other three are
+    // what it does then, in case a mod does it by itself. All of them only while a song of ours is on.
+
+    [HarmonyPatch(typeof(PauseController), nameof(PauseController.Pause))]
+    static class NoPause
+    {
+        [HarmonyPriority(Priority.First)]
+        static bool Prefix() => Host.Current == null;
+    }
+
+    [HarmonyPatch(typeof(GamePause), nameof(GamePause.Pause))]
+    static class NoGamePause
+    {
+        [HarmonyPriority(Priority.First)]
+        static bool Prefix() => Host.Current == null;
+    }
+
+    [HarmonyPatch(typeof(GameSongController), nameof(GameSongController.PauseSong))]
+    static class NoSongPause
+    {
+        [HarmonyPriority(Priority.First)]
+        static bool Prefix() => Host.Current == null;
+    }
+
+    [HarmonyPatch(typeof(AudioTimeSyncController), nameof(AudioTimeSyncController.Pause))]
+    static class NoSoundPause
+    {
+        [HarmonyPriority(Priority.First)]
+        static bool Prefix() => Host.Current == null;
+    }
+
     /// <summary>A match map is played once: only an organiser restarts it.</summary>
     [HarmonyPatch(typeof(StandardLevelRestartController), nameof(StandardLevelRestartController.RestartLevel))]
     static class NoRestart
     {
+        [HarmonyPriority(Priority.First)]
         static bool Prefix() => Host.Current == null;
     }
 
-    [HarmonyPatch(typeof(PauseMenuManager), nameof(PauseMenuManager.ShowMenu))]
-    static class NoRestartButton
+    /// <summary>Every way out of a song ends here: refused in a match unless the song is over, had not begun, or we asked. Its result is taken here too, before the way back to the menu.</summary>
+    [HarmonyPatch(typeof(StandardLevelScenesTransitionSetupDataSO), nameof(StandardLevelScenesTransitionSetupDataSO.Finish))]
+    static class TheEnd
     {
-        static void Postfix(UnityEngine.UI.Button ____restartButton)
+        [HarmonyPriority(Priority.First)]
+        static bool Prefix(LevelCompletionResults levelCompletionResults)
         {
-            if (Host.Current != null && ____restartButton != null) ____restartButton.gameObject.SetActive(false);
+            try { return Host.Current == null || Host.Current.MayEnd(levelCompletionResults); }
+            // a fault of ours must not keep anyone in a song
+            catch (System.Exception e) { Plugin.Log.Error(e); return true; }
         }
     }
 }

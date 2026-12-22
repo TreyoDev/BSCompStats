@@ -9,13 +9,15 @@ namespace OneFifteen.Core
     {
         /// <summary>In the menu, nothing else going on: a song can be started.</summary>
         bool CanEnter { get; }
+        /// <summary>In a song that is not ours: nothing is to be loaded or sent meanwhile.</summary>
+        bool InOtherSong { get; }
         /// <summary>Gets the map if it is missing, checks it is the right one and loads it. `done(null)` when it is in memory, else why not.</summary>
         void Load(Run run, Action<int> percent, Action<string> done);
         /// <summary>Goes into the song and holds it before the first note, then calls Session.Ready.</summary>
         void Enter(Run run);
         /// <summary>The held song begins at this moment (Clock.Local). Said once per song.</summary>
         void BeginAt(double local);
-        /// <summary>Back to the menu: an organiser stopped it.</summary>
+        /// <summary>Back to the menu: an organiser stopped it, or it was still held and there is nothing to wait for.</summary>
         void Leave();
     }
 
@@ -25,14 +27,17 @@ namespace OneFifteen.Core
     /// </summary>
     public sealed class Session
     {
-        enum Song { None, Entering, Held, Beginning, Playing }
+        enum Song { None, Entering, Held, Beginning, Playing, Over }
 
         readonly IGame game;
         readonly Store store;
         readonly Connection connection;
         public readonly Clock Clock = new Clock();
-        readonly object mod;
-        object account;
+        readonly Mod mod;
+        volatile Account account;
+
+        sealed class Mod { public string version, platform, gameVersion; }
+        sealed class Account { public string id, name; }
 
         volatile string runForHello;
         volatile bool fresh = true;
@@ -40,12 +45,18 @@ namespace OneFifteen.Core
         Song song;
         Run songRun;
         string loading, loaded, failedRun, failedWhy;
-        bool stopping;
-        double retryAt, lookAgain;
+        bool stopping, stoppedByOrganiser;
+        double retryAt, lookAgain, heldAlone, overAt;
+        string steppedOut, accountStore;
+        Recorder recorder;
         long startedAt;
         string said;
         readonly HashSet<string> over = new HashSet<string>();
         string linkId, linkSecret;
+
+        /// <summary>Held without a connection for this long: back to the room.</summary>
+        public double HeldAloneMs = 60000;
+        const double PictureKeptMs = 120000;
 
         // ---- for the screens
         public State State { get; private set; }
@@ -61,6 +72,8 @@ namespace OneFifteen.Core
         public bool InSong => song != Song.None;
         public bool Holding => song == Song.Entering || song == Song.Held || song == Song.Beginning;
         public Run SongRun => songRun;
+        /// <summary>The player left the held song by themselves: the room offers the way back in.</summary>
+        public bool SteppedOut => steppedOut != null && State?.run?.id == steppedOut;
         public event Action Changed;
         /// <summary>For tests: every message as it is acted on.</summary>
         public event Action<Connection.Heard> Heard;
@@ -69,31 +82,55 @@ namespace OneFifteen.Core
         {
             this.game = game;
             store = new Store(dir);
-            mod = new { version, platform, gameVersion };
+            mod = new Mod { version = version, platform = platform, gameVersion = gameVersion };
             connection = new Connection(server, () => store.Key, Hello, Clock);
+            Replays = new Replays(dir, FilesAt(server), () => store.Key, run => store.Unsent.Any(r => r.runId == run));
+        }
+
+        /// <summary>Where maps, covers and replays are: wss://host/mod/ws has them under https://host/mod.</summary>
+        public static Uri FilesAt(Uri server)
+        {
+            var u = new UriBuilder(server) { Scheme = server.Scheme == "ws" ? "http" : "https" };
+            u.Path = u.Path.Substring(0, u.Path.LastIndexOf('/'));
+            return u.Uri;
         }
 
         public Connection Connection => connection;
         public Store Store => store;
+        public Replays Replays { get; }
 
         /// <summary>The game's own account, for organisers to see. Never used to tell who someone is.</summary>
-        public void SetAccount(string id, string name) => account = new { id, name };
+        public void SetAccount(string id, string name, string from = null)
+        {
+            account = new Account { id = id, name = name };
+            accountStore = from;
+        }
 
-        public void Start() => connection.Start();
-        public void Stop() { connection.Stop(); store.Finish(); }
+        public void Start() { connection.Start(); Replays.Start(); }
+        public void Stop() { connection.Stop(); Replays.Stop(); store.Finish(); }
 
         // on the connection's thread
         object Hello()
         {
             var first = fresh;
             fresh = false;
-            return new { type = "hello", protocol = 1, mod, account, fresh = first, runId = runForHello, unsent = store.Unsent.Select(r => r.runId).Take(50).ToArray() };
+            return new { type = "hello", protocol = 2, mod, account, fresh = first, runId = runForHello, unsent = store.Unsent.Select(r => r.runId).Take(50).ToArray() };
         }
 
         // ------------------------------------------------------------ from the screens
 
         public void Take() => connection.Say(new { type = "take" });
         public void Unlink() => connection.Say(new { type = "unlink" });
+
+        /// <summary>The player wants out of the held song. Once it has begun there is no way out but the end, or an organiser.</summary>
+        public void StepOut()
+        {
+            if (song != Song.Held) return;
+            steppedOut = songRun.id;
+            Out();
+        }
+
+        public void StepIn() { steppedOut = null; Act(); Changed?.Invoke(); }
 
         // ------------------------------------------------------------ every frame
 
@@ -108,14 +145,28 @@ namespace OneFifteen.Core
                 Heard?.Invoke(h);
             }
             // waiting for the menu to come free, or for another try at a map
-            if (changed || (State?.run != null && !InSong && Clock.Local >= lookAgain)) { lookAgain = Clock.Local + 100; Act(); }
+            var now = Clock.Local;
+            if (changed || (State?.run != null && !InSong && now >= lookAgain)) { lookAgain = now + 100; Act(); }
             if (changed) Changed?.Invoke();
+
+            if (song != Song.Held || Connected) heldAlone = now;
+            else if (now - heldAlone > HeldAloneMs) Out();
+            if (!InSong && connection.Picture != null && now - overAt > PictureKeptMs) connection.Picture = null;
+            Replays.Quiet(!InSong && loading == null && loaded == null && !game.InOtherSong);
+        }
+
+        void Out()
+        {
+            if (stopping) return;
+            stopping = true;
+            game.Leave();
         }
 
         void Opened()
         {
             said = null;
             foreach (var r in store.Unsent) connection.Say(r);
+            Replays.Sooner();
         }
 
         void Hear(ServerMessage m, State state)
@@ -156,6 +207,7 @@ namespace OneFifteen.Core
                     break;
                 case "ack":
                     store.Confirmed(m.id);
+                    Replays.Sooner();
                     if (!m.counted) Log.Info("A result was not counted: " + m.reason);
                     break;
                 case "state":
@@ -186,18 +238,16 @@ namespace OneFifteen.Core
 
         void Act()
         {
-            if (State == null) return;
-            var run = State.run;
-
+            var run = State?.run;
             if (InSong)
             {
-                if (State.stopped.Contains(songRun.id))
-                {
-                    if (!stopping && song != Song.Entering) { stopping = true; game.Leave(); }
-                    return;
-                }
+                if (song == Song.Entering || song == Song.Over) return;
+                if (State != null && State.stopped.Contains(songRun.id)) { stoppedByOrganiser = true; Out(); return; }
                 // in a song nothing else the server says matters, except when it begins
-                if (run?.id != songRun.id) return;
+                var ours = run != null && run.id == songRun.id && run.mine;
+                // held for something that is gone: unlinked, over, or another map's turn
+                if (song == Song.Held && !ours) { Out(); return; }
+                if (!ours) return;
                 if (song == Song.Playing) Say(run.id, "playing");
                 else if (song == Song.Held)
                 {
@@ -206,12 +256,15 @@ namespace OneFifteen.Core
                 }
                 return;
             }
+            if (State == null) return;
 
             if (run == null || !run.mine || !State.active || over.Contains(run.id)) { Forget(run); return; }
 
             if (loaded != run.id)
             {
                 if (loading == run.id) return;
+                if (game.InOtherSong) { Say(run.id, "failed", "In another song."); return; }
+                if (!game.CanEnter) return;
                 if (failedRun == run.id)
                 {
                     Say(run.id, "failed", failedWhy);
@@ -220,11 +273,12 @@ namespace OneFifteen.Core
                 StartLoading(run);
                 return;
             }
-            if (!run.enter) { Say(run.id, "loaded"); return; }
-            if (!game.CanEnter) return;
+            if (!run.enter || SteppedOut) { Say(run.id, "loaded"); return; }
+            // without a connection nobody could tell the song to begin
+            if (!game.CanEnter || !Connected) return;
             songRun = run;
             song = Song.Entering;
-            stopping = false;
+            stopping = stoppedByOrganiser = false;
             Say(run.id, "entering");
             game.Enter(run);
         }
@@ -278,16 +332,27 @@ namespace OneFifteen.Core
             game.BeginAt(Clock.ToLocal(startAt));
         }
 
-        /// <summary>The song has begun.</summary>
-        public void Began()
+        /// <summary>Room to take the song down in, made while it is held. Call Began or it is thrown away.</summary>
+        public Recorder Record() => recorder = new Recorder(songRun.id, () => Clock.Server, Replays.Save);
+
+        /// <summary>The song has begun, as `about` says.</summary>
+        public void Began(About about = null)
         {
             if (!InSong) return;
             song = Song.Playing;
             startedAt = Clock.Server;
+            if (recorder != null && about != null)
+            {
+                about.version = mod.version; about.platform = mod.platform; about.gameVersion = mod.gameVersion;
+                about.playerId = account?.id; about.playerName = account?.name; about.store = accountStore;
+                about.startedAt = startedAt;
+                recorder.Begin(about);
+                connection.Picture = recorder.Picture;
+            }
             Say(songRun.id, "playing");
         }
 
-        /// <summary>Whether numbers are wanted now. Cheap: asked often.</summary>
+        /// <summary>The numbers of now, a few times a second. Lost without harm when there is no connection.</summary>
         public void Live(Live live)
         {
             if (song != Song.Playing) return;
@@ -295,36 +360,43 @@ namespace OneFifteen.Core
             connection.Say(live);
         }
 
-        /// <summary>The song is over, however it ended. Null: it never began.</summary>
-        public void Ended(Result r)
+        /// <summary>The song that had begun is over, however it ended. The result is on its way to the disk when this returns; the way back to the menu may still take a while.</summary>
+        public void Finished(Result r)
+        {
+            if (song != Song.Playing) return;
+            song = Song.Over;
+            over.Add(songRun.id);
+            r.id = Guid.NewGuid().ToString();
+            r.runId = songRun.id;
+            r.hash = r.hash ?? songRun.hash;
+            if (stoppedByOrganiser) r.end = "stopped";
+            r.startedAt = startedAt;
+            r.endedAt = Clock.Server;
+            runForHello = null;
+            store.Add(r, () => connection.Say(r));
+            recorder?.End(r);
+            recorder = null;
+        }
+
+        /// <summary>Back in the menu. Without Finished before it the song never began.</summary>
+        public void Ended()
         {
             if (!InSong) return;
             var run = songRun;
-            var began = song == Song.Playing;
-            var stopped = stopping;
-            song = Song.None;
-            songRun = null;
-            stopping = false;
-            loaded = null;
-            runForHello = null;
-
-            if (!began || r == null)
+            if (song != Song.Over)
             {
-                // out again before it began: still wanted, unless it was stopped. The map is loaded afresh.
-                if (stopped) over.Add(run.id);
+                // still wanted, unless it was stopped. The map is loaded afresh.
+                if (stoppedByOrganiser || song == Song.Playing) over.Add(run.id);
                 Say(run.id, "left");
             }
-            else
-            {
-                over.Add(run.id);
-                r.id = Guid.NewGuid().ToString();
-                r.runId = run.id;
-                r.hash = run.hash;
-                if (stopped) r.end = "stopped";
-                r.startedAt = startedAt;
-                r.endedAt = Clock.Server;
-                store.Add(r, () => connection.Say(r));
-            }
+            recorder?.Drop();
+            recorder = null;
+            song = Song.None;
+            songRun = null;
+            stopping = stoppedByOrganiser = false;
+            loaded = null;
+            runForHello = null;
+            overAt = Clock.Local;
             Act();
             Changed?.Invoke();
         }

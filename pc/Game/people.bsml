@@ -2,6 +2,7 @@
   <vertical spacing='2' pad='3' child-control-height='true' child-expand-height='false' child-align='UpperCenter'>
     <text id='you' text='' font-size='5' align='Center'/>
     <button id='take' text='Use this game' on-click='take' pref-width='36'/>
+    <button id='in' text='Go back in' on-click='in' pref-width='36'/>
     <text id='players' text='' font-size='4' align='Left' word-wrapping='false' overflow-mode='Ellipsis'/>
     <button id='not-you' text='Not you?' on-click='ask' pref-width='28'/>
   </vertical>

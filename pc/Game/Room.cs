@@ -57,6 +57,8 @@ namespace OneFifteen
 
         void Show()
         {
+            // nobody sees the room during a song, and the song is not to notice it
+            if (Host.Instance.Session.InSong) return;
             match.Show();
             people.Show();
         }
@@ -147,7 +149,7 @@ namespace OneFifteen
                 if (map.status == "banned") name = "<s><color=#888888>" + name + "</color></s>";
                 if (map.order != null) name = map.order + ".  " + name;
                 // the game shows this second line as it is, markup and all
-                var cover = Host.Instance.Maps.Cover(map.hash, Show);
+                var cover = Host.Instance.Maps.Cover(map.hash, () => { if (this != null && !s.InSong) Show(); });
                 var under = say + "  ·  " + map.label + (map.category != null ? "  ·  " + map.category : "") + "  ·  " + Text.Length(map.duration);
                 cells.Add(new CustomListTableData.CustomCellInfo(name, under, cover ?? SongCore.Loader.defaultCoverImage));
                 key.Append(name).Append(under).Append(cover != null).Append('\n');
@@ -169,6 +171,7 @@ namespace OneFifteen
             if (!s.Connected) return "<color=#ff8a8a>Connection lost.</color> Reconnecting…";
             if (!s.State.active) return "Another of your games is in use.";
             var run = s.State.run;
+            if (s.SteppedOut) return "You left the map before it began. <b>Go back in</b> when you are ready";
             if (run != null) return run.waitingFor != null ? Text.Safe(run.waitingFor) : "The map is being played";
             if (m.state == "COMPLETE") return m.winnerId == null ? "The match is over" : Text.Safe(m.teams.First(t => t.id == m.winnerId).name) + " won the match";
             if (m.turn != null)
@@ -188,12 +191,14 @@ namespace OneFifteen
         [UIComponent("players")] readonly TextMeshProUGUI players = null;
         [UIObject("not-you")] readonly GameObject notYou = null;
         [UIObject("take")] readonly GameObject take = null;
+        [UIObject("in")] readonly GameObject goIn = null;
         [UIComponent("sure")] readonly ModalView sure = null;
         bool parsed;
 
         [UIAction("#post-parse")]
         void Parsed() { parsed = true; Show(); }
         [UIAction("take")] void Take() => Host.Instance.Session.Take();
+        [UIAction("in")] void In() => Host.Instance.Session.StepIn();
         [UIAction("ask")] void Ask() => sure.Show(true);
         [UIAction("no")] void No() => sure.Hide(true);
         [UIAction("yes")] void Yes() { sure.Hide(true); Host.Instance.Session.Unlink(); }
@@ -206,6 +211,7 @@ namespace OneFifteen
             var who = s.Linked && state != null;
             notYou.SetActive(who);
             take.SetActive(who && !state.active);
+            goIn.SetActive(s.SteppedOut);
             you.text = !who ? "" : "You are <b>" + Text.Safe(state.you.name) + "</b>" + (state.you.teamName != null ? "\n" + Text.In(state.you.teamColor, state.you.teamName) : "");
             var t = new StringBuilder();
             if (who && state.run != null)

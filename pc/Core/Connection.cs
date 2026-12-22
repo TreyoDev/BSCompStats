@@ -25,6 +25,14 @@ namespace OneFifteen.Core
         CancellationTokenSource stop;
         Line line;
 
+        volatile Picture picture;
+        /// <summary>The live picture to send when the server asks for it. Text always goes first.</summary>
+        public Picture Picture
+        {
+            get => picture;
+            set { picture = value; if (value != null) value.Wake = () => line?.Wake(); }
+        }
+
         /// <summary>Waits between tries, in milliseconds.</summary>
         public int[] Waits = { 1000, 2000, 4000, 5000 };
         const int SilentMs = 10000, PingMs = 2000;
@@ -111,6 +119,7 @@ namespace OneFifteen.Core
             if (token.IsCancellationRequested) return;
 
             l.heardAt = Clock.Local;
+            picture?.NewLine();
             l.Queue(hello());
             l.ready = true;
             heard.Enqueue(new Heard { opened = true });
@@ -151,6 +160,14 @@ namespace OneFifteen.Core
             var m = Json.Read<ServerMessage>(text);
             if (m.type == "pong") { clock.Pong(m.t, m.time); return; }
             if (m.type == "welcome") clock.Welcome(m.time);
+            // between the picture and the line alone: the game's thread never hears of it
+            if (m.type == "live.send" || m.type == "live.have")
+            {
+                var p = picture;
+                if (p == null || p.RunId != m.runId) return;
+                if (m.type == "live.send") p.Send(m.next); else if (m.next is int n) p.Have(n);
+                return;
+            }
             // read here, so the game's thread gets it ready made
             heard.Enqueue(new Heard { message = m, state = m.type == "state" ? Json.Read<State>(text) : null });
         }
@@ -159,9 +176,14 @@ namespace OneFifteen.Core
         {
             while (true)
             {
-                var message = await l.Next().ConfigureAwait(false);
-                var bytes = Encoding.UTF8.GetBytes(Json.Write(message));
-                await OrGiveUp(l.socket.SendAsync(new ArraySegment<byte>(bytes), WebSocketMessageType.Text, true, l.token), SilentMs).ConfigureAwait(false);
+                if (l.TryNext(out var message))
+                {
+                    var bytes = new ArraySegment<byte>(Encoding.UTF8.GetBytes(Json.Write(message)));
+                    await OrGiveUp(l.socket.SendAsync(bytes, WebSocketMessageType.Text, true, l.token), SilentMs).ConfigureAwait(false);
+                }
+                else if (picture is Picture p && p.TryNext(out var batch))
+                    await OrGiveUp(l.socket.SendAsync(batch, WebSocketMessageType.Binary, true, l.token), SilentMs).ConfigureAwait(false);
+                else await l.Something().ConfigureAwait(false);
             }
         }
 
@@ -189,14 +211,16 @@ namespace OneFifteen.Core
             public CancellationToken token => end.Token;
 
             public void Queue(object m) { queue.Enqueue(m); waiting.Release(); }
+            public void Wake() => waiting.Release();
+            /// <summary>Until there may be something to send.</summary>
+            public Task Something() => waiting.WaitAsync(end.Token);
 
-            public async Task<object> Next()
+            public bool TryNext(out object m)
             {
-                await waiting.WaitAsync(end.Token).ConfigureAwait(false);
-                queue.TryDequeue(out var m);
+                if (!queue.TryDequeue(out m)) return false;
                 // timed as it leaves, not as it was queued
                 if (m is Ping p) p.t = Clock.Local;
-                return m;
+                return true;
             }
 
             public void Break()

@@ -1,18 +1,22 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
 using BeatSaberMarkupLanguage;
 using BeatSaberMarkupLanguage.FloatingScreen;
+using HarmonyLib;
 using OneFifteen.Core;
 using TMPro;
 using UnityEngine;
+using UnityEngine.XR;
 using Zenject;
+using Pause = OneFifteen.Core.Pause;
 
 namespace OneFifteen
 {
     /// <summary>
     /// One song of a match, started the way the solo menu starts one: with the player's own settings, and like any other song for
-    /// every other mod. The one difference is that its beginning waits (see Patches). Once it has begun it is only listened to.
+    /// every other mod. The differences are that its beginning waits and that nobody can pause it (see Patches). Once it has begun it is only listened to.
     /// </summary>
     public sealed class Song
     {
@@ -21,19 +25,20 @@ namespace OneFifteen
         readonly Session session;
         readonly Action gone;
         double beginAt = double.PositiveInfinity;
-        bool ready, begun, over;
-        int combo, pauses;
+        bool ready, begun, over, leaving, paused;
+        int combo, pauses, bombs, walls;
+        float menuHeld;
         float nextLive;
 
         IScoreController score;
         AudioTimeSyncController audio;
         GameEnergyCounter energy;
-        PauseController pause;
         IReturnToMenuController back;
         ILevelStartController start;
         int misses;
         BeatmapObjectManager notes;
-        IComboController combos;
+        IVRPlatformHelper vr;
+        DiContainer game;
         FloatingScreen sign;
         TextMeshProUGUI words;
 
@@ -56,26 +61,28 @@ namespace OneFifteen
             var beatmap = map.Key;
             Resources.FindObjectsOfTypeAll<MenuTransitionsHelper>().First().StartStandardLevel(
                 "Solo", in beatmap, map.Level, player.overrideEnvironmentSettings, colors.GetOverrideColorScheme(), colors.ShouldOverrideLightshowColors(),
-                map.Level.GetColorScheme(beatmap.beatmapCharacteristic, beatmap.difficulty), modifiers, player.playerSpecificSettings, null,
+                map.Level.GetColorScheme(beatmap.beatmapCharacteristic, beatmap.difficulty), modifiers,
+                // a match map never starts over by itself
+                player.playerSpecificSettings.autoRestart ? player.playerSpecificSettings.CopyWith(autoRestart: false) : player.playerSpecificSettings, null,
                 c.Resolve<EnvironmentsListModel>(), "Leave", false, false, null, Entered, Finished, null);
         }
 
         void Entered(DiContainer c)
         {
+            game = c;
             score = c.Resolve<IScoreController>();
             audio = c.Resolve<AudioTimeSyncController>();
             energy = c.Resolve<GameEnergyCounter>();
-            pause = c.Resolve<PauseController>();
             back = c.Resolve<IReturnToMenuController>();
             start = c.Resolve<ILevelStartController>();
-            combos = c.Resolve<IComboController>();
             notes = c.Resolve<BeatmapObjectManager>();
-            pause.canPauseEvent += CanPause;
-            pause.didPauseEvent += Paused;
+            vr = c.Resolve<IVRPlatformHelper>();
             start.levelDidStartEvent += Began;
-            combos.comboDidChangeEvent += Combo;
+            c.Resolve<IComboController>().comboDidChangeEvent += Combo;
             notes.noteWasMissedEvent += Missed;
             notes.noteWasCutEvent += Cut;
+            try { Listen(c); }
+            catch (Exception e) { Plugin.Log.Error("This song will not be recorded: " + e); recorder?.Drop(); recorder = null; }
             sign = FloatingScreen.CreateFloatingScreen(new Vector2(160, 20), false, new Vector3(0, 2.4f, 7), Quaternion.identity);
             words = BeatSaberUI.CreateText((RectTransform)sign.transform, "", Vector2.zero);
             words.rectTransform.sizeDelta = new Vector2(160, 20);
@@ -93,22 +100,16 @@ namespace OneFifteen
                 sign = null;
                 return;
             }
-            var say = !double.IsInfinity(beginAt) ? "Get ready" : !session.Connected ? "Connection lost. Reconnecting…" : Text.Safe(session.State?.run?.waitingFor ?? "Waiting for the others");
+            var say = !double.IsInfinity(beginAt) ? "Get ready" : 
+                (!session.Connected ? "Connection lost. Reconnecting…" : Text.Safe(session.State?.run?.waitingFor ?? "Waiting for the others")) + "\n<size=55%><color=#aaaaaa>Hold the menu button to leave</color></size>";
             if (words.text != say) words.text = say;
         }
 
-        // before the first note there is nothing to pause
-        void CanPause(Action<bool> can) { if (!begun) can(false); }
-        void Paused() => pauses++;
-        void Combo(int c) => combo = c;
-        void Missed(NoteController n) { if (n.noteData.colorType != ColorType.None) misses++; }
-        void Cut(NoteController n, in NoteCutInfo info) { if (n.noteData.colorType != ColorType.None && !info.allIsOK) misses++; }
-
         /// <summary>
         /// AutoPauseStealth stops a song at its start until the frame rate has settled, 5 seconds at most. If that is still going when the
-        /// match begins, this player begins late. So they are not ready before it is done. Only looked at, never changed.
+        /// match begins, this player begins late. So they are not ready before it is done, and it has ended by itself before ours begins. Only looked at, never changed.
         /// </summary>
-        bool OtherModStillWaiting() => stealth != null && Clock.Local - heldSince < 15000 && (bool)stealth.GetValue(null);
+        bool OtherModStillWaiting() => stealth != null && Clock.Local - heldSince < 30000 && (bool)stealth.GetValue(null);
         static readonly FieldInfo stealth = Type.GetType("AutoPauseStealth.AutoPauseStealthController, AutoPauseStealth")?.GetField("StabilityPeriodActive", BindingFlags.Static | BindingFlags.Public);
         double heldSince;
 
@@ -130,45 +131,251 @@ namespace OneFifteen
         void Began()
         {
             begun = true;
-            session.Began();
+            About about = null;
+            try { about = Describe(); }
+            catch (Exception e) { Plugin.Log.Error("This song will not be recorded: " + e); recorder = null; }
+            session.Began(about);
         }
 
         public void Tick()
         {
             Sign();
+            if (!begun && vr != null)
+            {
+                menuHeld = vr.GetMenuButton() ? menuHeld + Time.unscaledDeltaTime : 0;
+                if (menuHeld > 2) { menuHeld = 0; session.StepOut(); }
+            }
             if (!begun || over || audio == null || Time.unscaledTime < nextLive) return;
             nextLive = Time.unscaledTime + 0.25f;
             session.Live(new Live
             {
                 songTime = Math.Round(audio.songTime, 3), score = score.multipliedScore, maxSoFar = score.immediateMaxPossibleMultipliedScore,
-                combo = combo, misses = misses, health = energy.energy, failed = energy.noFail && energy.energy <= 0,
+                combo = combo, misses = misses, health = energy.energy, failed = Failed,
                 paused = audio.state == AudioTimeSyncController.State.Paused,
             });
         }
 
-        /// <summary>An organiser stopped the map.</summary>
+        /// <summary>No Fail was needed. The game leaves the energy at 0 from then on; its own `noFail` is always false.</summary>
+        bool Failed => run.noFail && energy.energy <= 0;
+
+        /// <summary>An organiser stopped the map, or it is still held and there is nothing to wait for.</summary>
         public void Leave()
         {
-            if (!over) back?.ReturnToMenu();
+            if (over) return;
+            leaving = true;
+            back?.ReturnToMenu();
+        }
+
+        /// <summary>
+        /// The game, or a mod, ends the song. Not by starting over, and once it has begun not by quitting either. When it is really over
+        /// the result is taken now: the way back to the menu takes seconds, and a crash there would lose it.
+        /// </summary>
+        public bool MayEnd(LevelCompletionResults r)
+        {
+            if (over) return true;
+            if (r.levelEndAction == LevelCompletionResults.LevelEndAction.Restart) return false;
+            if (begun && !leaving && r.levelEndStateType == LevelCompletionResults.LevelEndStateType.Incomplete) return false;
+            Over(r);
+            return true;
         }
 
         void Finished(StandardLevelScenesTransitionSetupDataSO setup, LevelCompletionResults r)
         {
-            over = true;
+            if (!over) Over(r);
             gone();
-            if (!begun) { session.Ended(null); return; }
+            session.Ended();
+        }
+
+        void Over(LevelCompletionResults r)
+        {
+            over = true;
+            if (!begun) return;
+            try { LastOf(); } catch (Exception e) { Plugin.Log.Error(e); }
+            recorder = null;
             var cleared = r.levelEndStateType == LevelCompletionResults.LevelEndStateType.Cleared;
             var failed = r.levelEndStateType == LevelCompletionResults.LevelEndStateType.Failed;
-            session.Ended(new Result
+            session.Finished(new Result
             {
+                hash = map.Hash,
                 end = cleared ? "clear" : failed ? "fail" : "quit",
                 score = r.multipliedScore, maxScore = map.MaxScore, shownScore = r.modifiedScore,
                 // No Fail halves the score from the moment it was needed, and only then
                 failed = r.modifiedScore < r.multipliedScore,
-                modifiers = run.noFail ? new System.Collections.Generic.List<string> { "NF" } : new System.Collections.Generic.List<string>(),
-                goodCuts = r.goodCutsCount, badCuts = r.badCutsCount, misses = r.missedCount, maxCombo = r.maxCombo,
+                modifiers = run.noFail ? new List<string> { "NF" } : new List<string>(),
+                goodCuts = r.goodCutsCount, badCuts = r.badCutsCount, misses = r.missedCount, bombs = bombs, walls = walls, maxCombo = r.maxCombo,
                 pauses = pauses, songTime = Math.Max(0, r.endSongTime),
             });
+        }
+
+        // ------------------------------------------------------------ taking it down: only numbers copied into room made beforehand
+
+        static readonly AccessTools.FieldRef<PlayerTransforms, Transform> OriginOf = AccessTools.FieldRefAccess<PlayerTransforms, Transform>("_originParentTransform");
+        Recorder recorder;
+        PlayerTransforms body;
+        PlayerHeightDetector tall;
+        Transform origin;
+        int multiplier = 1;
+        float progress;
+        // good cuts whose swing is not over yet
+        readonly GoodCutScoringElement[] open = new GoodCutScoringElement[64];
+        readonly float[] openAt = new float[64];
+        int opened;
+
+        void Listen(DiContainer c)
+        {
+            recorder = session.Record();
+            body = c.Resolve<PlayerTransforms>();
+            origin = OriginOf(body);
+            score.scoringForNoteStartedEvent += Started;
+            score.scoringForNoteFinishedEvent += SwingOver;
+            score.multiplierDidChangeEvent += (m, p) => { multiplier = m; progress = p; };
+            c.Resolve<PlayerHeadAndObstacleInteraction>().headDidEnterObstacleEvent += InWall;
+            tall = c.TryResolve<PlayerHeightDetector>();
+            if (tall != null) tall.playerHeightDidChangeEvent += Grew;
+        }
+
+        About Describe()
+        {
+            if (recorder == null) return null;
+            var setup = game.Resolve<GameplayCoreSceneSetupData>();
+            var own = BeatSaberUI.DiContainer.Resolve<PlayerDataModel>().playerData.colorSchemesSettings.GetOverrideColorScheme();
+            var level = map.Level;
+            return new About
+            {
+                hash = map.Hash, difficulty = run.difficulty, mode = run.mode, environment = setup.targetEnvironmentInfo.serializedName, songName = level.songName,
+                mapper = level.allMappers != null ? string.Join(", ", level.allMappers) : "", modifiers = run.noFail ? new List<string> { "NF" } : new List<string>(),
+                colorLeft = own == null ? null : "#" + ColorUtility.ToHtmlStringRGB(own.saberAColor).ToLowerInvariant(), colorRight = own == null ? null : "#" + ColorUtility.ToHtmlStringRGB(own.saberBColor).ToLowerInvariant(),
+                leftHanded = setup.playerSpecificSettings.leftHanded, height = tall != null ? tall.playerHeight : setup.playerSpecificSettings.playerHeight,
+                jumpDistance = game.Resolve<IVariableMovementDataProvider>().jumpDistance, songTime = audio.songTime,
+                tracking = XRSettings.loadedDeviceName, headset = InputDevices.GetDeviceAtXRNode(XRNode.Head).name, controller = InputDevices.GetDeviceAtXRNode(XRNode.RightHand).name,
+            };
+        }
+
+        /// <summary>At the end of each frame.</summary>
+        public void Frame()
+        {
+            if (!begun || over || audio == null) return;
+            var t = audio.songTime;
+            var still = audio.state == AudioTimeSyncController.State.Paused;
+            if (still != paused)
+            {
+                // nothing should be able to do this; if something does it is written down
+                paused = still;
+                if (still) pauses++;
+                recorder?.Add(new Pause { at = session.Clock.Server, time = t, paused = still });
+            }
+            if (recorder == null) return;
+            if (recorder.Drawn(t) && !still)
+                recorder.Add(new Frame
+                {
+                    time = t, fps = (int)(1 / Mathf.Max(0.001f, Time.unscaledDeltaTime) + 0.5f), head = At(body.headPseudoLocalPos, body.headPseudoLocalRot),
+                    left = At(body.leftHandPseudoLocalPos, body.leftHandPseudoLocalRot), right = At(body.rightHandPseudoLocalPos, body.rightHandPseudoLocalRot),
+                });
+            Count(t);
+        }
+
+        void Count(float t) => recorder.Add(new Numbers
+        {
+            time = t, score = score.multipliedScore, maxSoFar = score.immediateMaxPossibleMultipliedScore, combo = combo, misses = misses,
+            energy = energy.energy, multiplier = multiplier, progress = progress, failed = Failed,
+        });
+
+        void LastOf()
+        {
+            if (recorder == null) return;
+            for (var i = 0; i < opened; i++) Good(open[i], openAt[i]);
+            opened = 0;
+            Count(audio.songTime);
+        }
+
+        static Place At(Vector3 p, Quaternion q) => new Place { x = p.x, y = p.y, z = p.z, qx = q.x, qy = q.y, qz = q.z, qw = q.w };
+
+        void Combo(int c) => combo = c;
+
+        void Missed(NoteController n)
+        {
+            if (n.noteData.colorType == ColorType.None) return;
+            misses++;
+            recorder?.Add(Of(n.noteData, Note.Miss, audio.songTime));
+        }
+
+        void Cut(NoteController n, in NoteCutInfo info)
+        {
+            var d = n.noteData;
+            if (d.colorType == ColorType.None)
+            {
+                bombs++;
+                recorder?.Add(Of(d, Note.Bomb, audio.songTime));
+            }
+            else if (!info.allIsOK)
+            {
+                misses++;
+                recorder?.Add(Of(d, Note.Bad, audio.songTime, info, 0, 0));
+            }
+            // one the game gives no points for never gets to SwingOver
+            else if (d.scoringType == NoteData.ScoringType.Ignore) recorder?.Add(Of(d, Note.Good, audio.songTime, info, 0, 0));
+        }
+
+        void Started(ScoringElement e)
+        {
+            if (!(e is GoodCutScoringElement g) || recorder == null) return;
+            if (opened == open.Length) { Good(g, audio.songTime); return; }
+            open[opened] = g;
+            openAt[opened++] = audio.songTime;
+        }
+
+        void SwingOver(ScoringElement e)
+        {
+            for (var i = 0; i < opened; i++)
+            {
+                if (!ReferenceEquals(open[i], e)) continue;
+                Good(open[i], openAt[i]);
+                opened--;
+                open[i] = open[opened];
+                openAt[i] = openAt[opened];
+                open[opened] = null;
+                return;
+            }
+        }
+
+        void Good(GoodCutScoringElement g, float t)
+        {
+            var b = g.cutScoreBuffer;
+            recorder?.Add(Of(g.noteData, Note.Good, t, b.noteCutInfo, b.beforeCutSwingRating, b.afterCutSwingRating));
+        }
+
+        static Note Of(NoteData d, byte end, float t) => new Note
+        {
+            time = t, noteTime = d.time, end = end, color = (sbyte)d.colorType, scoring = (sbyte)d.scoringType, gameplay = (byte)d.gameplayType,
+            line = (short)d.lineIndex, layer = (short)d.noteLineLayer, direction = (short)d.cutDirection,
+        };
+
+        Note Of(NoteData d, byte end, float t, in NoteCutInfo c, float before, float after)
+        {
+            var n = Of(d, end, t);
+            Vector3 dir = c.saberDir, point = c.cutPoint, normal = c.cutNormal;
+            if (origin != null) { dir = origin.InverseTransformDirection(dir); point = origin.InverseTransformPoint(point); normal = origin.InverseTransformDirection(normal); }
+            n.saber = (byte)c.saberType;
+            n.speedOk = c.speedOK; n.directionOk = c.directionOK; n.saberOk = c.saberTypeOK; n.tooSoon = c.wasCutTooSoon;
+            n.speed = c.saberSpeed;
+            n.dirX = dir.x; n.dirY = dir.y; n.dirZ = dir.z;
+            n.timeDeviation = c.timeDeviation; n.directionDeviation = c.cutDirDeviation;
+            n.pointX = point.x; n.pointY = point.y; n.pointZ = point.z;
+            n.normalX = normal.x; n.normalY = normal.y; n.normalZ = normal.z;
+            n.distance = c.cutDistanceToCenter; n.angle = c.cutAngle; n.before = before; n.after = after;
+            return n;
+        }
+
+        void InWall(ObstacleController o)
+        {
+            walls++;
+            var d = o.obstacleData;
+            recorder?.Add(new Wall { time = audio.songTime, wallTime = d.time, duration = d.duration, line = (short)d.lineIndex, layer = (short)d.lineLayer, width = (short)d.width, height = (short)d.height, energy = energy.energy });
+        }
+
+        void Grew(float height)
+        {
+            if (begun) recorder?.Add(new Height { time = audio.songTime, height = height });
         }
     }
 }

@@ -21,6 +21,9 @@ namespace OneFifteen.Core
         // ack
         public string id, reason;
         public bool counted;
+        // live.send, live.have
+        public string runId;
+        public int? next;
     }
 
     public sealed class State

@@ -14,7 +14,7 @@ namespace OneFifteen
 {
     public sealed class LoadedMap
     {
-        public string RunId;
+        public string RunId, Hash;
         public BeatmapLevel Level;
         public BeatmapKey Key;
         public int MaxScore;
@@ -27,14 +27,17 @@ namespace OneFifteen
         readonly Func<string> key;
         readonly Dictionary<string, Sprite> covers = new Dictionary<string, Sprite>();
         readonly HashSet<string> asked = new HashSet<string>();
+        readonly Dictionary<string, float> fetched = new Dictionary<string, float>();
+        readonly Func<bool> inMenu;
+        // the newest load: an older one that is still going stops at its next step and touches nothing
+        int newest;
         public LoadedMap Loaded { get; private set; }
 
-        public Maps(Uri server, Func<string> key)
+        public Maps(Uri server, Func<string> key, Func<bool> inMenu)
         {
             this.key = key;
-            var u = new UriBuilder(server) { Scheme = server.Scheme == "ws" ? "http" : "https" };
-            u.Path = u.Path.Substring(0, u.Path.LastIndexOf('/'));
-            files = u.Uri.ToString().TrimEnd('/');
+            this.inMenu = inMenu;
+            files = server.ToString().TrimEnd('/');
         }
 
         static string Root => Path.Combine(Application.dataPath, "CustomLevels");
@@ -46,38 +49,58 @@ namespace OneFifteen
             return r;
         }
 
+        const string Busy = "In another song.";
+
         public IEnumerator Load(Run run, Action<int> percent, Action<string> done)
         {
+            var mine = ++newest;
             Loaded = null;
             while (!SongCore.Loader.AreSongsLoaded || SongCore.Loader.AreSongsLoading) yield return null;
+            if (mine != newest) yield break;
 
-            var level = SongCore.Loader.GetLevelByHash(run.hash);
-            if (level == null)
+            var folder = Path.Combine(Root, "One Fifteen " + run.hash);
+            for (var again = false; SongCore.Loader.GetLevelByHash(run.hash) == null; again = true)
             {
-                string failed = null;
-                yield return Download(run.hash, percent, e => failed = e);
-                if (failed != null) { done(failed); yield break; }
-                level = SongCore.Loader.GetLevelByHash(run.hash);
-                if (level == null) { done("The downloaded map is not the version this match uses."); yield break; }
+                // a map that turned out to be another version is not fetched over and over
+                var just = fetched.TryGetValue(run.hash, out var at) && Time.realtimeSinceStartup - at < 60;
+                if (again && just) { done("The downloaded map is not the version this match uses."); yield break; }
+                if (!just && (again || !File.Exists(Path.Combine(folder, "Info.dat"))))
+                {
+                    string failed = null;
+                    yield return Download(run.hash, folder, () => mine == newest, percent, e => failed = e);
+                    if (mine != newest) yield break;
+                    if (failed != null) { done(failed); yield break; }
+                    fetched[run.hash] = Time.realtimeSinceStartup;
+                }
+                // SongCore looks for new maps in the menu only, and says nothing when it does not
+                if (!inMenu()) { done(Busy); yield break; }
+                SongCore.Loader.Instance.RefreshSongs(false);
+                yield return null;
+                while (SongCore.Loader.AreSongsLoading) yield return null;
+                if (mine != newest) yield break;
             }
+            var level = SongCore.Loader.GetLevelByHash(run.hash);
 
             // SongCore says it is done a moment before the game itself knows the new map
             var model = SongCore.Loader.BeatmapLevelsModelSO;
             var until = Time.realtimeSinceStartup + 15;
             while (model.GetBeatmapLevel(level.levelID) == null && Time.realtimeSinceStartup < until) yield return null;
+            if (mine != newest) yield break;
+            if (!inMenu()) { done(Busy); yield break; }
 
             var found = level.GetBeatmapKeys().Where(k => k.beatmapCharacteristic.serializedName == run.mode && k.difficulty.SerializedName() == run.difficulty).ToList();
             if (found.Count == 0) { done("The map does not have the difficulty this match uses."); yield break; }
 
             var work = Read(level, found[0]);
             while (!work.IsCompleted) yield return null;
+            if (mine != newest) yield break;
             if (work.IsFaulted || work.Result <= 0)
             {
                 if (work.Exception != null) Plugin.Log.Error(work.Exception);
                 done("The map's files could not be read.");
                 yield break;
             }
-            Loaded = new LoadedMap { RunId = run.id, Level = level, Key = found[0], MaxScore = work.Result };
+            Loaded = new LoadedMap { RunId = run.id, Hash = run.hash.ToLowerInvariant(), Level = level, Key = found[0], MaxScore = work.Result };
             done(null);
         }
 
@@ -93,7 +116,7 @@ namespace OneFifteen
             return notes == null ? 0 : ScoreModel.ComputeMaxMultipliedScoreForBeatmap(notes);
         }
 
-        IEnumerator Download(string hash, Action<int> percent, Action<string> failed)
+        IEnumerator Download(string hash, string folder, Func<bool> wanted, Action<int> percent, Action<string> failed)
         {
             var temp = Path.Combine(Path.GetTempPath(), "onefifteen-" + Guid.NewGuid().ToString("N") + ".zip");
             using (var r = Get("/maps/" + hash + ".zip", new DownloadHandlerFile(temp) { removeFileOnAbort = true }))
@@ -104,6 +127,9 @@ namespace OneFifteen
                 percent(0);
                 while (!going.isDone)
                 {
+                    if (!wanted()) { r.Abort(); yield break; }
+                    // the player went into a song of their own: it is fetched again after it
+                    if (!inMenu() && !SongCore.Loader.AreSongsLoading) { r.Abort(); failed(Busy); yield break; }
                     if (r.downloadedBytes != bytes) { bytes = r.downloadedBytes; heardAt = Time.realtimeSinceStartup; percent(Mathf.Clamp((int)(r.downloadProgress * 100), 0, 100) / 5 * 5); }
                     // not a limit on the whole: a slow line may take as long as it needs
                     else if (Time.realtimeSinceStartup - heardAt > 30) r.Abort();
@@ -116,14 +142,9 @@ namespace OneFifteen
                     yield break;
                 }
             }
-            var folder = Path.Combine(Root, "One Fifteen " + hash);
             var unpack = Task.Run(() => Unpack(temp, folder));
             while (!unpack.IsCompleted) yield return null;
             if (unpack.IsFaulted) { Plugin.Log.Error(unpack.Exception); failed("The map could not be saved."); yield break; }
-
-            while (SongCore.Loader.AreSongsLoading) yield return null;
-            SongCore.Loader.Instance.RefreshSongs(false);
-            yield return null;
             while (SongCore.Loader.AreSongsLoading) yield return null;
         }
 
@@ -140,7 +161,8 @@ namespace OneFifteen
                     e.ExtractToFile(Path.Combine(part, e.Name), true);
                 }
             Directory.CreateDirectory(folder);
-            foreach (var f in Directory.GetFiles(part)) File.Copy(f, Path.Combine(folder, Path.GetFileName(f)), true);
+            // Info.dat last: without it a folder is not a map, to the game and to us
+            foreach (var f in Directory.GetFiles(part).OrderBy(f => Path.GetFileName(f).Equals("Info.dat", StringComparison.OrdinalIgnoreCase))) File.Copy(f, Path.Combine(folder, Path.GetFileName(f)), true);
             Directory.Delete(part, true);
             File.Delete(zip);
         }
@@ -158,6 +180,8 @@ namespace OneFifteen
             using (var r = Get("/covers/" + hash, new DownloadHandlerTexture(true)))
             {
                 yield return r.SendWebRequest();
+                // a picture is made on the game's thread: not while a song is on
+                while (Host.Instance.Session.InSong || Host.Instance.InOtherSong) yield return null;
                 if (r.result != UnityWebRequest.Result.Success) { yield return new WaitForSecondsRealtime(20); asked.Remove(hash); yield break; }
                 var t = DownloadHandlerTexture.GetContent(r);
                 covers[hash] = Sprite.Create(t, new Rect(0, 0, t.width, t.height), new Vector2(0.5f, 0.5f), 100, 0, SpriteMeshType.FullRect);
