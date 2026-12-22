@@ -118,6 +118,7 @@ struct Pretend : IGame {
     void Enter(const Run& run) override {
         runId = run.id;
         began = 0;
+        Out(Write().Put("ev", "entered").Put("runId", run.id).Put("at", Now()).Done());
         Arrive(++number, Int("enterMs"));
     }
     void Arrive(int mine, double ms) {
