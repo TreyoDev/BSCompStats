@@ -552,9 +552,15 @@ export interface TaLive {
  * Why a map did not load for everyone: the players whose game answered that it could not get the map (a failed
  * download, said at once) apart from the ones whose game never answered before the load timed out.
  */
-export function taLoadFailureMessage(failed: readonly string[], silent: readonly string[]): string {
+export function taLoadFailureMessage(failed: readonly (string | { name: string; why?: string | undefined })[], silent: readonly string[]): string {
+  const all = failed.map((f) => (typeof f === 'string' ? { name: f, why: undefined } : f));
+  const names = (of: readonly { name: string }[]) => of.map((f) => f.name).join(', ');
+  // The PC plugin refuses a map while its player is in a song ("You cannot have a player download a map while they're playing").
+  const inSong = all.filter((f) => /while .*playing/i.test(f.why ?? ''));
+  const other = all.filter((f) => !inSong.includes(f));
   const parts = [
-    failed.length ? `${failed.join(', ')}: their game could not download it.` : '',
+    inSong.length ? `${names(inSong)}: still in a song, and a game cannot take a map until it is back in the menu.` : '',
+    other.length ? `${names(other)}: their game could not download it.` : '',
     silent.length ? `${silent.join(', ')}: their game did not fetch it in time.` : '',
   ].filter(Boolean);
   return `Could not load the map. ${parts.join(' ')} Press Restart to try again.`;

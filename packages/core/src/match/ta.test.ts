@@ -179,6 +179,8 @@ describe('a game that drops straight out of the song (inbox #15: the same map ag
 describe('a map that did not load for everyone', () => {
   it('tells a failed download (said at once) from a game that never answered', () => {
     expect(taLoadFailureMessage(['Cat', 'Noah'], [])).toBe('Could not load the map. Cat, Noah: their game could not download it. Press Restart to try again.');
+    expect(taLoadFailureMessage([{ name: 'Cat', why: "You cannot have a player download a map while they're playing" }, { name: 'Noah', why: '' }], []))
+      .toBe('Could not load the map. Cat: still in a song, and a game cannot take a map until it is back in the menu. Noah: their game could not download it. Press Restart to try again.');
     expect(taLoadFailureMessage([], ['Ivy'])).toBe('Could not load the map. Ivy: their game did not fetch it in time. Press Restart to try again.');
     expect(taLoadFailureMessage(['Cat'], ['Ivy'])).toBe('Could not load the map. Cat: their game could not download it. Ivy: their game did not fetch it in time. Press Restart to try again.');
   });
