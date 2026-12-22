@@ -5,20 +5,19 @@ set -euo pipefail
 cd "$(dirname "$0")"; out="$(realpath -m ../build/quest)"; mkdir -p "$out"
 limit() { if systemctl --user show-environment >/dev/null 2>&1; then systemd-run --user --scope -q -p MemoryMax=6G "$@"; else "$@"; fi; }
 
-cmake -G Ninja -S . -B "$out/pc" -DCMAKE_BUILD_TYPE=Debug >/dev/null
-cmake --build "$out/pc" -- --quiet
-"$out/pc/core-test"
-[ "${1:-}" = core ] && exit
+tools="${TOOLS:-$HOME/msu-quest/onefifteen-tools}"; mkdir -p "$tools/bin" "$tools/dl"
+fetch() { [ -f "$tools/dl/$1" ] || curl -fsSL -o "$tools/dl/$1" "$2"; echo "$3  $tools/dl/$1" | sha256sum -c --quiet -; }
 
-ndk="${ANDROID_NDK_HOME:-$HOME/Android/Sdk/ndk/27.1.12297006}"
-[ -d "$ndk" ] || { echo "No NDK at $ndk. Get r27b from https://developer.android.com/ndk/downloads and set ANDROID_NDK_HOME."; exit 1; }
+mbedtls="$tools/mbedtls-3.6.8"
+if [ ! -d "$mbedtls" ]; then
+  fetch mbedtls-3.6.8.tar.bz2 https://github.com/Mbed-TLS/mbedtls/releases/download/mbedtls-3.6.8/mbedtls-3.6.8.tar.bz2 bc54b818e87f49c0b3281dd85d24adaede0e63b4e822e3fbd49c005a38b9595b
+  tar -xjf "$tools/dl/mbedtls-3.6.8.tar.bz2" -C "$tools"
+fi
 
 if [ ! -d extern/libs ] || [ qpm.json -nt extern ]; then
-  tools="${TOOLS:-$HOME/msu-quest/onefifteen-tools}"; qpm="$tools/bin/qpm"
+  qpm="$tools/bin/qpm"
   if [ ! -x "$qpm" ]; then
-    mkdir -p "$tools/bin" "$tools/dl"
-    curl -fsSL -o "$tools/dl/qpm.zip" https://github.com/QuestPackageManager/QPM.CLI/releases/download/v1.5.12/qpm-linux-x64-musl.zip
-    echo "f29c02ef285eddc5358d0a80a06a11203a50462036ced461839d4098785c77db  $tools/dl/qpm.zip" | sha256sum -c -
+    fetch qpm.zip https://github.com/QuestPackageManager/QPM.CLI/releases/download/v1.5.12/qpm-linux-x64-musl.zip f29c02ef285eddc5358d0a80a06a11203a50462036ced461839d4098785c77db
     unzip -oq "$tools/dl/qpm.zip" -d "$tools/bin"; chmod +x "$qpm"
   fi
   # its settings and cache stay in there too
@@ -29,8 +28,16 @@ if [ ! -d extern/libs ] || [ qpm.json -nt extern ]; then
   touch extern
 fi
 
+cmake -Wno-dev -G Ninja -S . -B "$out/pc" -DCMAKE_BUILD_TYPE="${CORE_BUILD:-Debug}" -DMBEDTLS="$mbedtls" >/dev/null
+limit cmake --build "$out/pc" --target core-test core-sim -- --quiet
+"$out/pc/core-test"
+[ "${1:-}" = core ] && exit
+
+ndk="${ANDROID_NDK_HOME:-$HOME/Android/Sdk/ndk/27.1.12297006}"
+[ -d "$ndk" ] || { echo "No NDK at $ndk. Get r27b from https://developer.android.com/ndk/downloads and set ANDROID_NDK_HOME."; exit 1; }
+
 version="$(python3 -c 'import json; print(json.load(open("qpm.json"))["info"]["version"])')"
-cmake -Wno-dev -G Ninja -S . -B "$out/android" -DCMAKE_BUILD_TYPE=RelWithDebInfo -DMOD_VERSION="$version" \
+cmake -Wno-dev -G Ninja -S . -B "$out/android" -DCMAKE_BUILD_TYPE=RelWithDebInfo -DMOD_VERSION="$version" -DMBEDTLS="$mbedtls" \
   -DCMAKE_TOOLCHAIN_FILE="$ndk/build/cmake/android.toolchain.cmake" -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=24 -DANDROID_STL=c++_static >/dev/null
 limit cmake --build "$out/android"
 "$ndk"/toolchains/llvm/prebuilt/*/bin/llvm-strip --strip-debug -o "$out/libonefifteen.so" "$out/android/libonefifteen.so"

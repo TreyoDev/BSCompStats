@@ -19,6 +19,8 @@ namespace OneFifteen::Core {
         int64_t Server(double now = Local()) const;
         /// A moment on the server's clock, on ours.
         double ToLocal(int64_t serverTime, double now = Local()) const;
+        /// How far the server's clock is ahead of Local(), in milliseconds.
+        double Ahead() const { return Offset(Local()); }
 
     private:
         struct Sample { double trip, offset; };

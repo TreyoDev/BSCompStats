@@ -1,20 +1,31 @@
 # Two builds from one file: with the NDK's toolchain the mod, without it the core and its test. build.sh runs both.
 cmake_minimum_required(VERSION 3.22)
-project(onefifteen CXX)
+project(onefifteen C CXX)
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 find_package(Threads REQUIRED)
 
+# TLS, from source: Quest mods have nothing of the kind to share
+set(ENABLE_TESTING OFF CACHE BOOL "" FORCE)
+set(ENABLE_PROGRAMS OFF CACHE BOOL "" FORCE)
+set(MBEDTLS_FATAL_WARNINGS OFF CACHE BOOL "" FORCE)
+set(MBEDTLS_USER_CONFIG_FILE ${CMAKE_SOURCE_DIR}/core/mbedtls_config.h CACHE STRING "" FORCE)
+set(CMAKE_POSITION_INDEPENDENT_CODE ON)
+add_subdirectory(${MBEDTLS} mbedtls EXCLUDE_FROM_ALL)
+
 # no game or mod headers in here, ever
 file(GLOB core CONFIGURE_DEPENDS core/*.cpp)
 add_library(core STATIC ${core})
-target_compile_options(core PRIVATE -Wall -Wextra -Werror)
-set_target_properties(core PROPERTIES POSITION_INDEPENDENT_CODE ON)
+target_compile_options(core PRIVATE -Wall -Wextra -Werror -Wno-missing-field-initializers)
+target_include_directories(core SYSTEM PUBLIC ${CMAKE_SOURCE_DIR}/extern/includes/beatsaber-hook/shared/rapidjson/include)
+target_link_libraries(core PUBLIC mbedtls mbedx509 mbedcrypto z Threads::Threads)
 
+add_executable(core-sim EXCLUDE_FROM_ALL sim/main.cpp)
+target_link_libraries(core-sim core)
 if(NOT ANDROID)
     add_executable(core-test test/main.cpp)
-    target_link_libraries(core-test core Threads::Threads)
+    target_link_libraries(core-test core)
     return()
 endif()
 
@@ -29,4 +40,4 @@ target_include_directories(onefifteen SYSTEM PRIVATE
     ${inc}/libil2cpp/il2cpp/external/baselib/Platforms/Android/Include)
 target_link_directories(onefifteen PRIVATE ${CMAKE_SOURCE_DIR}/extern/libs)
 target_link_libraries(onefifteen PRIVATE core sl2 beatsaber-hook paper2_scotland2 custom-types bsml songcore log)
-target_link_options(onefifteen PRIVATE -Wl,--no-undefined -Wl,--gc-sections)
+target_link_options(onefifteen PRIVATE -Wl,--no-undefined -Wl,--gc-sections -Wl,--exclude-libs,ALL)
