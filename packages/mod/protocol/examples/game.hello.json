@@ -1,6 +1,6 @@
 {
   "type": "hello",
-  "protocol": 1,
+  "protocol": 2,
   "mod": {
     "version": "0.1.0",
     "platform": "pc",

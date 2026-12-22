@@ -8,8 +8,8 @@ import { z } from 'zod';
  * The one idea behind it: the server sends the whole current state, every
  * time. Nothing depends on having seen an earlier message.
  */
-export const PROTOCOL = 1;
-/** The oldest protocol the server still speaks. */
+export const PROTOCOL = 2;
+/** The oldest protocol the server still speaks. 1 has no live picture and no replays. */
 export const OLDEST_PROTOCOL = 1;
 
 const id = z.string().min(1).max(64);
@@ -60,10 +60,7 @@ const progress = z.object({
   error: text(300).nullish(),
 });
 
-/** Numbers while playing, a few times a second. Losing some does not matter. */
-const live = z.object({
-  type: z.literal('live'),
-  runId: id,
+const liveNumbers = {
   /** Seconds into the song. */
   songTime: z.number(),
   score: z.number().int().nonnegative(),
@@ -75,7 +72,9 @@ const live = z.object({
   health: z.number().nullish(),
   failed: z.boolean().default(false),
   paused: z.boolean().default(false),
-});
+};
+/** Numbers while playing, a few times a second. Losing some does not matter. The picture is in ./play.ts. */
+const live = z.object({ type: z.literal('live'), runId: id, ...liveNumbers });
 
 const result = z.object({
   type: z.literal('result'),
@@ -231,6 +230,54 @@ export const fromServer = z.discriminatedUnion('type', [
   z.object({ type: z.literal('pong'), t: z.number(), time: z.number() }),
   state,
   z.object({ type: z.literal('ack'), id: z.string().uuid(), counted: z.boolean(), reason: z.string().nullable() }),
+  /** The live picture of this run: send it from batch `next` on. Null: it is not wanted. */
+  z.object({ type: z.literal('live.send'), runId: id, next: z.number().int().nonnegative().nullable() }),
+  /** Every batch before `next` has arrived. Nothing to send again. */
+  z.object({ type: z.literal('live.have'), runId: id, next: z.number().int().nonnegative() }),
   z.object({ type: z.literal('error'), message: z.string() }),
 ]);
 export type FromServer = z.infer<typeof fromServer>;
+
+// ---------------------------------------------------------------- replays, over HTTP
+
+export const MAX_REPLAY_BYTES = 32 * 1024 * 1024;
+
+/** The answer to GET and PUT /mod/replays/<runId>. Only "kept" and "not-kept" are final. */
+export const replayAnswer = z.discriminatedUnion('status', [
+  /** GET only: send it. */
+  z.object({ status: z.literal('wanted') }),
+  /** The one the server has. */
+  z.object({ status: z.literal('kept'), sha256: z.string().regex(/^[0-9a-f]{64}$/) }),
+  z.object({ status: z.literal('not-kept'), reason: z.string() }),
+  z.object({ status: z.literal('again'), reason: z.string() }),
+]);
+export type ReplayAnswer = z.infer<typeof replayAnswer>;
+
+// ---------------------------------------------------------------- viewers: /mod/watch
+
+export const fromViewer = z.discriminatedUnion('type', [
+  z.object({
+    type: z.literal('watch'),
+    matchId: id,
+    /** What the viewer has already: `next` is the first batch it lacks. Left out: from the beginning. */
+    have: z.array(z.object({ runId: id, playerId: id, next: z.number().int().nonnegative() })).max(50).default([]),
+  }),
+  ping,
+]);
+export type FromViewer = z.infer<typeof fromViewer>;
+
+export const toViewer = z.discriminatedUnion('type', [
+  /** Which run to show. Sent at once and whenever any of it changes. */
+  z.object({
+    type: z.literal('watching'),
+    matchId: id,
+    run: run.pick({ id: true, mapId: true, hash: true, difficulty: true, mode: true, attempt: true, phase: true, startAt: true }).extend({
+      players: z.array(z.object({ id, name: z.string(), teamId: id, state: z.enum(PLAYER_STATES), online: z.boolean() })),
+    }).nullable(),
+  }),
+  /** Each player's newest `live`, about four times a second. */
+  z.object({ type: z.literal('numbers'), at: z.number().int(), runId: id, players: z.array(z.object({ playerId: id, ...liveNumbers })) }),
+  z.object({ type: z.literal('pong'), t: z.number(), time: z.number() }),
+  z.object({ type: z.literal('error'), message: z.string() }),
+]);
+export type ToViewer = z.infer<typeof toViewer>;

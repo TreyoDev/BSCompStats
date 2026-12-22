@@ -1,4 +1,5 @@
 export * from './protocol.js';
+export * from './play.js';
 export * from './secrets.js';
 export * from './links.js';
 export * from './runs.js';
