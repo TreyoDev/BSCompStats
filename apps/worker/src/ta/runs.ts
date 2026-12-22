@@ -40,6 +40,22 @@ const SCAN_MS = 2_000;
 const REJOIN_WAIT_MS = 20_000;
 /** How long after a map was settled a result that had not come is still taken (a game that was stuck, or offline). */
 const LATE_RESULT_MS = 180_000;
+/**
+ * A player whose live feed has had every note of the map has their final score, whether or not a result comes: a game
+ * paused in the silence after the last note sends none (production 2026-12-21: two players of four, the map held open
+ * for them). Their song's end is given this much longer for the real result, and the feed must have been still that long.
+ */
+const NOTES_DONE_GRACE_MS = 6_000;
+/** A player who started late, or paused, is at most this much longer waited for than the song's own time. */
+const LATE_PLAYER_MS = 60_000;
+/** A game still in the last song when a map is loaded is asked to leave it this often. */
+const LEAVE_SONG_AGAIN_MS = 5_000;
+/** After this long in a song of their own the map is sent anyway: the game takes it, or says itself why it does not. */
+const OWN_SONG_WAIT_MS = 45_000;
+/** A game told to start a song may say it is in it only this much later (it loads first). */
+const SONG_LOADS_MS = 60_000;
+/** How many finished TA matches are remembered (see `playedOut`). */
+const PLAYED_OUT_KEPT = 200;
 /** How long a patched game is given to say it is ready for the song after it has the map, and how often it is asked. */
 const READY_WAIT_MS = 12_000;
 const READY_ASK_MS = 1_500;
@@ -48,13 +64,13 @@ const READY_ASK_MS = 1_500;
  * one game was 7 s behind another for the whole song, on stream side by side). So the song is started with TA's own
  * stream-sync pause: every game loads, pauses on its first frame ("Please wait") and stays there until it is told
  * to go on, and all are told at once, this long after the last of them said it is in the song. A game that was not
- * paused yet when that came (still loading) pauses after it and would sit there: the word is given again a few
- * times, which lets it go late instead of never. TA_SYNC_START=0 switches all of this off.
+ * paused yet when that came (still loading) pauses after it and would sit there: the word is given again until its
+ * song moves, which lets it go late instead of never. TA_SYNC_START=0 switches all of this off.
  */
 const SYNC_START = process.env.TA_SYNC_START !== '0';
-const SYNC_ALL_IN_GAME_MS = 10_000;
+/** The longest everyone waits for a game that is slow to get into the song. After this the others start without it. */
+const SYNC_SLOWEST_GAME_MS = 30_000;
 const SYNC_SETTLE_MS = Number(process.env.TA_SYNC_SETTLE_MS) || 10_000;
-const SYNC_AGAIN_MS = [2_000, 4_000, 8_000, 15_000, 25_000];
 
 export const DIFFICULTY: Record<string, number> = { Easy: 0, Normal: 1, Hard: 2, Expert: 3, ExpertPlus: 4 };
 
@@ -121,6 +137,11 @@ export function gameplayParams(options: TaOptions, map: { name: string; hash: st
   };
 }
 
+/** Whether a song started at `startedAt` (ms) cannot have got to `endTime` (song seconds) yet: a result saying so is an older song's. */
+export function notReachedYet(endTime: number, startedAt: number, now = Date.now()): boolean {
+  return endTime > (now - startedAt) / 1000 + 5;
+}
+
 /** What staff are told about players whose game dropped straight out of the song; null when there are none. */
 export function droppedOutMessage(names: readonly string[]): string | null {
   if (!names.length) return null;
@@ -153,18 +174,26 @@ interface Run {
   loaded: Set<string>;
   loadFailed: Set<string>;
   scores: Map<string, RealtimeScore>;
+  /** When each of those came (ms). */
+  scoredAt: Map<string, number>;
   /** Players the No Fail modifier caught this run: they died and the game halved their score from there on. */
   died: Set<string>;
   /** Players whose game left the song the moment it started (see `taDroppedStraightOut`): the repeat-map problem. */
   droppedOut: Set<string>;
   /** Players whose game never sent its result: theirs was taken from the last live numbers (see `taLiveReachedEnd`). */
   fromLive: Set<string>;
+  /** Those of them whose live numbers had every note of the map: as good as a result. */
+  notesDone: Set<string>;
   /** The song settings this run was started with. */
   options: Pick<TaOptions, 'disableFail' | 'modifiers'>;
   /** The match counts a fail doubled back. */
   doubleFails: boolean;
   finished: Map<string, Push_SongFinished>;
   startedAt: number;
+  /** The paused games have been let go (see SYNC_START): `startedAt` is the song's own start from then on. */
+  released: boolean;
+  /** Since when its load waits for players who are in a song (ms). */
+  inSongSince: number | null;
   lastStatus: string;
   lastLive: number;
   /** Late results being entered, one after the other. */
@@ -220,6 +249,10 @@ type RequestRow = Awaited<ReturnType<typeof requestRows>>[number];
  */
 export class MapRuns {
   private runs = new Map<string, Run>();
+  /** TA matches a song was started in and that are deleted since: a result under one can be an older song's. */
+  private playedOut = new Set<string>();
+  /** Connections this worker started a song for that they have not been seen leaving: when, and when last told to leave. */
+  private inOurSong = new Map<string, { since: number; told: number }>();
   private scanning = false;
   private again = false;
   private timer: NodeJS.Timeout;
@@ -261,6 +294,7 @@ export class MapRuns {
 
   private async scan(): Promise<void> {
     if (!this.session.ready) return;
+    this.forgetSongs();
     const rows = await requestRows(this.session.tournamentId);
     const wanted = new Map(rows.map((row) => [row.id, row]));
 
@@ -343,13 +377,17 @@ export class MapRuns {
       loaded: new Set(),
       loadFailed: new Set(),
       scores: new Map(),
+      scoredAt: new Map(),
       died: new Set(),
       droppedOut: new Set(),
       fromLive: new Set(),
+      notesDone: new Set(),
       options: { disableFail: options.disableFail, modifiers: options.modifiers },
       doubleFails: row.match.doubleFailedRuns,
       finished: new Map(),
       startedAt: 0,
+      released: false,
+      inSongSince: null,
       lastStatus: '',
       lastLive: 0,
       params: gameplayParams(options, { name: lb.map.name, hash: lb.map.hash, characteristic: lb.modeName || 'Standard', difficulty: DIFFICULTY[lb.difficultyName] ?? 4 }),
@@ -417,6 +455,12 @@ export class MapRuns {
       const missing = run.slots.filter((s) => !s.guid);
       if (missing.length) {
         run.message = `Not connected to TournamentAssistant: ${missing.map((s) => s.name).join(', ')}. The map loads by itself once they join.`;
+        await this.report(run);
+        return;
+      }
+      const inSong = this.stillInSong(run);
+      if (inSong) {
+        run.message = inSong;
         await this.report(run);
         return;
       }
@@ -496,10 +540,81 @@ export class MapRuns {
       const away = run.slots.filter((s) => s.guid && !run.finished.has(s.guid) && !this.present(s, here));
       // A patched game comes back by itself and brings its result: give it a moment before settling without it.
       const comingBack = away.some((s) => s.patched && Date.now() - (s.awaySince ?? Date.now()) < REJOIN_WAIT_MS);
-      if ((away.length && waitingOn.length === 0 && !comingBack) || Date.now() > run.startedAt + run.duration * 1000 + FINISH_GRACE_MS) {
+      // (a player who has had every note and whose song is over is not waited for either: see NOTES_DONE_GRACE_MS)
+      const playing = waitingOn.filter((s) => !this.notesDone(run, s) || Date.now() < this.songEnd(run, s) + NOTES_DONE_GRACE_MS);
+      const nobodyLeft = (away.length > 0 || waitingOn.length > 0) && !playing.length && !comingBack;
+      if (run.released && (nobodyLeft || Date.now() > Math.max(this.songEnd(run), ...waitingOn.map((s) => this.songEnd(run, s))) + FINISH_GRACE_MS)) {
         await this.finish(run);
       }
     }
+  }
+
+  /** When the song ends (ms): by its own time, or for a player whose live feed runs behind that, by theirs. */
+  private songEnd(run: Run, slot?: Slot): number {
+    const start = run.startedAt;
+    const rt = slot?.guid ? run.scores.get(slot.guid) : undefined;
+    const theirs = rt && rt.songPosition > 0 ? run.scoredAt.get(slot!.guid!)! - rt.songPosition * 1000 : start;
+    return Math.min(Math.max(start, theirs), start + LATE_PLAYER_MS) + run.duration * 1000;
+  }
+
+  /** Whether this player's live feed has had every note of the map and has stopped changing: their score is final. */
+  private notesDone(run: Run, slot: Slot): boolean {
+    const rt = slot.guid ? run.scores.get(slot.guid) : undefined;
+    // (the most the notes so far could have scored, against the most the whole map can; a map whose two figures do
+    // not agree is never called done, and waits as before)
+    return !!rt && run.maxScore > 0 && rt.maxScore >= run.maxScore && Date.now() - run.scoredAt.get(slot.guid!)! >= NOTES_DONE_GRACE_MS;
+  }
+
+  /** A song was started for these connections (here, or in the free room). */
+  startedSong(guids: readonly string[]): void {
+    for (const guid of guids) this.inOurSong.set(guid, { since: Date.now(), told: 0 });
+  }
+
+  /** Forget the songs whose players have left them since, so that a song of their own later is not taken for ours. */
+  private forgetSongs(): void {
+    const users = new Map(this.session.users().map((u) => [u.guid, u]));
+    for (const [guid, { since }] of this.inOurSong) {
+      const user = users.get(guid);
+      if (!user || (user.playState !== User_PlayStates.InGame && Date.now() - since > SONG_LOADS_MS)) this.inOurSong.delete(guid);
+    }
+  }
+
+  /**
+   * Players still in a song, who cannot be given a map (the game refuses it). One left in a song this worker started is
+   * sent back to the menu; one in another match's song, or a song of their own, is waited for. Null when nobody is.
+   */
+  private stillInSong(run: Run): string | null {
+    const users = new Map(this.session.users().map((u) => [u.guid, u]));
+    const said: string[] = [];
+    const leave: string[] = [];
+    const inSong = run.slots.filter((s) => users.get(s.guid!)?.playState === User_PlayStates.InGame);
+    if (!inSong.length) {
+      run.inSongSince = null;
+      return null;
+    }
+    run.inSongSince ??= Date.now();
+    const longEnough = Date.now() - run.inSongSince > OWN_SONG_WAIT_MS;
+    for (const slot of inSong) {
+      const guid = slot.guid!;
+      const other = [...this.runs.values()].find((r) => r !== run && r.phase === 'playing' && r.slots.some((s) => this.at(s) === guid));
+      const ours = this.inOurSong.get(guid);
+      if (other) said.push(`${slot.name} is still playing ${other.mapName} in ${other.matchName}.`);
+      else if (this.session.room.playing(guid)) said.push(`${slot.name} is still playing in the free room.`);
+      else if (longEnough) continue;
+      else if (!ours) said.push(`${slot.name} is in a song of their own: ask them to leave it, or press "Back to the menu" on the TA page.`);
+      else {
+        said.push(`${slot.name} is still in the last song and is being sent back to the menu.`);
+        if (Date.now() - ours.told >= LEAVE_SONG_AGAIN_MS) {
+          ours.told = Date.now();
+          leave.push(guid);
+        }
+      }
+    }
+    if (leave.length) {
+      log.info(`ta[${this.session.slug}]: ${run.matchName}: ${leave.length} player(s) still in the last song, sent back to the menu before the load`);
+      this.ta.returnToMenu(this.session.taTournament, leave);
+    }
+    return said.length ? `${said.join(' ')} The map loads by itself after that.` : null;
   }
 
   // -------------------------------------------------------------------------
@@ -536,15 +651,18 @@ export class MapRuns {
       await this.report(run);
       const answers = await this.ta.loadSong(tournament, run.params.beatmap!.levelId, guids, LOAD_TIMEOUT_MS);
       if (!this.current(run)) return void (await this.superseded(run));
+      const why = new Map<string, string>();
+      for (const a of answers) if (a.response.type !== Response_ResponseType.Success && a.response.details.oneofKind === 'loadSong') why.set(a.userId, a.response.details.loadSong.message);
       for (const a of answers) (a.response.type === Response_ResponseType.Success ? run.loaded : run.loadFailed).add(a.userId);
 
       const failed = run.slots.filter((s) => !run.loaded.has(s.guid!));
       if (failed.length) {
         run.phase = 'error';
         run.message = taLoadFailureMessage(
-          failed.filter((s) => run.loadFailed.has(s.guid!)).map((s) => s.name),
+          failed.filter((s) => run.loadFailed.has(s.guid!)).map((s) => ({ name: s.name, why: why.get(s.guid!) })),
           failed.filter((s) => !run.loadFailed.has(s.guid!)).map((s) => s.name),
         );
+        log.warn(`ta[${this.session.slug}]: ${run.matchName}: ${run.mapName}: ${run.message}`);
         await this.release(run, false);
       } else {
         const unsure = await this.readyCheck(run);
@@ -561,6 +679,7 @@ export class MapRuns {
       if (!this.current(run)) return;
       run.phase = 'error';
       run.message = `TournamentAssistant could not load the map: ${err instanceof Error ? err.message : String(err)}. Press Restart to try again.`;
+      log.warn(`ta[${this.session.slug}]: ${run.matchName}: ${run.mapName}: ${run.message}`);
       await this.release(run, false);
       await this.report(run);
     }
@@ -602,16 +721,20 @@ export class MapRuns {
     const still = () => this.current(run) && run.phase === 'playing' && this.ta.isConnected;
     const began = Date.now();
     // until every game says it is in the song (or is gone), for so long at most
-    while (still() && Date.now() - began < SYNC_ALL_IN_GAME_MS) {
+    while (still() && Date.now() - began < SYNC_SLOWEST_GAME_MS) {
       const users = new Map(this.session.users().map((u) => [u.guid, u]));
       if (guids.every((g) => !users.has(g) || users.get(g)!.playState === User_PlayStates.InGame)) break;
       await new Promise((r) => setTimeout(r, 100));
     }
     await new Promise((r) => setTimeout(r, SYNC_SETTLE_MS));
-    if (!still()) return;
+    if (!still()) {
+      run.released = true; // (nothing left to wait for: timed from "play", as without the pause)
+      return;
+    }
     this.ta.delayTestFinished(tournament, guids);
     // the song starts now: what is timed from its start is timed from here
     run.startedAt = Date.now();
+    run.released = true;
     log.info(`ta[${this.session.slug}]: ${run.matchName}: ${run.mapName} released for everyone together, ${((Date.now() - began) / 1000).toFixed(1)} s after "play"`);
     void this.report(run);
     // how far apart they really are, from their games' own song clocks (the overlay lines the pictures up anyway)
@@ -622,12 +745,13 @@ export class MapRuns {
       const top = known.length ? Math.max(...known.map((p) => p.pos)) : 0;
       log.info(`ta[${this.session.slug}]: ${run.matchName}: ${run.mapName} 6 s after release: ${at.map((p) => `${p.name} ${typeof p.pos === 'number' ? `${p.pos.toFixed(2)} s (${(top - p.pos).toFixed(2)} behind)` : 'no live numbers'}`).join(', ')}`);
     }, 6000);
-    let waited = 0;
-    for (const at of SYNC_AGAIN_MS) {
-      await new Promise((r) => setTimeout(r, at - waited));
-      waited = at;
+    // a game that was still loading pauses after that word and would sit there: said again until its song moves
+    for (;;) {
+      await new Promise((r) => setTimeout(r, 1_000));
       if (!still()) return;
-      this.ta.delayTestFinished(tournament, run.slots.map((s) => this.at(s)!).filter(Boolean));
+      const waiting = run.slots.filter((s) => !run.finished.has(s.guid!) && !((run.scores.get(s.guid!)?.songPosition ?? 0) > 0));
+      if (!waiting.length) return;
+      this.ta.delayTestFinished(tournament, waiting.map((s) => this.at(s)!).filter(Boolean));
     }
   }
 
@@ -640,7 +764,10 @@ export class MapRuns {
    */
   private async superseded(run: Run): Promise<void> {
     const tournament = this.session.taTournament;
-    if (run.taMatch && tournament && this.ta.isConnected) await this.ta.deleteMatch(tournament, run.taMatch).catch(() => {});
+    if (run.taMatch && tournament && this.ta.isConnected) {
+      await this.ta.deleteMatch(tournament, run.taMatch).catch(() => {});
+      noteMatchGone(run.slots.flatMap((s) => (this.at(s) ? [this.at(s)!] : [])));
+    }
     run.taMatch = null;
   }
 
@@ -650,17 +777,25 @@ export class MapRuns {
     await prisma.matchMapAttempt.deleteMany({ where: { matchMapId: run.matchMapId, attempt: run.attempt, matchMap: { startRequestedAt: run.requestedAt } } });
     // One command to everyone, so they start together.
     this.ta.playSong(this.session.taTournament, SYNC_START ? { ...run.params, useSync: true } : run.params, run.slots.map((s) => s.guid!));
-    if (SYNC_START) void this.releaseTogether(run).catch((err) => log.error(`ta[${this.session.slug}]: releasing ${run.mapName} failed`, err));
+    this.startedSong(run.slots.map((s) => s.guid!));
     markPlayed(run.slots.map((s) => s.guid!), run.params.beatmap!.levelId);
     void this.session.publish(); // who has played what is part of the published state
     run.startedAt = Date.now();
     run.playedMatch = run.taMatch;
     run.phase = 'playing';
     run.scores.clear();
+    run.scoredAt.clear();
+    run.released = !SYNC_START;
     run.died.clear();
     run.droppedOut.clear();
     run.fromLive.clear();
+    run.notesDone.clear();
     run.finished.clear();
+    // (after the phase: it only waits for the games while the run is playing)
+    if (SYNC_START) void this.releaseTogether(run).catch((err) => {
+      run.released = true;
+      log.error(`ta[${this.session.slug}]: releasing ${run.mapName} failed`, err);
+    });
     await this.report(run);
     await this.live(run, 'playing');
     log.info(`ta[${this.session.slug}]: ${run.matchName}: ${run.mapName} started for ${run.slots.map((s) => s.name).join(', ')}`);
@@ -680,9 +815,10 @@ export class MapRuns {
       const rt = run.scores.get(slot.guid);
       const at = rt ? `${rt.songPosition.toFixed(1)} of ${run.duration} s, score ${rt.scoreWithModifiers || rt.score}` : 'no live numbers';
       const there = this.present(slot, here);
-      log.warn(`ta[${this.session.slug}]: ${run.matchName}: no result from ${slot.name} for ${run.mapName} (${there ? 'still in TA' : 'gone from TA'}; live feed last at ${at})`);
+      log.warn(`ta[${this.session.slug}]: ${run.matchName}: no result from ${slot.name} for ${run.mapName} (${there ? 'still in TA' : 'gone from TA'}; live feed last at ${at}, ${rt?.maxScore ?? 0} of ${run.maxScore} possible)`);
       if (there) stuck.push(this.at(slot)!);
-      if (!rt || !taLiveReachedEnd({ songPosition: rt.songPosition, duration: run.duration, stillConnected: there })) continue;
+      if (rt && this.notesDone(run, slot)) run.notesDone.add(slot.guid);
+      else if (!rt || !taLiveReachedEnd({ songPosition: rt.songPosition, duration: run.duration, stillConnected: there })) continue;
       run.fromLive.add(slot.guid);
       run.finished.set(slot.guid, {
         player: { guid: slot.guid }, matchId: run.taMatch ?? '', beatmap: run.params.beatmap,
@@ -738,10 +874,12 @@ export class MapRuns {
     const dropped = run.slots.filter((s) => s.guid && run.droppedOut.has(s.guid));
     const quit = run.slots.filter((s) => s.guid && !run.droppedOut.has(s.guid) && run.finished.get(s.guid)?.type === Push_SongFinished_CompletionType.Quit);
     const failed = run.slots.filter((s) => s.guid && !run.droppedOut.has(s.guid) && run.finished.has(s.guid) && this.counted(run, s.guid, run.finished.get(s.guid)!).failed);
-    const live = run.slots.filter((s) => s.guid && run.fromLive.has(s.guid));
+    const live = run.slots.filter((s) => s.guid && run.fromLive.has(s.guid) && !run.notesDone.has(s.guid));
+    const notesDone = run.slots.filter((s) => s.guid && run.fromLive.has(s.guid) && run.notesDone.has(s.guid));
     run.message =
       [
         live.length ? `${live.map((s) => s.name).join(', ')}: ${live.length === 1 ? 'their game' : 'their games'} never sent a result (stuck at the end of the song?), so the score entered is the last one the live feed showed (${live.map((s) => `${s.name} at ${Math.round(run.scores.get(s.guid!)?.songPosition ?? 0)} of ${Math.round(run.duration)} s`).join(', ')}). Check it, then close the map. They were sent back to the menu.` : '',
+        notesDone.length ? `${notesDone.map((s) => s.name).join(', ')} played every note but their game sent no result (paused at the end?): their score is their last live one, which is final.` : '',
         unreported.length ? `No score came from ${unreported.map((s) => s.name).join(', ')} (their game dropped off TournamentAssistant, or never answered): type theirs in, or play the map again.` : '',
         dropped.length ? droppedOutMessage(dropped.map((s) => s.name)) : '',
         quit.length ? `${quit.map((s) => s.name).join(', ')} left the song before it ended, so no score was entered for them.` : '',
@@ -796,10 +934,17 @@ export class MapRuns {
     const guids = run.slots.flatMap((s) => (this.at(s) ? [this.at(s)!] : []));
     if (toMenu && guids.length && (run.phase === 'loading' || run.phase === 'ready' || run.phase === 'playing')) {
       this.ta.returnToMenu(tournament, guids);
+      // (told now: the next load does not say it again at once, which ends the level twice in the game)
+      for (const guid of guids) {
+        const song = this.inOurSong.get(guid);
+        if (song) song.told = Date.now();
+      }
     }
     if (run.taMatch) {
       await this.ta.deleteMatch(tournament, run.taMatch).catch(() => {});
       noteMatchGone(guids);
+      if (run.playedMatch) this.playedOut.add(run.playedMatch);
+      if (this.playedOut.size > PLAYED_OUT_KEPT) this.playedOut.delete(this.playedOut.values().next().value!);
     }
     run.taMatch = null;
   }
@@ -859,6 +1004,7 @@ export class MapRuns {
     const { run, slot } = found;
     const guid = slot.guid!;
     run.scores.set(guid, score);
+    run.scoredAt.set(guid, Date.now());
     if (taHalvedByNoFail(run.options, score.scoreWithModifiers, score.score)) run.died.add(guid);
   }
 
@@ -888,7 +1034,13 @@ export class MapRuns {
     // (the same result again: the patched build repeats it until it is confirmed)
     if (had && had.score === finished.score && had.type === finished.type && !run.fromLive.has(guid)) return true;
     if (run.phase === 'finished') return this.late(run, slot, finished);
-    if (run.phase !== 'playing') return false;
+    // No song is running for them: an older song's result (Restart mid-song). Not ours any more: confirmed, so that
+    // a patched game stops sending it before the next song starts.
+    if (run.phase !== 'playing') return null;
+    // The same one arriving after the next song has started: a quit from, or an end this song cannot have reached yet
+    // in, a match that was already played and deleted.
+    if (finished.matchId && this.playedOut.has(finished.matchId)
+      && (finished.type === Push_SongFinished_CompletionType.Quit || notReachedYet(finished.endTime, run.startedAt))) return null;
     // TA sends everyone's results to everyone: only take one for the match we made.
     // One under a match TA no longer has is ours all the same: a game can go on naming a match that was deleted
     // (a load cancelled at "ready", seen 2026-12-18: the next map's results came under the old id, were dropped
@@ -899,7 +1051,7 @@ export class MapRuns {
     {
       const name = run.slots.find((s) => s.guid === guid)?.name ?? guid;
       const how = finished.type === Push_SongFinished_CompletionType.Passed ? 'passed' : finished.type === Push_SongFinished_CompletionType.Failed ? 'failed' : 'left the song';
-      log.info(`ta[${this.session.slug}]: ${run.matchName}: ${name} ${how} at ${finished.endTime.toFixed(1)} of ${run.duration} s of ${run.mapName}, ${((Date.now() - run.startedAt) / 1000).toFixed(1)} s after the start (score ${finished.score})`);
+      log.info(`ta[${this.session.slug}]: ${run.matchName}: ${name} ${how} at ${finished.endTime.toFixed(1)} of ${run.duration} s of ${run.mapName}, ${((Date.now() - run.startedAt) / 1000).toFixed(1)} s after the start (score ${finished.score}; live feed had ${run.scores.get(guid)?.maxScore ?? 0} of ${run.maxScore} possible)`);
     }
     if (taDroppedStraightOut({ passed: finished.type === Push_SongFinished_CompletionType.Passed, endTime: finished.endTime, startedAt: run.startedAt, at: Date.now() })) {
       // Said at once, while the others still play: staff can get the player to reopen TA before the song is over.

@@ -3,7 +3,7 @@ import { Push_SongFinished_CompletionType, Response_ResponseType, type GameplayP
 import { log } from '../log.js';
 import { markPlayed, replayWarning, replaying } from './repeat-map.js';
 import { dropLeftoverMatches } from './leftover.js';
-import { DIFFICULTY, gameplayParams } from './runs.js';
+import { DIFFICULTY, gameplayParams, notReachedYet } from './runs.js';
 import type { TaSession } from './session.js';
 
 const LOAD_TIMEOUT_MS = 120_000;
@@ -143,6 +143,11 @@ export class FreeRoom {
     return !!this.room && this.room.players.some((p) => p.guid === guid);
   }
 
+  /** Whether this player is in the free room's song now. */
+  playing(guid: string): boolean {
+    return this.room?.phase === 'playing' && this.holds(guid);
+  }
+
   /** Look the map up, make a TA match for the players and have their games fetch it. Answers once they have. */
   async load(guids: string[], songRef: string, difficulty: TaDifficulty, characteristic: string): Promise<void> {
     if (this.room && (this.room.phase === 'loading' || this.room.phase === 'playing')) {
@@ -232,6 +237,7 @@ export class FreeRoom {
     room.finished.clear();
     room.message = null;
     this.ta.playSong(this.session.taTournament, room.params, room.players.map((p) => p.guid));
+    this.session.runs.startedSong(room.players.map((p) => p.guid));
     markPlayed(room.players.map((p) => p.guid), room.params.beatmap!.levelId);
     void this.session.publish(); // who has played what is part of the published state
     room.startedAt = Date.now();
@@ -280,6 +286,7 @@ export class FreeRoom {
     // (one under a match TA no longer has is ours all the same: see runs.ts onFinished)
     if (finished.matchId && room.taMatch && finished.matchId !== room.taMatch
       && this.ta.stateManager.getMatch(this.session.taTournament, finished.matchId)) return null;
+    if (notReachedYet(finished.endTime, room.startedAt)) return null; // an older song's, sent again
     room.finished.set(guid, finished);
     if (room.players.every((p) => room.finished.has(p.guid))) this.finish(room);
     else void this.session.publish();
