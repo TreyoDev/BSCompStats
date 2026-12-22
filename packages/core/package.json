@@ -29,6 +29,10 @@
     "./bracket": {
       "types": "./dist/bracket/index.d.ts",
       "default": "./dist/bracket/index.js"
+    },
+    "./sabers": {
+      "types": "./dist/util/sabers.d.ts",
+      "default": "./dist/util/sabers.js"
     }
   },
   "scripts": {

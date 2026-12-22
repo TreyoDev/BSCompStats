@@ -28,3 +28,8 @@ export function TeamLogo({ logo, color, size = 20, title }: { logo: string | nul
     </svg>
   );
 }
+
+/** The team's logo where it has chosen one, and nothing otherwise: the default star beside every name says nothing. */
+export function OwnLogo(props: Parameters<typeof TeamLogo>[0]) {
+  return props.logo ? <TeamLogo {...props} /> : null;
+}

@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { Avatar, MapCover, heat, pct, num, teamInk, teamWash } from './ui';
 import type { PoolBoard, BoardCell, BoardMap } from '@/server/board';
+import { OwnLogo } from './team-logo';
 import { ReplayLink, ReplayModal } from './replay-modal';
 import { PlayerLink } from './player-card';
 import { rankTiers } from '@bscs/core/stats';
@@ -85,7 +86,10 @@ export function PoolBoardTable({
                           {row.playerName}
                         </span>
                         {showTeam && row.teamName && (
-                          <span className="block truncate text-[11px] font-normal leading-tight text-faint">{row.teamName}</span>
+                          <span className="block truncate text-[11px] font-normal leading-tight text-faint [&>img]:mr-1 [&>img]:inline [&>svg]:mr-1 [&>svg]:inline">
+                            <OwnLogo logo={row.teamLogo} size={13} />
+                            {row.teamName}
+                          </span>
                         )}
                       </span>
                     </PlayerLink>
@@ -212,6 +216,7 @@ export function PoolBoardTable({
                     >
                       ▶
                     </span>
+                    <OwnLogo logo={team.rows[0]?.teamLogo} size={18} />
                     {team.teamName}
                     <span className="font-normal normal-case tracking-normal text-faint">
                       {team.rows.length} players
@@ -333,7 +338,10 @@ function PhoneBoard({
         <section key={group.key}>
           {group.label && (
             <h3 className="border-b border-edge bg-raised/50 px-3 py-1.5 text-sm font-bold" style={group.color ? { borderLeft: `4px solid ${group.color}` } : undefined}>
-              {group.label}
+              <span className="flex items-center gap-2">
+                <OwnLogo logo={group.color ? group.rows[0]?.teamLogo : null} size={20} />
+                {group.label}
+              </span>
             </h3>
           )}
           <ul className="divide-y divide-edge">
@@ -343,7 +351,8 @@ function PhoneBoard({
                 <li key={row.playerId} className="px-3 py-2">
                   <div className="mb-1 flex items-center justify-between gap-3">
                     <PlayerLink playerId={row.playerId} name={row.playerName} className="flex min-w-0 flex-1 items-center gap-2 py-0.5 text-left">
-                      <Avatar src={row.avatar} name={row.playerName} size={24} />
+                      <Avatar src={row.avatar} name={row.playerName} size={24} ring={row.teamColor ?? undefined} />
+                      {!group.color && <OwnLogo logo={row.teamLogo} size={16} />}
                       <span className={`truncate font-bold ${row.available ? '' : 'text-muted line-through'}`}>{row.playerName}</span>
                       {!group.color && <span className="min-w-0 truncate text-xs text-faint">{row.teamName}</span>}
                     </PlayerLink>

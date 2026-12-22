@@ -61,9 +61,11 @@ body {
 /* The display face has one weight; asking for bold would smear it. */
 .font-head { font-weight: 400; font-synthesis: none; letter-spacing: 0; }
 
-/* A note: what a team is drawn as in a match. Red points down, blue points up, as they meet. */
-.note { --face: var(--color-note-red); --deep: var(--color-note-red-deep); border-radius: 0.75rem; background: var(--face); box-shadow: 0 0.3rem 0 var(--deep); color: #fff; }
-.note-b { --face: var(--color-note-blue); --deep: var(--color-note-blue-deep); }
+/*
+ * A note: what a team is drawn as in a match, in its own colour (noteStyle in ui.tsx sets --face and --on).
+ * The first team's points down, the second's up, as they meet. The pale inner line keeps a dark colour's edge visible.
+ */
+.note { border-radius: 0.75rem; background: var(--face); color: var(--on); box-shadow: 0 0.3rem 0 color-mix(in srgb, var(--face) 60%, #000), inset 0 0 0 1px rgb(255 255 255 / 0.18); }
 
 /* Score grids are read by scanning columns, so numbers must line up. */
 .tabular { font-variant-numeric: tabular-nums; }

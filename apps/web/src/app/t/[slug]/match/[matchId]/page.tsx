@@ -12,7 +12,8 @@ import {
   inputClass,
   DifficultyChip,
   MapCover,
-  SIDES,
+  matchColors,
+  noteStyle,
   teamInk,
   pct,
 } from '@/components/ui';
@@ -39,6 +40,7 @@ import {
 import { RenameForm } from '@/components/rename-form';
 import { renameMatch } from '@/server/rename-actions';
 import { LineupEditor } from '@/components/lineup-editor';
+import { OwnLogo } from '@/components/team-logo';
 import { goName } from '@/lib/goes';
 import { RunReplay } from '@/components/run-replay';
 import { MatchSummaryTable } from '@/components/match-summary-table';
@@ -87,8 +89,8 @@ export default async function MatchPage({
 
   const loaded = await loadMatch(matchId);
   if (!loaded || loaded.tournament.slug !== slug) notFound();
-  // Red against blue on this page, whatever the teams' own colours are.
-  const match = { ...loaded, teamA: { ...loaded.teamA, ...SIDES.a }, teamB: { ...loaded.teamB, ...SIDES.b } };
+  const [teamA, teamB] = matchColors(loaded.teamA, loaded.teamB);
+  const match = { ...loaded, teamA, teamB };
   const view = viewChosen ?? (match.state === 'COMPLETE' ? 'summary' : 'detailed');
 
   const actor = await getActorOrAnonymous(match.tournament.id);
@@ -304,8 +306,8 @@ export default async function MatchPage({
         <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-3 sm:gap-6">
           <TeamScore team={match.teamA} />
           <div className="flex items-center gap-2.5 sm:gap-4">
-            <ScoreNote side="a" score={match.scoreboard.a} />
-            <ScoreNote side="b" score={match.scoreboard.b} />
+            <ScoreNote side="a" color={match.teamA.color} score={match.scoreboard.a} />
+            <ScoreNote side="b" color={match.teamB.color} score={match.scoreboard.b} />
           </div>
           <TeamScore team={match.teamB} align="right" />
         </div>
@@ -474,7 +476,7 @@ export default async function MatchPage({
               <div className="mt-4 border-t border-edge pt-4">
                 <p className="mb-3 text-sm">
                   {canAct ? (
-                    <span className={`inline-block rounded-lg px-3 py-2 font-head text-base text-white ${pendingTeam.id === match.teamA.id ? 'bg-note-red' : 'bg-note-blue'}`}>
+                    <span className={`inline-block rounded-lg px-3 py-2 font-head text-base`} style={noteStyle(pendingTeam.color)}>
                       {pendingTeam.name}: which map do they {match.pending.type.toLowerCase()}?
                     </span>
                   ) : (
@@ -924,15 +926,15 @@ export default async function MatchPage({
   );
 }
 
-/** Maps won, on the side's note: red points down, blue points up. */
-function ScoreNote({ side, score }: { side: 'a' | 'b'; score: number }) {
+/** Maps won, on the team's note: the first team's points down, the second's up. */
+function ScoreNote({ side, color, score }: { side: 'a' | 'b'; color: string; score: number }) {
   const arrow = (
     <svg viewBox="0 0 100 44" className="h-4 w-9 sm:h-6 sm:w-14" aria-hidden>
-      <path d={side === 'a' ? 'M8 6H92L50 38Z' : 'M8 38H92L50 6Z'} fill="#fff" stroke="#fff" strokeWidth="8" strokeLinejoin="round" />
+      <path d={side === 'a' ? 'M8 6H92L50 38Z' : 'M8 38H92L50 6Z'} fill="currentColor" stroke="currentColor" strokeWidth="8" strokeLinejoin="round" />
     </svg>
   );
   return (
-    <span className={`note ${side === 'b' ? 'note-b' : ''} flex h-20 w-16 flex-col items-center justify-center gap-1.5 sm:h-32 sm:w-28 sm:gap-2`}>
+    <span style={noteStyle(color)} className={`note flex h-20 w-16 flex-col items-center justify-center gap-1.5 sm:h-32 sm:w-28 sm:gap-2`}>
       {side === 'a' && arrow}
       <span className="font-head text-4xl leading-none sm:text-6xl">{score}</span>
       {side === 'b' && arrow}
@@ -946,6 +948,7 @@ function TeamScore({
 }: {
   team: {
     name: string;
+    logo: string | null;
     color: string;
     players: Array<{ id: string; name: string; avatar: string | null }>;
   };
@@ -954,7 +957,10 @@ function TeamScore({
   const right = align === 'right';
   return (
     <div className={`min-w-0 ${right ? 'text-right' : ''}`}>
-      <p className="break-words font-head text-base leading-tight sm:text-2xl lg:text-3xl">{team.name}</p>
+      <p className={`flex flex-col gap-2 break-words font-head text-base leading-tight sm:items-center sm:gap-3 sm:text-2xl lg:text-3xl ${right ? 'items-end sm:flex-row-reverse' : 'items-start sm:flex-row'}`}>
+        <OwnLogo logo={team.logo} size={44} />
+        <span className="min-w-0">{team.name}</span>
+      </p>
       <div className={`mt-2 flex pr-2 ${right ? 'justify-end [&>span]:justify-end' : ''}`}>
         <PlayerAvatarStack people={team.players} size={28} ring={team.color} />
       </div>

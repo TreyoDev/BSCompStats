@@ -78,6 +78,7 @@ export interface BoardRow {
   teamName: string | null;
   teamColor: string | null;
   teamColorSecondary: string | null;
+  teamLogo: string | null;
   /** Their team here is a match-only side, not one entered in the tournament. */
   teamAdHoc: boolean;
   /** False for an absent player or a sub who is not switched in. */
@@ -195,7 +196,7 @@ export async function loadBoardMembers(tournamentId: string) {
         },
       },
       team: {
-        select: { id: true, name: true, color: true, colorSecondary: true, adHoc: true },
+        select: { id: true, name: true, color: true, colorSecondary: true, logo: true, adHoc: true },
       },
     },
   });
@@ -351,6 +352,7 @@ export async function buildPoolBoard(
       teamName: member.team.name,
       teamColor: member.team.color,
       teamColorSecondary: member.team.colorSecondary,
+      teamLogo: member.team.logo,
       teamAdHoc: member.team.adHoc,
       available: member.available,
       runsVisible: known?.visible.get(member.player.id) ?? null,

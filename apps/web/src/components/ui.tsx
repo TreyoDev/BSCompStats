@@ -1,4 +1,5 @@
 import type { CSSProperties, ReactNode } from 'react';
+import { contrastingColour, tooAlike } from '@bscs/core/sabers';
 import { AvatarImg } from './avatar-img';
 
 /** Shared primitives. The data is the interface; these just stay out of its way. */
@@ -315,14 +316,25 @@ export function DifficultyChip({ value, label }: { value: number; label: string 
   );
 }
 
+/** Text that reads on a solid block of this colour: white, or near-black on a light one. */
+export function onColor(color: string): string {
+  return luminance(color) > 0.2 ? '#141414' : '#ffffff';
+}
+
+/** Paints a `.note`, or any solid block, in a team's colour. */
+export function noteStyle(color: string): CSSProperties {
+  return { '--face': color, '--on': onColor(color), background: color, color: onColor(color) } as CSSProperties;
+}
+
 /**
- * The two sides of a match: the first team is the red note, the second the blue one,
- * whatever colours the teams have elsewhere, so who is who reads the same in every match.
+ * Two teams' colours for one match. Both keep their own, unless the two are hard to tell
+ * apart: then the second is shown in its second colour, or failing that a contrasting one.
  */
-export const SIDES = {
-  a: { color: '#d91a2a', colorSecondary: '#ff858d' },
-  b: { color: '#0f5bdc', colorSecondary: '#7db0ff' },
-} as const;
+export function matchColors<T extends { color: string; colorSecondary: string | null }>(a: T, b: T): [T, T] {
+  if (!tooAlike(a.color, b.color)) return [a, b];
+  const second = b.colorSecondary && !tooAlike(a.color, b.colorSecondary) ? b.colorSecondary : contrastingColour(a.color);
+  return [a, { ...b, color: second, colorSecondary: null }];
+}
 
 /**
  * A team colour that can be read as text on a dark page. MSU's maroon is

@@ -1,6 +1,7 @@
 import type { MatchView } from '@/server/matches';
+import { OwnLogo } from './team-logo';
 import { RunReplay } from './run-replay';
-import { Badge, DifficultyChip, MapCover, num, pct, teamInk } from './ui';
+import { Badge, DifficultyChip, MapCover, noteStyle, num, pct, teamInk } from './ui';
 
 type Team = MatchView['teamA'];
 type Planned = MatchView['plannedMaps'][number];
@@ -89,12 +90,13 @@ export function MatchSummaryTable({
         {planned.result.decided ? (
           <>
             <span className="flex gap-1">
-              {teams.map((team, i) => (
+              {teams.map((team) => (
                 <span
                   key={team.id}
                   className={`min-w-[4.6rem] whitespace-nowrap rounded-md px-2 py-1.5 font-head text-base leading-none ${
-                    winner?.id === team.id ? (i === 0 ? 'bg-note-red text-white' : 'bg-note-blue text-white') : 'bg-raised text-muted'
+                    winner?.id === team.id ? '' : 'bg-raised text-muted'
                   }`}
+                  style={winner?.id === team.id ? noteStyle(team.color) : undefined}
                 >
                   {figure(planned, team.id) ?? '—'}
                 </span>
@@ -150,6 +152,13 @@ export function MatchSummaryTable({
     );
   };
 
+  const teamHead = (team: Team) => (
+    <span className="flex items-center gap-2">
+      <OwnLogo logo={team.logo} size={20} />
+      {team.name}
+    </span>
+  );
+
   return (
     <section className="overflow-hidden rounded-xl bg-panel">
       {bans.length > 0 && (
@@ -194,9 +203,9 @@ export function MatchSummaryTable({
           <thead>
             <tr className="text-left text-sm">
               <th className="w-[25%] px-4 py-2.5 font-head font-normal">Map</th>
-              <th className="bg-note-red px-4 py-2.5 font-head font-normal text-white">{match.teamA.name}</th>
+              <th className="px-4 py-2.5 font-head font-normal" style={noteStyle(match.teamA.color)}>{teamHead(match.teamA)}</th>
               <th className="w-[13.5rem] px-2 py-2.5 text-center font-head font-normal">{points ? 'Points' : 'Accuracy'}</th>
-              <th className="bg-note-blue px-4 py-2.5 font-head font-normal text-white">{match.teamB.name}</th>
+              <th className="px-4 py-2.5 font-head font-normal" style={noteStyle(match.teamB.color)}>{teamHead(match.teamB)}</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-edge">

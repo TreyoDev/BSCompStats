@@ -15,6 +15,7 @@ import { RenameForm } from '@/components/rename-form';
 import { renameBracket } from '@/server/rename-actions';
 import { getActorOrAnonymous } from '@/server/session';
 import { loadBracket, type BracketSlotView, type BracketTeam, type BracketView } from '@/server/brackets';
+import { TeamLogo } from '@/components/team-logo';
 import { describeSide, layoutBracket, nameSlots } from '@/lib/bracket-layout';
 import { deleteBracket, setBracketPool, setBracketResult, setBracketTimes, setRoundPool, setSlotPool, startBracketMatch } from '@/server/bracket-actions';
 
@@ -234,7 +235,7 @@ function scheduleRows(bracket: BracketView) {
 function TeamName({ team }: { team: BracketTeam }) {
   return (
     <span className="flex min-w-0 items-center gap-2">
-      <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: team.color }} />
+      {team.logo ? <TeamLogo logo={team.logo} size={18} /> : <span className="h-3 w-3 shrink-0 rounded-[3px]" style={{ background: team.color }} />}
       <span className="truncate font-medium" style={{ color: teamInk(team.color, team.colorSecondary) }}>
         {team.name}
       </span>

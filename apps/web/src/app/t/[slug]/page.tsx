@@ -17,6 +17,8 @@ import {
   AvatarStack,
   CoverStrip,
   teamWash,
+  matchColors,
+  noteStyle,
 } from '@/components/ui';
 import { getActorOrAnonymous } from '@/server/session';
 import { NewMatchForm } from '@/components/new-match-form';
@@ -29,6 +31,7 @@ import {
   triggerRefresh,
 } from '@/server/actions';
 
+import { OwnLogo } from '@/components/team-logo';
 import { loadBracket } from '@/server/brackets';
 import { nameSlots } from '@/lib/bracket-layout';
 import { LocalWhen } from '@/components/local-time';
@@ -56,6 +59,7 @@ const matchTeamSelect = {
   name: true,
   color: true,
   colorSecondary: true,
+  logo: true,
   members: {
     orderBy: { order: 'asc' },
     select: { available: true, player: { select: { id: true, name: true, avatar: true } } },
@@ -111,6 +115,7 @@ export default async function TournamentPage({
               name: true,
               color: true,
               colorSecondary: true,
+              logo: true,
               members: {
                 orderBy: { order: 'asc' },
                 select: { player: { select: { id: true, name: true, avatar: true } } },
@@ -258,7 +263,7 @@ export default async function TournamentPage({
             {nextUp.map((m) => (
               <li key={m.key}>
                 <Link href={`/t/${tournament.slug}/bracket/${m.bracketId}`} className="group block">
-                  <NotePair a={m.teamA.name} b={m.teamB.name} />
+                  <NotePair a={m.teamA} b={m.teamB} />
                   <span className="mt-2.5 block text-sm font-bold group-hover:underline">{m.name}</span>
                   <span className="block min-h-5 text-sm text-muted">{m.at && <LocalWhen at={m.at} />}</span>
                 </Link>
@@ -464,7 +469,10 @@ export default async function TournamentPage({
               {teams.map((team) => (
                 <li key={team.id} className="flex items-center justify-between gap-3 rounded-lg border-l-4 bg-raised px-3 py-2.5" style={{ borderColor: team.color }}>
                   <Link href={`/t/${tournament.slug}/teams?team=${team.id}`} className="min-w-0 flex-1 hover:underline">
-                    <span className="block break-words font-bold leading-tight">{team.name}</span>
+                    <span className="flex items-center gap-2 font-bold leading-tight">
+                      <OwnLogo logo={team.logo} size={20} />
+                      <span className="min-w-0 break-words">{team.name}</span>
+                    </span>
                     <span className="block truncate text-xs text-muted">{team.members.map((m) => m.player.name).join(', ') || 'No players yet'}</span>
                   </Link>
                   <PlayerAvatarStack people={team.members.map((m) => m.player)} size={28} ring={team.color} />
@@ -530,11 +538,13 @@ interface MatchCardTeam {
   name: string;
   color: string;
   colorSecondary: string;
+  logo: string | null;
   members: Array<{ available: boolean; player: { id: string; name: string; avatar: string | null } }>;
 }
 
 /** A match at a glance: who, on which maps, and how it stands or ended. */
 function MatchCard({ slug, match }: { slug: string; match: MatchCardData }) {
+  const [colorsA, colorsB] = matchColors(match.teamA, match.teamB);
   const tally = tallyMaps(match.maps, match.teamAId, match.teamBId, match);
   const finished = match.state === 'COMPLETE';
   const winner =
@@ -547,8 +557,9 @@ function MatchCard({ slug, match }: { slug: string; match: MatchCardData }) {
   const side = (team: MatchCardTeam, won: boolean, align: 'left' | 'right') => (
     <div className={`min-w-0 flex-1 ${align === 'right' ? 'text-right' : ''}`}>
       <p
-        className={`break-words font-head text-base leading-tight ${finished && !won ? 'text-muted' : ''}`}
+        className={`break-words font-head text-base leading-tight [&>img]:mr-1.5 [&>img]:inline [&>svg]:mr-1.5 [&>svg]:inline ${finished && !won ? 'text-muted' : ''}`}
       >
+        <OwnLogo logo={team.logo} size={20} />
         {team.name}
         {won && <span className="ml-1.5 text-xs font-medium text-win">won</span>}
       </p>
@@ -569,8 +580,8 @@ function MatchCard({ slug, match }: { slug: string; match: MatchCardData }) {
           <div className="shrink-0 pt-0.5 text-center">
             {started || finished ? (
               <p className="flex gap-1 font-head text-xl leading-none text-white">
-                <span className="rounded bg-note-red px-2.5 py-1.5">{tally.a}</span>
-                <span className="rounded bg-note-blue px-2.5 py-1.5">{tally.b}</span>
+                <span className="rounded px-2.5 py-1.5" style={noteStyle(colorsA.color)}>{tally.a}</span>
+                <span className="rounded px-2.5 py-1.5" style={noteStyle(colorsB.color)}>{tally.b}</span>
               </p>
             ) : (
               <p className="text-xs font-medium text-faint">vs</p>
@@ -609,22 +620,30 @@ function MatchCard({ slug, match }: { slug: string; match: MatchCardData }) {
   );
 }
 
-/** Two teams about to meet: the red note over the blue one. */
-function NotePair({ a, b }: { a: string; b: string }) {
+type NoteTeam = { name: string; color: string; colorSecondary: string | null; logo?: string | null };
+
+/** Two teams about to meet, each a note in its own colour, one over the other. */
+function NotePair({ a, b }: { a: NoteTeam; b: NoteTeam }) {
+  const [teamA, teamB] = matchColors(a, b);
   const arrow = (d: string) => (
     <svg viewBox="0 0 100 44" className="h-4 w-9" aria-hidden>
-      <path d={d} fill="#fff" stroke="#fff" strokeWidth="8" strokeLinejoin="round" />
+      <path d={d} fill="currentColor" stroke="currentColor" strokeWidth="8" strokeLinejoin="round" />
     </svg>
   );
-  const name = 'break-words text-center font-head text-sm leading-tight sm:text-base';
+  const name = (team: NoteTeam) => (
+    <span className="my-auto flex max-w-full items-center justify-center gap-2 text-center font-head text-sm leading-tight sm:text-base">
+      <OwnLogo logo={team.logo} size={30} />
+      <span className="min-w-0 break-words">{team.name}</span>
+    </span>
+  );
   return (
     <span className="block space-y-2.5">
-      <span className="note flex min-h-24 flex-col items-center gap-2 px-2 py-3 sm:min-h-28">
+      <span style={noteStyle(teamA.color)} className="note flex min-h-24 flex-col items-center gap-2 px-2 py-3 sm:min-h-28">
         {arrow('M8 6H92L50 38Z')}
-        <span className={`${name} my-auto`}>{a}</span>
+        {name(teamA)}
       </span>
-      <span className="note note-b flex min-h-24 flex-col items-center gap-2 px-2 py-3 sm:min-h-28">
-        <span className={`${name} my-auto`}>{b}</span>
+      <span style={noteStyle(teamB.color)} className="note flex min-h-24 flex-col items-center gap-2 px-2 py-3 sm:min-h-28">
+        {name(teamB)}
         {arrow('M8 38H92L50 6Z')}
       </span>
     </span>

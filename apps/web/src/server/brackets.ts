@@ -24,6 +24,7 @@ export interface BracketTeam {
   name: string;
   color: string;
   colorSecondary: string | null;
+  logo?: string | null;
   seed: number;
 }
 
@@ -82,7 +83,7 @@ export async function loadBracket(bracketId: string): Promise<(BracketView & { t
       pool: { select: { id: true, name: true } },
       entries: {
         orderBy: { seed: 'asc' },
-        select: { seed: true, team: { select: { id: true, name: true, color: true, colorSecondary: true } } },
+        select: { seed: true, team: { select: { id: true, name: true, color: true, colorSecondary: true, logo: true } } },
       },
       nodes: {
         orderBy: [{ section: 'asc' }, { round: 'asc' }, { position: 'asc' }],
