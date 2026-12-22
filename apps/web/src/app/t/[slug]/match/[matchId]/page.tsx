@@ -46,6 +46,8 @@ import { RunReplay } from '@/components/run-replay';
 import { MatchSummaryTable } from '@/components/match-summary-table';
 import { PullScores } from '@/components/pull-scores';
 import { CalculatorButton } from '@/components/calculator-button';
+import { ModRun } from '@/components/mod-run';
+import { matchRuns } from '@/server/mod';
 import { TaStart, type TaLinkSummary } from '@/components/ta-start';
 import { TaLive } from '@/components/ta-live';
 import { taStamp, taState } from '@/server/ta';
@@ -208,6 +210,12 @@ export default async function MatchPage({
       tournamentName: state?.tournament?.name ?? link?.taTournamentName ?? null,
     };
   }
+
+  // For staff: each map in the players' own games, where they have the One Fifteen mod.
+  const modRuns =
+    match.state !== 'COMPLETE' && can(actor, 'START_MAP')
+      ? await matchRuns(match.id, [...new Set(fielded([match.teamA.id, match.teamB.id]))])
+      : null;
 
   // In the summary, pick and ban shows only while there is one to make.
   const showPickBan = view === 'detailed' || match.pending != null;
@@ -675,6 +683,17 @@ export default async function MatchPage({
                       {/* Scores and replays */}
                       {planned.matchMapId && (
                         <div className="space-y-3 border-t border-edge p-3">
+                          {modRuns && (
+                            <ModRun
+                              matchMapId={planned.matchMapId}
+                              mapName={planned.map.name}
+                              lineup={[match.teamA.id, match.teamB.id].flatMap((id) => planned.lineups[id] ?? [])}
+                              playerName={(id) => (hiddenPlayers.has(id) ? 'Hidden for now' : (playerNames.get(id) ?? 'Player'))}
+                              runs={modRuns}
+                              scoresClosed={planned.scoresClosed}
+                              isNext={nextMap?.poolMapId === planned.poolMapId}
+                            />
+                          )}
                           {match.taMode && (
                             <TaStart
                               match={match}

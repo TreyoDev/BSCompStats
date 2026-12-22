@@ -1,0 +1,43 @@
+import { prisma } from '@bscs/db';
+import { MOD_ONLINE_KEY } from '@bscs/mod';
+import { getPublisher } from '@/lib/redis';
+
+/** The games connected right now, by device id. Empty when the game server is not running. */
+export async function onlineGames(): Promise<Set<string>> {
+  try {
+    return new Set(Object.keys(await getPublisher().hgetall(MOD_ONLINE_KEY)));
+  } catch {
+    return new Set();
+  }
+}
+
+const GAME = { id: true, playerId: true, platform: true, modVersion: true, gameVersion: true, reportedName: true, lastSeenAt: true, activeAt: true } as const;
+
+/** Games linked to these players, the one in use first. */
+export async function gamesOf(playerIds: string[]) {
+  const [devices, online] = await Promise.all([
+    prisma.modDevice.findMany({ where: { playerId: { in: playerIds }, unlinkedAt: null }, orderBy: [{ activeAt: { sort: 'desc', nulls: 'last' } }, { createdAt: 'desc' }], select: GAME }),
+    onlineGames(),
+  ]);
+  return devices.map((d) => ({ ...d, online: online.has(d.id) }));
+}
+export type LinkedGame = Awaited<ReturnType<typeof gamesOf>>[number];
+
+/** For a match's page: each map's newest run, and which of these players have a game linked and connected. */
+export async function matchRuns(matchId: string, playerIds: string[]) {
+  const [runs, games] = await Promise.all([
+    prisma.modRun.findMany({
+      where: { matchMap: { matchId } },
+      orderBy: { createdAt: 'desc' },
+      select: {
+        id: true, matchMapId: true, attempt: true, phase: true, startAt: true,
+        players: { select: { playerId: true, state: true, error: true, waived: true, counted: true, notCounted: true, deviceId: true }, orderBy: { playerId: 'asc' } },
+      },
+    }),
+    gamesOf(playerIds),
+  ]);
+  const newest = new Map<string, (typeof runs)[number]>();
+  for (const r of runs) if (!newest.has(r.matchMapId)) newest.set(r.matchMapId, r);
+  return { newest, linked: new Set(games.map((g) => g.playerId)), online: new Set(games.filter((g) => g.online).map((g) => g.playerId)) };
+}
+export type MatchRuns = Awaited<ReturnType<typeof matchRuns>>;

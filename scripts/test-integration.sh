@@ -3,12 +3,15 @@
 # the fixture tournament, `next dev` on a spare port, then the API tests.
 #
 #   scripts/test-integration.sh            run everything, tear down after
+#   scripts/test-integration.sh mod        only the test files with this in their name
 #   KEEP=1 scripts/test-integration.sh     leave the stack and app running to poke at
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-export DATABASE_URL="postgresql://bscs_test:bscs_test@127.0.0.1:55432/bscs_test?schema=public"
-export REDIS_URL="redis://127.0.0.1:56379"
+# a stack of its own, so scripts/test-mod.sh can run at the same time
+export COMPOSE_PROJECT_NAME=bscs-test-site TEST_PG_PORT=55433 TEST_REDIS_PORT=56380
+export DATABASE_URL="postgresql://bscs_test:bscs_test@127.0.0.1:55433/bscs_test?schema=public"
+export REDIS_URL="redis://127.0.0.1:56380"
 export PORT="${PORT:-3110}"
 export APP_URL="http://127.0.0.1:${PORT}"
 export AUTH_SECRET="integration-tests-only-not-a-secret"
@@ -53,7 +56,7 @@ done
 curl -sf "$APP_URL/api/health" >/dev/null || { echo "the app did not come up:"; tail -30 "$APP_LOG"; exit 1; }
 
 echo "== tests"
-npx vitest run --config apps/web/test/vitest.config.ts
+npx vitest run --config apps/web/test/vitest.config.ts "$@"
 if [ "${KEEP:-}" = 1 ]; then
   echo "Left running: app $APP_URL (pid $app_pid), keys in $FIXTURE_FILE, replays in $REPLAY_DIR. Stop with: kill $app_pid; docker compose -f docker-compose.test.yml down -v"
   app_pid=""

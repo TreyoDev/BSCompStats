@@ -204,7 +204,7 @@ export function recordResult(deviceId: string, playerId: string, r: Result): Pro
     if (run.phase === 'stopped') reason = 'An organiser stopped this map.';
     else if (r.end !== 'clear') reason = r.end === 'stopped' ? 'An organiser stopped this map.' : 'The song was not played to the end.';
     else if (r.hash !== board.map.hash.toLowerCase()) reason = 'It was another version of the map.';
-    else if (r.score > r.maxScore || (board.maxScore > 0 && r.maxScore !== board.maxScore)) reason = "The score does not fit the map's highest possible score.";
+    else if (r.score > Math.max(r.maxScore, board.maxScore)) reason = "The score does not fit the map's highest possible score.";
     else if (matchMap.scoresClosedAt) reason = "The map's scores were already final.";
     else {
       const there = await tx.matchMapAttempt.findFirst({ where: { matchMapId: matchMap.id, playerId, attempt: run.attempt } });
@@ -212,7 +212,9 @@ export function recordResult(deviceId: string, playerId: string, r: Result): Pro
     }
 
     if (!reason) {
-      const maxScore = board.maxScore || r.maxScore;
+      // The hash says it is the right map. Should the site's figure and the game's ever differ, the score still counts.
+      const maxScore = r.score > board.maxScore ? r.maxScore : board.maxScore;
+      if (maxScore !== r.maxScore) console.warn(`highest possible score of ${r.hash} ${board.difficultyName}: ${board.maxScore} here, ${r.maxScore} in the game`);
       await tx.matchMapAttempt.createMany({
         data: p.teamIds.map((teamId) => ({
           matchMapId: matchMap.id, teamId, playerId, attempt: run.attempt,

@@ -3,6 +3,7 @@
 # apps/mod/test. Every test file gets its own copy of the database, so they run side by side.
 #   scripts/test-mod.sh [who|playing|drops|crash|chaos ...]     who_2, who_3... are the same file again, at the same time
 # With a real mod's code instead of the pretend game: SIM="mono ../onefifteen-mod/build/sim/sim.exe" scripts/test-mod.sh
+# With real games: REAL=1 scripts/test-mod.sh real (see the test for what it needs)
 set -euo pipefail
 cd "$(dirname "$0")/.."
 [ -z "${SIM:-}" ] || { SIM="${SIM/..\//$PWD/../}"; export SIM; }

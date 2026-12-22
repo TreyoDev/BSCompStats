@@ -23,6 +23,7 @@ import { AddPlayerForm, ConfirmSubmit, LinkScoreSaber, MemberControls, RemoveFro
 import { NewMatchForm } from '@/components/new-match-form';
 import { createPlayerPool } from '@/server/pool-actions';
 import { DuoMaker } from '@/components/duo-maker';
+import { TeamGames } from '@/components/team-games';
 import { RosterBoard } from '@/components/roster-board';
 import { RunsVisibilityPanel } from '@/components/runs-visibility';
 import { PlayerLink } from '@/components/player-card';
@@ -488,6 +489,10 @@ export default async function TeamsPage({
               )}
 
               {canManage && <AddPlayerForm teamId={team.id} teamName={team.name} />}
+
+              {canManage && team.members.length > 0 && (
+                <TeamGames teamId={team.id} players={team.members.map((m) => ({ id: m.player.id, name: aliases.get(m.player.id)?.nickname || m.player.name }))} />
+              )}
 
               {canManage && (
                 <section className="mt-5 border-t border-edge pt-4 text-sm">
