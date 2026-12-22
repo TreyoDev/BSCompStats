@@ -191,12 +191,12 @@ export function PoolBoardTable({
           const ink = teamInk(team.color, team.rows[0]?.teamColorSecondary);
           const key = keyOf(team.teamId);
           const isCollapsed = collapsed.has(key);
-          const teamAverages = team.rows.map((r) => r.meanAcc).filter((a): a is number => a != null);
+          const average = teamMean(team.rows);
           return (
             <tbody key={team.teamId ?? 'unassigned'}>
               <tr>
                 <td
-                  colSpan={board.maps.length + 2}
+                  colSpan={board.maps.length + 1}
                   className="border-y border-edge p-0"
                   style={{
                     background: `linear-gradient(90deg, ${teamWash(team.color, 0.85)}, ${teamWash(team.color, 0.15)} 55%, transparent)`,
@@ -220,10 +220,15 @@ export function PoolBoardTable({
                     {team.teamName}
                     <span className="font-normal normal-case tracking-normal text-faint">
                       {team.rows.length} players
-                      {isCollapsed && teamAverages.length > 0 &&
-                        ` · team average ${pct(teamAverages.reduce((a, b) => a + b, 0) / teamAverages.length, 1)}`}
                     </span>
                   </button>
+                </td>
+                <td
+                  className="border-y border-edge px-3 text-right font-head text-[15px]"
+                  style={{ color: ink }}
+                  title={`${team.teamName}'s average: the mean of its players' averages`}
+                >
+                  {average != null ? pct(average) : <span className="text-faint">—</span>}
                 </td>
               </tr>
 
@@ -298,6 +303,12 @@ function MapHeader({ map, active, onSort }: { map: BoardMap; active: boolean; on
   );
 }
 
+/** A team's average: the mean of its players' averages, those with a score. */
+function teamMean(rows: PoolBoard['teams'][number]['rows']): number | null {
+  const played = rows.map((r) => r.meanAcc).filter((a): a is number => a != null);
+  return played.length ? played.reduce((a, b) => a + b, 0) / played.length : null;
+}
+
 /**
  * The same board on a phone: every player with all their maps in one row, no scrolling
  * sideways. Accuracy only, until the list is sorted by a map: then that map's raw score
@@ -334,13 +345,20 @@ function PhoneBoard({
           </button>
         ))}
       </div>
-      {groups.map((group) => (
+      {groups.map((group) => {
+        const average = teamMean(group.rows);
+        return (
         <section key={group.key}>
           {group.label && (
             <h3 className="border-b border-edge bg-raised/50 px-3 py-1.5 text-sm font-bold" style={group.color ? { borderLeft: `4px solid ${group.color}` } : undefined}>
               <span className="flex items-center gap-2">
                 <OwnLogo logo={group.color ? group.rows[0]?.teamLogo : null} size={20} />
-                {group.label}
+                <span className="min-w-0 flex-1">{group.label}</span>
+                {group.color && average != null && (
+                  <span className="shrink-0 font-normal text-muted">
+                    Team average <span className="ml-1 font-head text-ink">{pct(average)}</span>
+                  </span>
+                )}
               </span>
             </h3>
           )}
@@ -386,7 +404,8 @@ function PhoneBoard({
             })}
           </ul>
         </section>
-      ))}
+        );
+      })}
     </div>
   );
 }
