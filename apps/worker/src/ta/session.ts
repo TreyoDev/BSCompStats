@@ -105,6 +105,7 @@ export class TaSession {
   private entering = false;
   private retry: NodeJS.Timeout | null = null;
   private keepAlive: NodeJS.Timeout;
+  private greetTimer: NodeJS.Timeout;
   private lastPublished = '';
   private publishing: Promise<void> = Promise.resolve();
   /** Roster players by the ids TA might know them by. */
@@ -120,6 +121,7 @@ export class TaSession {
     this.room = new FreeRoom(this);
     // The state key expires by itself; refresh it while we are alive.
     this.keepAlive = setInterval(() => void this.publish(true), (TA_STATE_TTL_SECONDS * 1000) / 3);
+    this.greetTimer = setInterval(() => void this.greet(), 5_000);
     void this.connect();
   }
 
@@ -154,7 +156,9 @@ export class TaSession {
   /** Tells each patched game, once per connection, that results are confirmed here: it then repeats one until they are. */
   private async greet(): Promise<void> {
     if (this.phase !== 'ready' || !this.taTournament) return;
-    const fresh = this.users().filter((u) => u.clientType === User_ClientTypes.Player && taPatchedBuild(u.modList) && !this.greeted.has(u.guid));
+    const fresh = this.users().filter((u) => u.clientType === User_ClientTypes.Player && taPatchedBuild(u.modList) && !this.greeted.has(u.guid)
+      // (in its room: before that the game does not know which tournament it is in, and forgets the hello)
+      && (u.playState === User_PlayStates.WaitingForCoordinator || u.playState === User_PlayStates.InGame));
     if (!fresh.length) return;
     for (const u of fresh) this.greeted.add(u.guid);
     const answers = await ctl(this.ta, this.taTournament, fresh.map((u) => u.guid), 'hello', 5_000);
@@ -178,6 +182,7 @@ export class TaSession {
   async dispose(reason = 'The TournamentAssistant link was switched off or changed. Restart the map once it is connected again.'): Promise<void> {
     this.disposed = true;
     clearInterval(this.keepAlive);
+    clearInterval(this.greetTimer);
     if (this.retry) clearTimeout(this.retry);
     await this.runs.abandon(reason);
     this.runs.stop();
