@@ -18,11 +18,11 @@ export interface AppliedAction {
 
 export interface PickBanContext {
   format: MatchFormat;
-  /** Pickable maps. A DESIGNATED tiebreaker is excluded by the caller. */
+  /** The pool's maps. The set-aside tiebreaker may be among them; it is never offered. */
   poolMapIds: readonly string[];
   coinWinnerTeamId: string;
   coinLoserTeamId: string;
-  /** Pre-set tiebreaker, when the format designates one. */
+  /** The map set aside as the tiebreaker (see `setAsideTiebreaker`): it can be neither picked nor banned. */
   designatedTiebreakerId?: string | null;
   actions: readonly AppliedAction[];
   /**
@@ -78,6 +78,22 @@ function liveActions(ctx: PickBanContext): AppliedAction[] {
 
 function teamForActor(ctx: PickBanContext, actor: PickBanActor): string {
   return actor === 'COIN_WINNER' ? ctx.coinWinnerTeamId : ctx.coinLoserTeamId;
+}
+
+/**
+ * The pool map set aside as the tiebreaker before pick/ban, or null when the tiebreaker is whatever is left over.
+ *
+ * Marking a map in the pool is enough: a LAST_REMAINING format then plays that map instead of the leftover one. A
+ * match that had already picked or banned the map when it was marked goes on as it began.
+ */
+export function setAsideTiebreaker(
+  format: MatchFormat,
+  poolMaps: ReadonlyArray<{ id: string; isTiebreaker: boolean }>,
+  actions: ReadonlyArray<{ poolMapId: string }> = [],
+): string | null {
+  if (format.tiebreaker === 'NONE') return null;
+  const marked = poolMaps.find((m) => m.isTiebreaker)?.id ?? null;
+  return marked && !actions.some((a) => a.poolMapId === marked) ? marked : null;
 }
 
 /** Maps still untouched by any pick or ban. */
@@ -156,6 +172,9 @@ export function prepareAction(
   if (!ctx.poolMapIds.includes(input.poolMapId)) {
     throw new PickBanError('MAP_NOT_IN_POOL', 'That map is not in this match\'s pool.');
   }
+  if (input.poolMapId === ctx.designatedTiebreakerId) {
+    throw new PickBanError('MAP_ALREADY_USED', 'That map is set aside as the tiebreaker: it cannot be picked or banned.');
+  }
   if (!step.availableMapIds.includes(input.poolMapId)) {
     throw new PickBanError(
       'MAP_ALREADY_USED',
@@ -199,9 +218,8 @@ export function resolveMapPlan(ctx: PickBanContext): MatchMapPlan[] {
   if (!isComplete(ctx) || ctx.format.tiebreaker === 'NONE') return plan;
 
   const tiebreakerId =
-    ctx.format.tiebreaker === 'DESIGNATED'
-      ? (ctx.designatedTiebreakerId ?? null)
-      : (remainingMapIds(ctx)[0] ?? null);
+    ctx.designatedTiebreakerId ??
+    (ctx.format.tiebreaker === 'LAST_REMAINING' ? (remainingMapIds(ctx)[0] ?? null) : null);
 
   if (tiebreakerId) {
     plan.push({
@@ -222,12 +240,13 @@ export function resolveMapPlan(ctx: PickBanContext): MatchMapPlan[] {
 export function assertPoolIsBigEnough(ctx: PickBanContext): void {
   const needed =
     ctx.format.pickBanSequence.length +
-    (ctx.format.tiebreaker === 'LAST_REMAINING' ? 1 : 0);
+    (ctx.format.tiebreaker === 'LAST_REMAINING' && !ctx.designatedTiebreakerId ? 1 : 0);
+  const pickable = ctx.poolMapIds.filter((id) => id !== ctx.designatedTiebreakerId).length;
 
-  if (ctx.poolMapIds.length < needed) {
+  if (pickable < needed) {
     throw new PickBanError(
       'POOL_TOO_SMALL',
-      `This format needs at least ${needed} pickable maps but the pool has ${ctx.poolMapIds.length}.`,
+      `This format needs at least ${needed} pickable maps but the pool has ${pickable}.`,
     );
   }
 }

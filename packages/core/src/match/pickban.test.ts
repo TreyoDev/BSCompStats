@@ -6,6 +6,7 @@ import {
   resolveMapPlan,
   isComplete,
   assertPoolIsBigEnough,
+  setAsideTiebreaker,
   PickBanError,
   type PickBanContext,
   type AppliedAction,
@@ -171,6 +172,33 @@ describe('pool size guard', () => {
       expect((err as PickBanError).code).toBe('POOL_TOO_SMALL');
       expect((err as Error).message).toContain('at least 7');
     }
+  });
+});
+
+describe('a map marked as the tiebreaker in the pool', () => {
+  const marked = (id: string) => base().poolMapIds.map((m) => ({ id: m, isTiebreaker: m === id }));
+  const tb = 'girlsnight';
+
+  it('is set aside whatever the format, unless the format has no tiebreaker', () => {
+    const { format } = base();
+    expect(setAsideTiebreaker(format, marked(tb))).toBe(tb);
+    expect(setAsideTiebreaker(format, marked('none'))).toBeNull();
+    expect(setAsideTiebreaker({ ...format, tiebreaker: 'NONE' }, marked(tb))).toBeNull();
+    // marked after a match already picked it: that match goes on as it began
+    expect(setAsideTiebreaker(format, marked(tb), [{ poolMapId: tb }])).toBeNull();
+  });
+
+  it('is never offered, refused when asked for, and played last', () => {
+    let ctx: PickBanContext = { ...base(), actions: [], designatedTiebreakerId: tb };
+    expect(() => assertPoolIsBigEnough(ctx)).not.toThrow();
+    expect(() => assertPoolIsBigEnough({ ...ctx, poolMapIds: ctx.poolMapIds.slice(1) })).toThrow(/needs at least 6/);
+    for (let step = currentStep(ctx); step; step = currentStep(ctx)) {
+      expect(step.availableMapIds).not.toContain(tb);
+      expect(() => prepareAction(ctx, { teamId: step!.teamId, poolMapId: tb })).toThrow(/set aside as the tiebreaker/);
+      ctx = { ...ctx, actions: [...ctx.actions, prepareAction(ctx, { teamId: step.teamId, poolMapId: step.availableMapIds[0]! })] };
+    }
+    expect(ctx.actions).toHaveLength(6);
+    expect(resolveMapPlan(ctx).filter((m) => m.isTiebreaker)).toEqual([{ order: 5, poolMapId: tb, isTiebreaker: true, pickedByTeamId: null }]);
   });
 });
 

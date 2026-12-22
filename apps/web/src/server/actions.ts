@@ -447,6 +447,36 @@ export async function setPoolMapType(formData: FormData): Promise<void> {
 }
 
 /**
+ * Mark one map of a pool as always the tiebreaker (or, with `on` = 0, unmark it): it is set aside before pick/ban, so
+ * no team can pick or ban it. A match that has already used the map, or has its tiebreaker, goes on as it began.
+ */
+export async function setPoolTiebreaker(formData: FormData): Promise<void> {
+  const poolMapId = String(formData.get('poolMapId'));
+  const poolMap = await prisma.poolMap.findUnique({
+    where: { id: poolMapId },
+    select: { poolId: true, pool: { select: { tournamentId: true } } },
+  });
+  if (!poolMap) throw new Error('No such map.');
+
+  const actor = await getActor(poolMap.pool.tournamentId);
+  if (!actor) throw new Error('Sign in first.');
+  assertCan(actor, 'IMPORT_POOL');
+
+  const on = formData.get('on') === '1';
+  // One at most: marking a map unmarks the one before it.
+  await prisma.$transaction([
+    prisma.poolMap.updateMany({ where: { poolId: poolMap.poolId, isTiebreaker: true }, data: { isTiebreaker: false } }),
+    ...(on ? [prisma.poolMap.update({ where: { id: poolMapId }, data: { isTiebreaker: true } })] : []),
+  ]);
+  const live = await prisma.match.findMany({
+    where: { poolId: poolMap.poolId, state: { not: 'COMPLETE' } },
+    select: { id: true },
+  });
+  await Promise.all(live.map((m) => announceMatchChange(m.id)));
+  revalidatePath('/t', 'layout');
+}
+
+/**
  * The pool's own pick/ban order, for matches set up on it from now on (a match
  * already made keeps the order it started with). "steps" is a JSON list of
  * { actor, action }; empty goes back to the tournament's order.

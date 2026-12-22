@@ -661,7 +661,7 @@ async function loadForMutation(matchId: string) {
         select: { seq: true, type: true, teamId: true, poolMapId: true },
       },
       // Which picked maps are finished: play-each-pick holds the next step until they are.
-      maps: { select: { poolMapId: true, scoresClosedAt: true } },
+      maps: { select: { poolMapId: true, scoresClosedAt: true, isTiebreaker: true } },
     },
   });
   if (!match) throw new Error('Match not found.');

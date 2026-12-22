@@ -89,7 +89,7 @@ describe('API keys', () => {
   it('lists the tournament for a key limited to it, and hides it from a key limited elsewhere', async () => {
     const t = await api(K.organiser!, 'GET', `/api/v1/tournaments/${F.tournament.slug}`);
     expect(t.status).toBe(200);
-    expect(t.json.pools).toHaveLength(3);
+    expect(t.json.pools).toHaveLength(4);
     expect(t.json.brackets).toHaveLength(1);
     expect((await api(K.organiserOtherTournament!, 'GET', `/api/v1/tournaments/${F.tournament.slug}`)).status).toBe(404);
   });
@@ -309,6 +309,28 @@ describe('a full match, picks first', () => {
     expect(done.status, JSON.stringify(done.json)).toBe(200);
     expect(done.json.match.state).toBe('COMPLETE');
     expect(done.json.match.winnerId).toBe(team('Maroon').id);
+  });
+});
+
+// ===========================================================================
+describe('a pool whose tiebreaker map is fixed', () => {
+  it('never offers the map, refuses it, and plays it last', async () => {
+    const res = await api(K.organiser!, 'POST', `/api/v1/tournaments/${F.tournament.slug}/matches`, {
+      poolId: F.pools.fixed, teamAId: team('Maroon').id, teamBId: team('White').id, coinFlip: 'A',
+    });
+    expect(res.status, JSON.stringify(res.json)).toBe(201);
+    let match: Json = res.json.match;
+    const tb = match.pool.maps.find((m: Json) => m.isTiebreaker).poolMapId;
+    while (match.pending) {
+      const step = match.pending;
+      expect(step.availableMapIds).not.toContain(tb);
+      const refused = await act(K.organiser!, match.id, { action: step.type.toLowerCase(), teamId: step.teamId, poolMapId: tb });
+      expect(refused.status).toBe(409);
+      expect(JSON.stringify(refused.json)).toContain('set aside as the tiebreaker');
+      match = await takeStep(match, () => K.organiser!);
+    }
+    expect(match.plannedMaps).toHaveLength(5);
+    expect(match.plannedMaps.filter((m: Json) => m.isTiebreaker).map((m: Json) => [m.order, m.poolMapId])).toEqual([[5, tb]]);
   });
 });
 

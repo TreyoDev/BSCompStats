@@ -14,6 +14,7 @@ import {
   type PickBanContext,
   type LineupInput,
   type ValidationResult,
+  setAsideTiebreaker,
 } from './match-helpers';
 import { linkIsThisRun, mapResult, readTaStatus, replayOfRun, type CountedRun, type MapResult, type Scoring, type TaStatus } from '@bscs/core/match';
 import { perfectAccOf, scoringOf, tallyMaps } from './match-summary';
@@ -505,7 +506,7 @@ export function buildPickBanContext(
     pool: { maps: Array<{ id: string; isTiebreaker: boolean }> };
     actions: Array<{ seq: number; type: 'PICK' | 'BAN'; teamId: string; poolMapId: string }>;
     /** Materialised maps; a closed one counts as played for PLAY_EACH_PICK. */
-    maps?: Array<{ poolMapId: string; scoresClosedAt: Date | null }>;
+    maps?: Array<{ poolMapId: string; scoresClosedAt: Date | null; isTiebreaker: boolean }>;
     /** A COMPLETE match opens no more pick/ban steps, however far it got. */
     state: string;
   },
@@ -515,10 +516,9 @@ export function buildPickBanContext(
   const coinLoserTeamId =
     coinWinnerTeamId === match.teamAId ? match.teamBId : match.teamAId;
 
+  // Once a match has its tiebreaker it keeps it, whatever is marked in the pool later.
   const designated =
-    format.tiebreaker === 'DESIGNATED'
-      ? (match.pool.maps.find((m) => m.isTiebreaker)?.id ?? null)
-      : null;
+    match.maps?.find((m) => m.isTiebreaker)?.poolMapId ?? setAsideTiebreaker(format, match.pool.maps, match.actions);
 
   return {
     format,

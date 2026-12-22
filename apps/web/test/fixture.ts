@@ -180,6 +180,9 @@ async function main() {
   const groupPool = await pool('Group Stage', leaderboards.slice(0, 7));
   const playoffPool = await pool('Playoffs', leaderboards.slice(7, 14));
   const finalsPool = await pool('Finals', leaderboards.slice(14, 21));
+  // like the group pool, with its third map always the tiebreaker
+  const fixedPool = await pool('Fixed tiebreaker', leaderboards.slice(0, 7));
+  await prisma.poolMap.updateMany({ where: { poolId: fixedPool, order: 2 }, data: { isTiebreaker: true } });
 
   // ---------------------------------------------------------------- bracket: 4 teams, finals on their own pool
   // FIXTURE_BRACKET=double (the mock tournament): double elimination like MSU's real events (winners and losers
@@ -255,13 +258,13 @@ async function main() {
     users: { admin: admin.id, organiser: organiser.id, captainMaroon: captainMaroon.id, captainWhite: captainWhite.id, viewer: viewer.id, outsider: outsider.id },
     teams,
     players: playerIds,
-    pools: { group: groupPool, playoffs: playoffPool, finals: finalsPool },
+    pools: { group: groupPool, playoffs: playoffPool, finals: finalsPool, fixed: fixedPool },
     bracket: { id: bracket.id, nodes: bracket.nodes },
     keys,
     overlayKey: { id: overlayKey.id, signInUrl: SIGN_IN_URL },
   };
   writeFileSync(out, JSON.stringify(summary, null, 2));
-  console.log(`fixture: ${TEAMS.length} teams, 3 pools, bracket ${bracket.nodes.length} slots, ${Object.keys(keys).length} keys -> ${out}`);
+  console.log(`fixture: ${TEAMS.length} teams, 4 pools, bracket ${bracket.nodes.length} slots, ${Object.keys(keys).length} keys -> ${out}`);
 }
 
 main()

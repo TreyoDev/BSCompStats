@@ -32,7 +32,7 @@ import { ClearsOnlyForm, ScoreDaysForm } from '@/components/score-days-form';
 import { RenameForm } from '@/components/rename-form';
 import { renamePool } from '@/server/rename-actions';
 import { getActorOrAnonymous } from '@/server/session';
-import { deletePool, triggerRefresh } from '@/server/actions';
+import { deletePool, setPoolTiebreaker, triggerRefresh } from '@/server/actions';
 
 export const dynamic = 'force-dynamic';
 
@@ -86,8 +86,10 @@ export default async function PoolPage({
   const format = parseFormat(pool.tournament.defaultFormat);
   const ownOrder = parsePickBanSequence(pool.pickBanSequence);
   const order = ownOrder ?? format.pickBanSequence;
-  const leavesTiebreaker = format.tiebreaker === 'LAST_REMAINING';
-  const pickable = board.maps.filter((m) => !(format.tiebreaker === 'DESIGNATED' && m.isTiebreaker)).length;
+  // A map marked as the tiebreaker is set aside: never picked or banned. Without one it is the last map left.
+  const setAside = format.tiebreaker === 'NONE' ? undefined : board.maps.find((m) => m.isTiebreaker);
+  const leavesTiebreaker = format.tiebreaker === 'LAST_REMAINING' && !setAside;
+  const pickable = board.maps.length - (setAside ? 1 : 0);
   const orderNeeds = order.length + (leavesTiebreaker ? 1 : 0);
 
   // The board is the tournament's teams. Match-only sides still playing are behind a tab, not in among them.
@@ -192,6 +194,7 @@ export default async function PoolPage({
                     </p>
                     <div className="mt-1 flex flex-wrap items-center gap-1.5">
                       <DifficultyChip value={map.difficultyValue} label={map.difficultyLabel} />
+                      {map.isTiebreaker && <Badge tone="warn" title="Always the tiebreaker: it cannot be picked or banned">Tiebreaker</Badge>}
                       {map.category && <Badge tone="accent" title="Map type">{map.category}</Badge>}
                       {map.perfectAcc != null && (
                         <Badge title="What counts as a perfect score here, for match points">
@@ -208,6 +211,15 @@ export default async function PoolPage({
                     </div>
                   )}
                 </a>
+                {can(actor, 'IMPORT_POOL') && format.tiebreaker !== 'NONE' && (
+                  <form action={setPoolTiebreaker} className="mt-1.5">
+                    <input type="hidden" name="poolMapId" value={map.poolMapId} />
+                    <input type="hidden" name="on" value={map.isTiebreaker ? '0' : '1'} />
+                    <Button type="submit" variant="ghost">
+                      {map.isTiebreaker ? 'Stop using as the tiebreaker' : 'Always the tiebreaker'}
+                    </Button>
+                  </form>
+                )}
                 {can(actor, 'IMPORT_POOL') && <MapTypeForm poolMapId={map.poolMapId} type={map.category} />}
                 {can(actor, 'IMPORT_POOL') && (
                   <PerfectAccForm
@@ -222,6 +234,7 @@ export default async function PoolPage({
           {can(actor, 'IMPORT_POOL') && <MapTypeList />}
           {can(actor, 'IMPORT_POOL') && (
             <p className="mt-3 text-xs text-faint">
+              Always the tiebreaker sets the map aside: it is played last, only if the match is level, and nobody can pick or ban it.
               Type shows beside the map here, on match pages and on stream. Perfect % is what counts as a perfect score on the map for match points: it sets how big a
               map&apos;s points are, never who wins it.
               {pool.tournament.perfectFromBeatLeader
@@ -266,7 +279,7 @@ export default async function PoolPage({
       <div id="order" className="scroll-mt-20">
         <Panel
           title="Picks and bans"
-          subtitle={`${describeSequence(order)}${leavesTiebreaker ? ', last map left is the tiebreaker' : ''} · ${
+          subtitle={`${describeSequence(order)}${setAside ? `, ${setAside.name} is the tiebreaker` : leavesTiebreaker ? ', last map left is the tiebreaker' : ''} · ${
             ownOrder ? "this pool's own order" : "the tournament's order"
           }`}
         >

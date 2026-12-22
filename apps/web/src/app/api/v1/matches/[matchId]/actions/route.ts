@@ -105,6 +105,10 @@ export async function POST(request: Request, { params }: { params: Promise<{ mat
         if (!step) throw new ApiError(409, 'Pick and ban is finished.');
         if (step.waitingForPoolMapId) throw new ApiError(409, 'The picked map has to be played (scores closed) before the next step.');
         if (step.type.toLowerCase() !== body.action) throw new ApiError(409, `The next step is a ${step.type.toLowerCase()}, not a ${body.action}.`);
+        const wanted = before.pool.maps.find((m) => m.poolMapId === body.poolMapId);
+        if (wanted?.isTiebreaker && !step.availableMapIds.includes(wanted.poolMapId)) {
+          throw new ApiError(409, `${wanted.name} is set aside as the tiebreaker: it cannot be picked or banned.`);
+        }
         const taken = await prisma.matchAction.count({ where: { matchId, undoneAt: null } });
         await run(() => submitPickBan(form({ teamId: str('teamId'), poolMapId: str('poolMapId') })));
         // The site action ignores a stale or illegal step rather than failing; say so here.

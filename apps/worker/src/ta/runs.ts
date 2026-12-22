@@ -69,8 +69,11 @@ const READY_ASK_MS = 1_500;
  * song moves, which lets it go late instead of never. TA_SYNC_START=0 switches all of this off.
  */
 const SYNC_START = process.env.TA_SYNC_START !== '0';
-/** The longest everyone waits for a game that is slow to get into the song. After this the others start without it. */
-const SYNC_SLOWEST_GAME_MS = 30_000;
+/**
+ * The longest everyone waits for a game that is slow to get into the song. After this and SYNC_SETTLE_MS the others start
+ * without it: a game that takes up to 25 s to load still starts with everyone.
+ */
+const SYNC_SLOWEST_GAME_MS = 15_000;
 const SYNC_SETTLE_MS = Number(process.env.TA_SYNC_SETTLE_MS) || 10_000;
 
 export const DIFFICULTY: Record<string, number> = { Easy: 0, Normal: 1, Hard: 2, Expert: 3, ExpertPlus: 4 };

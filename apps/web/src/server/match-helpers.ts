@@ -15,6 +15,7 @@ export {
   isComplete,
   remainingMapIds,
   assertPoolIsBigEnough,
+  setAsideTiebreaker,
   PickBanError,
   validateLineups,
   legalAdditions,

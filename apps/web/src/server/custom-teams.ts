@@ -2,7 +2,7 @@ import type { PlayOrder } from '@bscs/core';
 import { randomInt } from 'node:crypto';
 import { prisma, type Prisma } from '@bscs/db';
 import { parsePickBanSequence, withPickBanSequence } from '@bscs/core/match';
-import { assertPoolIsBigEnough, parseFormat, PickBanError } from './match-helpers';
+import { assertPoolIsBigEnough, parseFormat, PickBanError, setAsideTiebreaker } from './match-helpers';
 import { parsePointsCurve, parseReplayCounting, parseScoringMode } from '@bscs/core/match';
 
 /**
@@ -171,9 +171,8 @@ export async function openMatch(input: {
   try {
     assertPoolIsBigEnough({
       format,
-      poolMapIds: pool.maps
-        .filter((m) => !(format.tiebreaker === 'DESIGNATED' && m.isTiebreaker))
-        .map((m) => m.id),
+      poolMapIds: pool.maps.map((m) => m.id),
+      designatedTiebreakerId: setAsideTiebreaker(format, pool.maps),
       coinWinnerTeamId: teamAId,
       coinLoserTeamId: teamBId,
       actions: [],

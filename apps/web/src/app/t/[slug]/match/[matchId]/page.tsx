@@ -154,7 +154,9 @@ export default async function MatchPage({
   // Shown at the end of the pick and ban list, so nobody takes it for a pick.
   const tiebreaker =
     match.plannedMaps.find((m) => m.isTiebreaker)?.map ??
-    (match.format.tiebreaker === 'DESIGNATED' ? (match.pool.maps.find((m) => m.isTiebreaker) ?? null) : null);
+    (match.format.tiebreaker !== 'NONE'
+      ? (match.pool.maps.find((m) => m.isTiebreaker && !match.actions.some((a) => a.poolMapId === m.poolMapId)) ?? null)
+      : null);
   const stateLabel: Record<string, string> = {
     SETUP: 'Setup',
     PICKBAN: 'Pick / ban',
@@ -445,7 +447,7 @@ export default async function MatchPage({
                   <li
                     className="flex items-center gap-2.5 rounded-lg border border-amber-400/40 bg-amber-500/10 py-1.5 pl-1.5 pr-3"
                     title={
-                      match.format.tiebreaker === 'DESIGNATED'
+                      tiebreaker.isTiebreaker
                         ? "The pool's tiebreaker map, set aside before pick and ban"
                         : 'The map left after every pick and ban. Played only if the match is level.'
                     }
