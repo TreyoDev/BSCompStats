@@ -32,7 +32,7 @@ static class Tests
     {
         examples = args[0];
         Log.Warn = s => Console.WriteLine("  warn: " + s);
-        foreach (var t in new Action[] { Examples, ReplayFile, Rings, BigBatches, Threads, Windows, Uploads, HeldAlone, HeldForNothing, SteppedOut, Stale, Playing })
+        foreach (var t in new Action[] { Examples, ReplayFile, Rings, BigBatches, Threads, Windows, Uploads, HeldAlone, HeldForNothing, SteppedOut, Stale, Playing, KeyMadeAnew })
         {
             Console.WriteLine(t.Method.Name);
             try { t(); } catch (Exception e) { Is(false, e.ToString()); }
@@ -447,6 +447,28 @@ static class Tests
         Is(!server.Said("progress", "loaded"), "the late one is not taken for it");
         game.done(null);
         Is(Until(() => server.Said("progress", "loaded"), s.Tick), "loaded");
+        s.Stop();
+    }
+
+    /// <summary>The server made another key while the first was on its way: the game asks for its code again, not for a new one.</summary>
+    static void KeyMadeAnew()
+    {
+        var (server, game, s, _) = New();
+        server.Say(new { type = "unlinked" });
+        Is(Until(() => server.Said("link.new"), s.Tick), "asks for a code");
+        server.Say(new { type = "link.code", linkId = "link_1", secret = "s", code = "ABC123", expiresAt = 0 });
+        server.Forget();
+        server.Unknown = true;
+        server.Say(new { type = "linked", key = "of15_first", player = "Erin" });
+        Is(Until(() => server.Said("hello"), s.Tick), "comes back with the key");
+        server.Say(new { type = "unlinked" });
+        Is(Until(() => server.Said("link.resume"), s.Tick) && !server.Said("link.new"), "asks for the same code's key");
+        server.Forget();
+        server.Unknown = false;
+        server.Say(new { type = "linked", key = "of15_second", player = "Erin" });
+        Is(Until(() => server.Said("hello"), s.Tick), "comes back with the other");
+        server.Say(new { type = "unlinked" });
+        Is(Until(() => server.Said("link.new"), s.Tick), "unlinked later: a new code");
         s.Stop();
     }
 

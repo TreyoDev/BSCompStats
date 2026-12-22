@@ -113,6 +113,7 @@ static class Sim
         var game = new Pretend();
         var session = new Session(game, args[1], new Uri(args[0]), "0.2.0", "pc", "1.40.8");
         session.Connection.Waits = new[] { 50, 50, 100, 200 };
+        session.Replays.Waits = new[] { 0.2, 0.5, 1 };
         session.SetAccount(Environment.GetEnvironmentVariable("SIM_ID") ?? "1", Environment.GetEnvironmentVariable("SIM_NAME") ?? "x");
         game.session = session;
         session.Heard += h => { if (h.message != null) Out(new { ev = "seen", h.message, h.state }); };

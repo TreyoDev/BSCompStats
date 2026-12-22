@@ -94,7 +94,8 @@ namespace OneFifteen.Core
                 catch (Exception e) { if (!token.IsCancellationRequested && failures == 0) Log.Info("Not connected: " + Reason(e)); }
                 var was = l.ready;
                 l.Break();
-                line = null;
+                // (stopped and started again meanwhile: the line is the new one's by now)
+                Interlocked.CompareExchange(ref line, null, l);
                 if (was) heard.Enqueue(new Heard { closed = true });
                 // a connection that held for a while starts the waiting over
                 failures = was && Clock.Local - began > 5000 ? 0 : failures + 1;

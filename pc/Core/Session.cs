@@ -175,6 +175,8 @@ namespace OneFifteen.Core
             {
                 case "welcome":
                     if (!m.linked && store.Key == null) AskForCode();
+                    // the key works: only now is the code done with. A key the server made anew meanwhile is asked for again
+                    if (m.linked) linkId = null;
                     break;
                 case "update":
                     TooOld = m.message;
@@ -194,7 +196,6 @@ namespace OneFifteen.Core
                     AskForCode();
                     break;
                 case "linked":
-                    linkId = null;
                     Code = AskedBy = null;
                     store.SaveKey(m.key);
                     connection.Again();

@@ -16,7 +16,7 @@ sealed class Server
     readonly object gate = new object();
     NetworkStream ws;
     public int Port => ((IPEndPoint)listener.LocalEndpoint).Port;
-    public bool Away;
+    public bool Away, Unknown;
     public readonly List<JObject> Heard = new List<JObject>();
     public readonly List<byte[]> Batches = new List<byte[]>();
     /// <summary>Whether each message was text, in the order they came.</summary>
@@ -79,7 +79,7 @@ sealed class Server
             var m = JObject.Parse(Encoding.UTF8.GetString(whole.ToArray()));
             if ((string)m["type"] == "ping") Say(new { type = "pong", t = m["t"], time = Now });
             lock (Batches) { Heard.Add(m); Order.Add(true); }
-            if ((string)m["type"] == "hello") Say(new { type = "welcome", protocol = 2, linked = true, time = Now });
+            if ((string)m["type"] == "hello") Say(new { type = "welcome", protocol = 2, linked = !Unknown, time = Now });
         }
     }
 
