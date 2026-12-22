@@ -47,8 +47,7 @@ describe('starting without someone', () => {
   });
 });
 
-// (a real mod's program tells of songs only once they have begun)
-describe.skipIf(process.env.SIM)('held in a song that will not begin', () => {
+describe('held in a song that will not begin', () => {
   it('players are let out when their run is deleted', async () => {
     const all = await four();
     await held(all, all[3]);

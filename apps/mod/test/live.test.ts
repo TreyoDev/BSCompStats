@@ -3,8 +3,8 @@ import { WebSocket } from 'ws';
 import { prisma } from '@bscs/db';
 import { loadMap, startRun, stopRun, writePlayBatch } from '@bscs/mod';
 import { Pictures } from '../src/live.js';
-import { pause, until } from './fake-game.js';
-import { erin, fixture, four, loadedBy, mapA, mapB, matchId, ok, organiser, poke, restart, run, stateOf, trey, url } from './harness.js';
+import { FakeGame, pause, until } from './fake-game.js';
+import { device, erin, fixture, four, games, loadedBy, mapA, mapB, matchId, ok, organiser, poke, restart, run, stateOf, trey, url } from './harness.js';
 import { Viewer } from './viewer.js';
 
 let viewers: Viewer[] = [];
@@ -86,8 +86,11 @@ describe('the live picture', () => {
 
   it('an old mod plays along: no picture asked for, its numbers are passed on', async () => {
     const all = await four();
+    // always the pretend game: a real mod's program is never an old one
+    all[0].close();
+    all[0] = new FakeGame(url(), (await device(erin)).key, 'old');
     all[0].protocol = 1;
-    all[0].drop();
+    games.push(all[0].connect());
     const v = viewer();
     await pause(300);
     const id = await play(all, 800);
@@ -147,7 +150,7 @@ describe('the live picture', () => {
     await wholeFor(slow, id);
     expect(slow.wrong).toBe(0);
     expect(slow.closes).toEqual([]); // all on the one connection
-    expect((await stateOf(id, erin)).state).toBe('finished');
+    await until('her result', async () => (await stateOf(id, erin)).state === 'finished');
   });
 });
 

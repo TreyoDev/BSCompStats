@@ -5,8 +5,8 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { replayOfRun, replayPath } from '@bscs/core/match';
 import { prisma } from '@bscs/db';
 import { loadMap, replayAnswer, startRun, stopRun } from '@bscs/mod';
-import { makeReplay, until, type FakeGame } from './fake-game.js';
-import { disk, erin, fixture, four, kadence, kaiden, loadedBy, mapA, matchId, ok, organiser, replayDir, restart, run, server, trey } from './harness.js';
+import { makeReplay, pause, until, type FakeGame } from './fake-game.js';
+import { disk, erin, fixture, four, kadence, kaiden, loadedBy, mapA, mapB, matchId, ok, organiser, replayDir, restart, run, server, trey } from './harness.js';
 
 const allow = (on: boolean) => prisma.tournament.update({ where: { id: fixture.tournament.id }, data: { storeReplays: on } });
 const files = () => readdirSync(replayDir, { recursive: true, withFileTypes: true }).filter((f) => f.isFile()).map((f) => f.name);
@@ -30,7 +30,56 @@ const played = async (all: FakeGame[], restarted = false) => {
 beforeEach(() => allow(true));
 afterEach(() => allow(false));
 
-describe('replays', () => {
+const begin = async (map = mapA) => {
+  const id = await ok(loadMap(map, organiser));
+  await loadedBy(id);
+  await ok(startRun(id));
+  return id;
+};
+const uploading = async () => {
+  const all = await four();
+  for (const g of all) g.uploads = true;
+  return all;
+};
+
+// with the pretend game or a real mod's program (which always sends its replays)
+describe('a game sends its replays', () => {
+  it('whole, and once each', async () => {
+    await uploading();
+    const id = await begin();
+    await until('four replays', async () => (await kept(id)).length === 4);
+    for (const r of await kept(id)) {
+      expect(r).toMatchObject({ source: 'MOD', endType: 'CLEAR', score: 800_000, matchMapId: mapA });
+      expect(sha(readFileSync(replayPath(replayDir, r.id, 'MOD')))).toBe(r.sha256);
+    }
+    await pause(1500);
+    expect(await kept(id)).toHaveLength(4);
+  });
+
+  it('although connections drop and the server restarts', async () => {
+    const all = await uploading();
+    for (const g of all) g.songMs = 1500;
+    const id = await begin();
+    await until('playing', () => all.every((g) => g.song?.began));
+    all[0].drop();
+    await restart();
+    await until('four replays', async () => (await kept(id)).length === 4, 30_000);
+  }, 60_000);
+
+  it('but not of a stopped run', async () => {
+    const all = await uploading();
+    for (const g of all) g.songMs = 60_000;
+    const id = await begin(mapB);
+    await until('playing', () => all.every((g) => g.song?.began));
+    await ok(stopRun(id));
+    await until('out', () => all.every((g) => !g.song));
+    await pause(2500);
+    expect(await kept(id)).toHaveLength(0);
+  });
+});
+
+// what the server answers, asked by hand
+describe.skipIf(process.env.SIM)('replays', () => {
   it('are sent after the song, kept once, and are the ones of that run', async () => {
     const all = await four();
     all[0].uploads = all[1].uploads = all[3].uploads = true;

@@ -47,7 +47,8 @@ describe('who is who', () => {
     g.autoReconnect = true;
     g.connect();
     await until('welcome again', () => g.seen.filter((m) => m.type === 'welcome').length === 2);
-    g.say({ type: 'link.resume', linkId: link.linkId, secret: link.secret });
+    // (a real mod asks by itself; asking twice makes a second key and ends the first)
+    if (!process.env.SIM) g.say({ type: 'link.resume', linkId: link.linkId, secret: link.secret });
     await inState(g, 'being Erin', (s) => s.you.id === erin);
     expect(await prisma.modDevice.count()).toBe(1);
     expect(await linkStatus(link.linkId, link.secret)).toEqual({ status: 'gone' });

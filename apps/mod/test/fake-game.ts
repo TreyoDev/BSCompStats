@@ -84,6 +84,7 @@ export class FakeGame {
       this.saidState = '';
       this.sending = null;
       for (const r of this.disk.unsent) this.say(r);
+      if (this.uploads) void this.sendReplays();
     });
     ws.on('message', (raw) => this.hear(fromServer.parse(JSON.parse(String(raw)))));
     ws.on('error', () => {});
