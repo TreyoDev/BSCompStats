@@ -123,6 +123,12 @@ namespace OneFifteen::Core {
     }
 
     void Files::Map(const std::string& hash, const fs::path& folder, std::function<void(int)> percent, std::function<void(std::string)> done) {
+        auto mine = std::make_shared<Net::Stop>();
+        {
+            std::lock_guard lock(gate);
+            if (map) map->Now();
+            map = mine;
+        }
         maps.Do([=, this] {
             auto zip = temp / (hash + ".zip"), part = temp / hash;
             std::error_code e;
@@ -146,7 +152,7 @@ namespace OneFifteen::Core {
                     auto p = all ? static_cast<int>(got * 100 / all) / 5 * 5 : 0;
                     if (p != said) percent(said = p);
                 };
-                auto a = Net::Fetch(r, stop);
+                auto a = Net::Fetch(r, *mine);
                 f.close();
                 if (a.status != 200) throw Net::Error("the server said " + std::to_string(a.status));
 
@@ -163,6 +169,11 @@ namespace OneFifteen::Core {
             tidy();
             done(failed);
         });
+    }
+
+    void Files::StopMap() {
+        std::lock_guard lock(gate);
+        if (map) map->Now();
     }
 
     void Files::Cover(const std::string& hash, std::function<void(std::string)> done) {

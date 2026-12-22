@@ -31,7 +31,8 @@ endif()
 
 set(inc ${CMAKE_SOURCE_DIR}/extern/includes)
 file(GLOB game CONFIGURE_DEPENDS game/*.cpp)
-add_library(onefifteen SHARED ${game})
+# the hook library's own way to write over a function comes as source, for every mod to build in
+add_library(onefifteen SHARED ${game} ${inc}/beatsaber-hook/shared/inline-hook/And64InlineHook.cpp)
 target_compile_definitions(onefifteen PRIVATE MOD_ID="onefifteen" MOD_VERSION="${MOD_VERSION}" UNITY_2021 HAS_CODEGEN NEED_UNSAFE_CSHARP FMT_HEADER_ONLY)
 target_compile_options(onefifteen PRIVATE -Wall -Wno-unused-variable -Wno-invalid-offsetof -Wno-extra-qualification -fdeclspec -frtti -fexceptions -fvisibility=hidden)
 target_include_directories(onefifteen SYSTEM PRIVATE

@@ -1,4 +1,5 @@
 #include "../core/Log.hpp"
+#include "Game.hpp"
 #include "Log.hpp"
 #include "Room.hpp"
 #include "beatsaber-hook/shared/utils/il2cpp-functions.hpp"
@@ -20,6 +21,7 @@ EXPORT void late_load() noexcept {
     il2cpp_functions::Init();
     BSML::Init();
     custom_types::Register::AutoRegister();
+    OneFifteen::InstallHooks();
     OneFifteen::AddRoomButton();
     OneFifteen::Log.info("One Fifteen {} loaded", MOD_VERSION);
 }

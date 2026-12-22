@@ -98,6 +98,8 @@ namespace OneFifteen::Core {
         if (m.type == "state") state = m.state;
         else if (m.type == "welcome") {
             if (!m.linked && !Linked()) AskForCode();
+            // the key works: only now is the code done with. A key the server made anew meanwhile is asked for again
+            if (m.linked) linkId.clear();
         } else if (m.type == "update") {
             tooOld = m.message.value_or("One Fifteen is too old for this tournament.");
             connection.Stop();
@@ -111,7 +113,6 @@ namespace OneFifteen::Core {
             linkId.clear();
             AskForCode();
         } else if (m.type == "linked") {
-            linkId.clear();
             code.clear();
             askedBy.reset();
             store.SaveKey(m.key.value_or(""));

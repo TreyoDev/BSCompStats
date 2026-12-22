@@ -1,0 +1,83 @@
+#pragma once
+#include <functional>
+#include <memory>
+#include <mutex>
+#include <vector>
+
+#include "../core/Session.hpp"
+#include "Log.hpp"
+#include "Maps.hpp"
+#include "Song.hpp"
+#include "UnityEngine/MonoBehaviour.hpp"
+#include "Zenject/DiContainer.hpp"
+#include "custom-types/shared/macros.hpp"
+
+/// Lives as long as the game and passes on its frames.
+DECLARE_CLASS_CODEGEN(OneFifteen, Host, UnityEngine::MonoBehaviour) {
+    DECLARE_INSTANCE_METHOD(void, Update);
+    DECLARE_INSTANCE_METHOD(void, LateUpdate);
+    DECLARE_INSTANCE_METHOD(void, OnApplicationPause, bool paused);
+};
+
+namespace OneFifteen {
+    /// Nothing of ours may ever reach into the game's own frame. False when it went wrong.
+    template <class F> bool Safely(const char* what, F f) {
+        try { f(); return true; }
+        catch (const std::exception& e) { Log.error("{}: {}", what, e.what()); }
+        catch (...) { Log.error("{}: something unknown", what); }
+        return false;
+    }
+
+    /// Asks the game for one of its parts. Null when it has none.
+    template <class T> T Part(Zenject::DiContainer* c) { return reinterpret_cast<T>(c->TryResolve(static_cast<System::Type*>(csTypeOf(T)))); }
+    /// The same, for what we cannot do without.
+    template <class T> T Need(Zenject::DiContainer* c) {
+        auto p = Part<T>(c);
+        if (!p) throw std::runtime_error(std::string("the game has no ") + il2cpp_utils::il2cpp_type_check::il2cpp_no_arg_class<T>::get()->name);
+        return p;
+    }
+
+    /// Gives the session its time each frame, and does in the game what it asks for.
+    class Game : public Core::IGame {
+    public:
+        static Game* Instance;
+        /// Once the menu is there: before that nothing can be done anyway. Again after the settings were applied: then it is there already.
+        static void Begin();
+
+        Core::Session session;
+        Maps maps;
+        std::shared_ptr<Song> song;
+
+        /// From any thread: done in the next frame.
+        void OnMain(std::function<void()> f);
+        void Update();
+        void LateUpdate();
+        void Sleeps(bool asleep);
+
+        bool CanEnter() override;
+        bool InOtherSong() override;
+        void Load(const Core::Run& run, std::function<void(int)> percent, std::function<void(Core::MaybeText)> done) override;
+        void Enter(const Core::Run& run) override;
+        void BeginAt(double local) override;
+        void Leave() override;
+        /// The song is over and its scene is gone.
+        void Gone();
+
+    private:
+        Game();
+        void AskWho();
+
+        std::mutex gate;
+        std::vector<std::function<void()>> waiting;
+        // let go of a frame later: it is what tells us that it is over
+        std::shared_ptr<Song> gone;
+        bool started = false;
+        double askUntil = 0;
+    };
+
+    /// The active scene is the one a song is played in.
+    extern bool inGameCore;
+    /// The song of ours that is on, if there is one.
+    inline Song* Current() { return Game::Instance ? Game::Instance->song.get() : nullptr; }
+    void InstallHooks();
+}

@@ -1,5 +1,9 @@
 // The core on its own, on any PC: build.sh core. It checks the clock, every example of the protocol (byte for byte where there are
 // bytes), unpacking, and what is on the disk. test/net.py checks the network.
+#include <arpa/inet.h>
+#include <sys/socket.h>
+#include <unistd.h>
+
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -317,6 +321,31 @@ static void TestDisk(const fs::path& temp) {
     Yes("confirmed is gone for good", s.Unsent().empty() && s.Key().empty());
 }
 
+/// A server that takes the call and then says nothing: breaking the map off has to work at once, and is told like any other failure.
+static void TestStopMap(const fs::path& temp) {
+    auto s = socket(AF_INET, SOCK_STREAM, 0);
+    sockaddr_in a{};
+    a.sin_family = AF_INET;
+    a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    socklen_t size = sizeof a;
+    Yes("listening", !bind(s, reinterpret_cast<sockaddr*>(&a), size) && !listen(s, 4) && !getsockname(s, reinterpret_cast<sockaddr*>(&a), &size));
+    std::atomic<int> done = 0;
+    {
+        Files files("ws://127.0.0.1:" + std::to_string(ntohs(a.sin_port)) + "/mod/ws", [] { return string("of15_test"); }, temp / "temp");
+        for (auto i = 1; i <= 2; i++) {
+            files.Map(string(40, 'a'), temp / "map", [](int) {}, [&](string e) { if (!e.empty()) done++; });
+            usleep(50000);
+            auto from = Clock::Local();
+            files.StopMap();
+            while (done < i && Clock::Local() - from < 3000) usleep(1000);
+            Yes("a map broken off", done == i && Clock::Local() - from < 1000);
+        }
+    }
+    close(s);
+    Yes("nothing of it is left", !fs::exists(temp / "map"));
+    fs::remove_all(temp);
+}
+
 int main(int argc, char** argv) {
     if (argc > 2 && string(argv[1]) == "unzip") {
         try { Unzip(argv[2], argv[3]); } catch (const std::exception& e) { std::puts(e.what()); return 1; }
@@ -356,5 +385,6 @@ int main(int argc, char** argv) {
     TestReplay(examples);
     TestRecorder();
     TestDisk(fs::temp_directory_path() / ("onefifteen-test-" + std::to_string(getpid())));
+    TestStopMap(fs::temp_directory_path() / ("onefifteen-stop-" + std::to_string(getpid())));
     std::puts("core: ok");
 }

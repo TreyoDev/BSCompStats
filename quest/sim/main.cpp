@@ -177,6 +177,8 @@ struct Pretend : IGame {
     void End(const char* how) {
         number++;
         playing = false;
+        // left while it was still held: a song that never began
+        if (!began) Out(Write().Put("ev", "began").Put("runId", runId).Put("at", nullptr).Done());
         Out(Write().Put("ev", "ended").Put("runId", runId).Put("at", Now()).Done());
         if (began) {
             auto failed = settings["failNoFail"] == "true";
@@ -193,6 +195,7 @@ struct Pretend : IGame {
             r.songTime = (Clock::Local() - began) / 1000;
             session->Finished(r);
         }
+        began = 0;
         session->Ended();
     }
 };
@@ -230,6 +233,8 @@ int main(int argc, char** argv) {
             else if (word == "drop") session.Line().Again();
             else if (word == "away") session.Line().Stop();
             else if (word == "back") session.Start();
+            else if (word == "stepout") session.StepOut();
+            else if (word == "stepin") session.StepIn();
             else if (word == "raw" && a != string::npos) session.Line().Say(c.substr(a + 1));
         }
         session.Tick();
