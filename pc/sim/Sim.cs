@@ -34,6 +34,7 @@ static class Sim
         {
             number++;
             began = 0;
+            Out(new { ev = "entered", runId = run.id, at = Now });
             var mine = number;
             Action arrive = null;
             arrive = () =>
