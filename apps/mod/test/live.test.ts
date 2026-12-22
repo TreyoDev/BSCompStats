@@ -139,13 +139,14 @@ describe('the live picture', () => {
     const v = viewer();
     // far more than a connection holds by itself
     for (const g of all) { g.frames = 300; g.batchMs = 15; }
-    const id = await play(all, 4000);
+    const id = await play(all, 7000);
     await wholeFor(v, id);
     expect(slow.received).toBe(0);
     if (all[0].picture) expect(all.reduce((n, g) => n + g.picture!.batches.reduce((m, b) => m + b.length, 0), 0)).toBeGreaterThan(10_000_000);
     slow.ws!.resume();
     await wholeFor(slow, id);
     expect(slow.wrong).toBe(0);
+    expect(slow.closes).toEqual([]); // all on the one connection
     expect((await stateOf(id, erin)).state).toBe('finished');
   });
 });

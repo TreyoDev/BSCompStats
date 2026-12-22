@@ -13,12 +13,19 @@ export class Viewer {
   /** Batches that were not the next one: there may never be any. */
   wrong = 0;
   received = 0;
+  /** The close codes of its connections. */
+  closes: number[] = [];
+  private pings: NodeJS.Timeout | undefined;
+  private readonly read = new Map<Uint8Array, PlayBatch>();
 
   constructor(readonly url: string, readonly key: string, readonly matchId: string) {}
 
   connect(): this {
     const ws = (this.ws = new WebSocket(this.url.replace(/ws$/, 'watch'), { headers: { authorization: `Bearer ${this.key}` } }));
     ws.on('error', () => {});
+    ws.on('close', (code) => this.closes.push(code));
+    clearInterval(this.pings);
+    this.pings = setInterval(() => { if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'ping', t: Date.now() })); }, 2000);
     ws.on('open', () => {
       const have = [...this.pictures].map(([id, list]) => ({ runId: id.split(' ')[0]!, playerId: id.split(' ')[1]!, next: list.length }));
       ws.send(JSON.stringify({ type: 'watch', matchId: this.matchId, have }));
@@ -27,6 +34,7 @@ export class Viewer {
     return this;
   }
   close() {
+    clearInterval(this.pings);
     this.ws?.terminate();
     this.ws = null;
   }
@@ -48,7 +56,10 @@ export class Viewer {
   }
 
   of(runId: string, playerId: string): PlayBatch[] {
-    return (this.pictures.get(`${runId} ${playerId}`) ?? []).map((b) => readPlayBatch(b)!);
+    return (this.pictures.get(`${runId} ${playerId}`) ?? []).map((b) => {
+      if (!this.read.has(b)) this.read.set(b, readPlayBatch(b)!);
+      return this.read.get(b)!;
+    });
   }
   /** The whole song is here, without a hole. */
   whole(runId: string, playerId: string): boolean {
