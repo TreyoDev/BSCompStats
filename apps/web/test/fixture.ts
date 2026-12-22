@@ -93,6 +93,7 @@ async function main() {
       name: 'MSU Winter Test Cup',
       ownerId: organiser.id,
       isPublic: true,
+      modAllowed: true,
       defaultFormat: MSU_DUOS_FORMAT,
       members: {
         create: [

@@ -6,12 +6,14 @@ import { parseTaMode } from '@/lib/ta-mode';
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { prisma } from '@bscs/db';
+import { stopWaiting } from '@bscs/mod';
 import { assertCan, can } from '@bscs/core/match';
 import { generateBracket, parseBracketFormat, shuffle, BRACKET_FORMAT_NAMES } from '@bscs/core/bracket';
 import { getActor } from './session';
 import { failBack } from './form-errors';
 import { openMatch, parseCoinFlip } from './custom-teams';
 import { announceMatchChange } from '@/lib/redis';
+import { pokeGames } from './mod';
 import { finishingOrder, loadBracket } from './brackets';
 import { nameSlots } from '@/lib/bracket-layout';
 
@@ -233,6 +235,7 @@ export async function setBracketResult(formData: FormData): Promise<void> {
       ? [prisma.match.update({ where: { id: match.id }, data: { state: 'PLAYING', winnerId: null, completedAt: null } })]
       : []),
   ]);
+  if (match && winnerId && (await stopWaiting({ matchId: match.id }))) await pokeGames();
   if (match) await announceMatchChange(match.id);
   revalidatePath('/t', 'layout');
   redirect(back);

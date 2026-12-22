@@ -1,28 +1,36 @@
 import { createReadStream } from 'node:fs';
 import type { Socket } from 'node:net';
+import { createHash } from 'node:crypto';
+import { pipeline } from 'node:stream';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { Redis } from 'ioredis';
 import { WebSocketServer, type WebSocket } from 'ws';
 import { prisma } from '@bscs/db';
 import {
-  advance, buildState, createLink, deviceInSong, deviceOf, deviceSeen, fromGame, linkStatus, looksLikeDeviceKey, matchOf,
-  MOD_CHANNEL, MOD_LIVE_CHANNEL, MOD_ONLINE_KEY, OLDEST_PROTOCOL, PROTOCOL, reconcile, recordProgress, recordResult, unlinkDevice, useDevice,
-  type FromGame, type FromServer, type Game, type Hello, type Live, type MatchCache,
+  advance, buildState, createLink, deviceInSong, deviceOf, deviceSeen, fromGame, keepModReplay, linkStatus, looksLikeDeviceKey, matchOf, MAX_REPLAY_BYTES,
+  MOD_CHANNEL, MOD_LIVE_CHANNEL, MOD_ONLINE_KEY, OLDEST_PROTOCOL, pictureRun, PROTOCOL, reconcile, recordProgress, recordResult, replayWanted, tryAgain,
+  unlinkDevice, useDevice, type Answer, type FromGame, type FromServer, type Game, type Hello, type Live, type MatchCache, type State,
 } from '@bscs/mod';
 import { serveFile } from './files.js';
+import { Pictures, type Picture } from './live.js';
 import { log } from './log.js';
+import { viewerKey, Viewers } from './viewers.js';
 
 /**
  * One WebSocket per game.
  *
  * Nothing about a match is remembered here: it is all read back from the
  * database, so this can be restarted in the middle of a song and nobody
- * notices. What it holds is who is connected, and numbers nobody needs later.
+ * notices. What it holds is who is connected, and the live pictures and
+ * numbers, which the games have too and send again.
  */
 
 const SITE_MATCH_CHANNEL = 'bscs:match';
 /** A game says something every two seconds. After this long without, it is gone. */
 const SILENT_MS = 10_000;
+/** Replays being received are held in memory: this much of them at once. */
+const UPLOADING = 128 * 1024 * 1024;
+const VIEWERS = 50;
 
 interface Conn {
   ws: WebSocket;
@@ -38,6 +46,15 @@ interface Conn {
   rev: number;
   lastState: string;
   lastCode: number;
+  protocol: number;
+  /** The run whose song it holds before the first note, by its own word. */
+  held: string | null;
+  /** The run it says it is playing. */
+  playing: string | null;
+  /** The run it was told the start of: that song begins, whatever comes. */
+  begins: string | null;
+  /** The live picture it was asked for. */
+  picture: Picture | null;
   /** Messages are handled one at a time, in the order they came. */
   queue: Promise<void>;
   waiting: number;
@@ -48,6 +65,8 @@ export interface Options {
   host?: string;
   redisUrl: string;
   filesDir: string;
+  /** Where kept replays go. Without it none are taken in, and games keep theirs. */
+  replays?: { dir: string; minFreeGb: number };
 }
 
 export async function startServer(options: Options): Promise<{ port: number; stop: () => Promise<void> }> {
@@ -74,6 +93,9 @@ export async function startServer(options: Options): Promise<{ port: number; sto
     percent: (runId: string, playerId: string) => percents.get(`${runId}:${playerId}`) ?? null,
   };
 
+  const pictures = new Pictures((p) => viewers.batch(p));
+  const viewers = new Viewers(pictures, presence, (what, err) => log.error(what, err));
+
   /** Of a player's connected games, the one in use: the one a song is being played on, else the one last started. */
   async function settle(playerId: string): Promise<void> {
     const inSong = await deviceInSong(playerId);
@@ -81,6 +103,13 @@ export async function startServer(options: Options): Promise<{ port: number; sto
     // the game in the song may only have lost its connection: nobody takes its place meanwhile
     const chosen = inSong ? own.find((c) => c.device!.id === inSong) : own[0];
     for (const c of own) c.active = c === chosen;
+  }
+
+  /** Players with a game here and none in use: what held it back (a song on another device) may be over. */
+  async function settleIdle(): Promise<void> {
+    const idle = new Set(linked().map((c) => c.device!.playerId));
+    for (const c of linked()) if (c.active) idle.delete(c.device!.playerId);
+    await Promise.all([...idle].map(settle));
   }
 
   // ------------------------------------------------------------ sending state
@@ -98,6 +127,7 @@ export async function startServer(options: Options): Promise<{ port: number; sto
         again = false;
         const cache: MatchCache = new Map();
         await Promise.all(linked().map((c) => sendState(c, cache)));
+        await viewers.refresh(cache);
       } while (again && !stopping);
     })()
       .catch((err) => log.error('could not send the current state', err))
@@ -107,14 +137,46 @@ export async function startServer(options: Options): Promise<{ port: number; sto
 
   async function sendState(c: Conn, cache: MatchCache): Promise<void> {
     const state = await buildState(c.device!.playerId, presence, cache);
-    if (!state) return;
+    if (!state || !c.device) return;
     const full = { ...state, active: c.active };
     // a game that is not in use has nothing to do
     if (!c.active && full.run) full.run = { ...full.run, mine: false, enter: false };
+    // held for a run that is not there any more (deleted, or over without them): nothing else would let them out
+    if (c.held && c.held !== c.begins && full.run?.id !== c.held && !full.stopped.includes(c.held)) full.stopped = [...full.stopped, c.held];
+    if (full.run?.startAt) c.begins = full.run.id;
+    if (c.picture && full.stopped.includes(c.picture.runId)) {
+      pictures.drop(c.picture);
+      noMore(c);
+    }
     const text = JSON.stringify(full);
     if (text === c.lastState) return;
     c.lastState = text;
     send(c, { ...full, rev: ++c.rev });
+  }
+
+  // ------------------------------------------------------------ the live picture
+
+  const noMore = (c: Conn) => {
+    send(c, { type: 'live.send', runId: c.picture!.runId, next: null });
+    c.picture = null;
+  };
+
+  /** Ask a game for the picture of the song it is in, or has just come out of. */
+  async function askForPicture(c: Conn, runId?: string): Promise<void> {
+    if (c.protocol < 2 || (runId && c.picture?.runId === runId)) return;
+    const found = await pictureRun(c.device!.id, c.device!.playerId, runId);
+    const wanted = found && c.device && pictures.want(found, c.device.playerId);
+    if (!wanted) return;
+    c.picture = wanted.picture;
+    send(c, wanted.ask);
+  }
+
+  function onBatch(c: Conn, message: Buffer): void {
+    c.heard = Date.now();
+    if (!c.picture) return;
+    const answer = pictures.take(c.picture, message);
+    if (answer === 'stop') noMore(c);
+    else if (answer) send(c, answer);
   }
 
   // ------------------------------------------------------------ hearing from games
@@ -134,6 +196,7 @@ export async function startServer(options: Options): Promise<{ port: number; sto
       if (c.hadKey) send(c, { type: 'unlinked' });
       return;
     }
+    c.protocol = msg.protocol;
     const { id, playerId } = c.device;
     await deviceSeen(id, c.game);
     // the same game on a new connection: the old one is dead, whether or not we have noticed
@@ -150,6 +213,7 @@ export async function startServer(options: Options): Promise<{ port: number; sto
     await refresh();
     // someone ready may just have come back within hearing
     await step();
+    await askForPicture(c);
   }
 
   async function newCode(c: Conn): Promise<void> {
@@ -207,6 +271,8 @@ export async function startServer(options: Options): Promise<{ port: number; sto
         return dropUnlinked();
       case 'progress': {
         if (!c.active) return;
+        c.held = msg.state === 'entering' || msg.state === 'ready' ? msg.runId : null;
+        c.playing = msg.state === 'playing' ? msg.runId : null;
         const key = `${msg.runId}:${playerId}`;
         if (msg.percent != null) percents.set(key, Math.round(msg.percent));
         const news = await recordProgress(id, playerId, msg);
@@ -215,10 +281,12 @@ export async function startServer(options: Options): Promise<{ port: number; sto
           await changedFor(playerId);
         }
         if (news || msg.state === 'downloading') await refresh();
+        if (msg.state === 'playing') await askForPicture(c, msg.runId);
         return;
       }
       case 'live':
         if (c.active) lives.set(playerId, { ...msg, playerId, at: Date.now() });
+        if (c.active && c.playing === msg.runId) viewers.live(playerId, msg);
         return;
       case 'result': {
         // from whichever of the player's games: it is about the run, not about which game is in use now
@@ -245,7 +313,9 @@ export async function startServer(options: Options): Promise<{ port: number; sto
     // looked up at the moment of deciding, not before: a connection can go while this waits its turn
     const changed = await advance((id) => linked().some((c) => c.active && c.device!.id === id));
     for (const matchId of new Set(changed)) tell(SITE_MATCH_CHANNEL, { matchId, at: Date.now() });
-    if (changed.length) await refresh();
+    if (!changed.length) return;
+    await settleIdle();
+    await refresh();
   }
 
   async function dropUnlinked(): Promise<void> {
@@ -254,7 +324,13 @@ export async function startServer(options: Options): Promise<{ port: number; sto
     const still = new Set((await prisma.modDevice.findMany({ where: { id: { in: all.map((c) => c.device!.id) }, unlinkedAt: null }, select: { id: true } })).map((d) => d.id));
     for (const c of all.filter((c) => !still.has(c.device!.id))) {
       const { playerId } = c.device!;
-      send(c, { type: 'unlinked' });
+      if (c.held && c.held !== c.begins && c.lastState) {
+        // held in a song that will never begin for them now: out of it first, as there is no way to press anything in there
+        const last = JSON.parse(c.lastState) as Omit<State, 'rev'>;
+        send(c, { ...last, run: null, stopped: [...last.stopped, c.held], rev: ++c.rev });
+        setTimeout(() => send(c, { type: 'unlinked' }), 1000);
+      } else send(c, { type: 'unlinked' });
+      c.held = c.playing = c.picture = null;
       c.device = null;
       c.hadKey = false;
       c.active = false;
@@ -278,6 +354,8 @@ export async function startServer(options: Options): Promise<{ port: number; sto
       await prisma.$queryRaw`SELECT 1`;
       return reply(200, { ok: true, protocol: PROTOCOL, connected: linked().length });
     }
+    const replay = /^\/mod\/replays\/([\w-]{1,64})$/.exec(path);
+    if (replay && (req.method === 'GET' || req.method === 'PUT')) return onReplay(req, replay[1]!, ({ http, body }) => reply(http, body));
     const file = /^\/mod\/(maps|covers)\/([0-9a-f]{40})(?:\.zip)?$/.exec(path);
     if (!file || req.method !== 'GET') return reply(404, { error: 'Not found.' });
     const key = keyFrom(req);
@@ -285,7 +363,57 @@ export async function startServer(options: Options): Promise<{ port: number; sto
     const served = await serveFile(options.filesDir, file[1] as 'maps' | 'covers', file[2]!);
     if (!served) return reply(404, { error: 'That map could not be found.' });
     res.writeHead(200, { 'content-type': served.type, 'content-length': served.bytes, 'cache-control': 'private, max-age=86400' });
-    createReadStream(served.path).on('error', () => res.destroy()).pipe(res);
+    // (closes the file too when the game goes away half way)
+    pipeline(createReadStream(served.path), res, () => {});
+  }
+
+  const uploading = new Map<string, number>();
+  /** A replay the mod recorded: asked about (GET) or sent (PUT). The cases are the table in PROTOCOL.md. */
+  async function onReplay(req: IncomingMessage, runId: string, answer: (a: Answer) => void): Promise<void> {
+    // what is still coming of a body nobody wants: read and forgotten, so the answer arrives
+    const refuse = (a: Answer) => { req.resume(); answer(a); };
+    let device: string | null = null;
+    try {
+      const key = keyFrom(req);
+      const found = key && looksLikeDeviceKey(key) ? await deviceOf(key) : null;
+      if (!found) return refuse(tryAgain('Link this game first.', 401));
+      const { playerId } = found;
+      const sha256 = String(req.headers['x-sha256'] ?? '');
+      const put = req.method === 'PUT';
+      const first = await replayWanted(runId, playerId, put ? sha256 : null);
+      if (first.body.status !== 'wanted') return refuse(first);
+      if (!options.replays) return refuse(tryAgain('The server has nowhere to keep replays yet.'));
+      if (!put) return answer(first);
+
+      const length = Number(req.headers['content-length'] ?? NaN);
+      if (!Number.isInteger(length)) return refuse(tryAgain('Say how long the file is.', 411));
+      if (length > MAX_REPLAY_BYTES) return refuse({ http: 413, body: { status: 'not-kept', reason: 'The replay is larger than the site keeps.' } });
+      if (!/^[0-9a-f]{64}$/.test(sha256)) return refuse(tryAgain('X-Sha256 is missing.', 400));
+      if (uploading.has(found.id) || length + [...uploading.values()].reduce((a, b) => a + b, 0) > UPLOADING) return refuse(tryAgain('The server is busy with other replays.'));
+      device = found.id;
+      uploading.set(device, length);
+
+      req.socket.setTimeout(30_000, () => req.destroy());
+      const parts: Buffer[] = [];
+      try {
+        for await (const part of req) parts.push(part as Buffer);
+      } catch {
+        return; // the game went away half way: it sends it again
+      } finally {
+        req.socket.setTimeout(0);
+      }
+      const bytes = Buffer.concat(parts);
+      if (createHash('sha256').update(bytes).digest('hex') !== sha256) return answer(tryAgain('The file did not arrive whole.', 400));
+      const done = await keepModReplay(options.replays, runId, playerId, bytes, sha256);
+      log.info(`replay of player ${playerId}, run ${runId}, ${bytes.length} bytes: ${done.body.status}${'reason' in done.body ? `, ${done.body.reason}` : ''}`);
+      answer(done);
+      if (done.matchId) tell(SITE_MATCH_CHANNEL, { matchId: done.matchId, at: Date.now() });
+    } catch (err) {
+      log.error('could not take in a replay', err);
+      refuse(tryAgain('The server cannot take it right now.'));
+    } finally {
+      if (device) uploading.delete(device);
+    }
   }
 
   const http: Server = createServer((req, res) => {
@@ -295,6 +423,8 @@ export async function startServer(options: Options): Promise<{ port: number; sto
       res.end();
     });
   });
+  // a large replay on a slow line takes minutes
+  http.requestTimeout = 15 * 60_000;
   const sockets = new Set<Socket>();
   http.on('connection', (s) => {
     if (stopping) return void s.destroy();
@@ -305,7 +435,21 @@ export async function startServer(options: Options): Promise<{ port: number; sto
 
   http.on('upgrade', (req, socket, head) => {
     socket.on('error', () => {});
-    if ((req.url ?? '').split('?')[0] !== '/mod/ws' || stopping) return void socket.end('HTTP/1.1 404 Not Found\r\n\r\n');
+    const path = (req.url ?? '').split('?')[0];
+    const failed = (err: unknown) => {
+      // the database is away: whoever it is tries again, and keeps their key
+      log.error('could not look a key up', err);
+      socket.end('HTTP/1.1 503 Service Unavailable\r\n\r\n');
+    };
+    if (path === '/mod/watch' && !stopping) {
+      if (viewers.all.size >= VIEWERS) return void socket.end('HTTP/1.1 429 Too Many Requests\r\n\r\n');
+      return void viewerKey(req).then((key) => {
+        if (!key) socket.end('HTTP/1.1 401 Unauthorized\r\n\r\n');
+        else if (stopping) socket.destroy();
+        else wss.handleUpgrade(req, socket, head, (ws) => viewers.add(ws, key));
+      }).catch(failed);
+    }
+    if (path !== '/mod/ws' || stopping) return void socket.end('HTTP/1.1 404 Not Found\r\n\r\n');
     const ip = ipOf(req);
     if ([...conns].filter((c) => !c.device && c.ip === ip).length >= 100) return void socket.end('HTTP/1.1 429 Too Many Requests\r\n\r\n');
     const key = keyFrom(req);
@@ -316,18 +460,14 @@ export async function startServer(options: Options): Promise<{ port: number; sto
       wss.handleUpgrade(req, socket, head, (ws) => {
         const c: Conn = {
           ws, ip, device: found && { id: found.id, playerId: found.playerId }, hadKey: key !== null, game: null, link: null,
-          activeAt: found?.activeAt?.getTime() ?? 0, active: false, heard: Date.now(), rev: 0, lastState: '', lastCode: 0, queue: Promise.resolve(), waiting: 0,
+          activeAt: found?.activeAt?.getTime() ?? 0, active: false, heard: Date.now(), rev: 0, lastState: '', lastCode: 0, protocol: 0, held: null, playing: null, begins: null, picture: null, queue: Promise.resolve(), waiting: 0,
         };
         conns.add(c);
-        ws.on('message', (raw) => onMessage(c, String(raw)));
+        ws.on('message', (raw, binary) => (binary ? onBatch(c, raw as Buffer) : onMessage(c, String(raw))));
         ws.on('error', () => {});
         ws.on('close', () => void onClose(c));
       });
-    })().catch((err) => {
-      // the database is away: the game tries again, and keeps its key
-      log.error('could not look a key up', err);
-      socket.end('HTTP/1.1 503 Service Unavailable\r\n\r\n');
-    });
+    })().catch(failed);
   });
 
   function onMessage(c: Conn, raw: string): void {
@@ -346,8 +486,9 @@ export async function startServer(options: Options): Promise<{ port: number; sto
       .then(() => handle(c, msg))
       .catch((err) => {
         log.error(`could not handle "${msg.type}"`, err);
-        // not answered, so the game keeps its result and sends it again
+        // A game says where it stands, and sends its results, once per connection: on a new one it says all of it again.
         send(c, { type: 'error', message: 'The server could not handle that. Trying again.' });
+        c.ws.close(1011, 'try again');
       })
       .finally(() => { c.waiting--; });
   }
@@ -371,6 +512,7 @@ export async function startServer(options: Options): Promise<{ port: number; sto
       await dropUnlinked();
       await Promise.all([...conns].map(checkLink));
       await step();
+      await settleIdle();
       await refresh();
     })().catch((err) => log.error('after news from the site', err));
   });
@@ -379,7 +521,12 @@ export async function startServer(options: Options): Promise<{ port: number; sto
   let busy = false;
   let ticks = 0;
   const everySecond = setInterval(() => {
-    for (const c of conns) if (Date.now() - c.heard > SILENT_MS) c.ws.terminate();
+    for (const c of conns) {
+      if (Date.now() - c.heard > SILENT_MS) c.ws.terminate();
+      if (c.picture && !c.picture.gone && c.picture.batches.length > c.picture.confirmed) send(c, pictures.confirm(c.picture));
+    }
+    viewers.tidy(SILENT_MS);
+    pictures.tidy();
     if (busy) return;
     busy = true;
     ticks++;
@@ -389,6 +536,7 @@ export async function startServer(options: Options): Promise<{ port: number; sto
       // everything the site might have changed without a word reaching us
       await dropUnlinked();
       await Promise.all([...conns].map(checkLink));
+      await settleIdle();
       await refresh();
       const online = linked().filter((c) => c.active);
       const tx = pub.multi().del(MOD_ONLINE_KEY);
@@ -401,6 +549,7 @@ export async function startServer(options: Options): Promise<{ port: number; sto
   }, 1000);
 
   const everyQuarter = setInterval(() => {
+    viewers.tellNumbers();
     if (!lives.size) return;
     tell(MOD_LIVE_CHANNEL, { at: Date.now(), players: [...lives.values()] });
     lives.clear();
@@ -421,6 +570,7 @@ export async function startServer(options: Options): Promise<{ port: number; sto
       clearInterval(everySecond);
       clearInterval(everyQuarter);
       for (const c of conns) c.ws.close(1012, 'restarting');
+      viewers.close();
       await new Promise((r) => setTimeout(r, 100));
       for (const s of sockets) s.destroy();
       await Promise.allSettled([...conns].map((c) => c.queue));

@@ -76,7 +76,7 @@ describe('the live picture', () => {
 describe('the example replay', () => {
   it('is a replay, and the one its answer names', () => {
     const bytes = read('replay.bsor');
-    expect(readReplayInfo(bytes)).toEqual({ playerId: '76561190000000001', difficulty: 'ExpertPlus', mode: 'Standard', score: 57, modifiers: 'NF', startTime: 0, failTime: 0, speed: 0 });
+    expect(readReplayInfo(bytes)).toEqual({ playerId: '76561190000000001', hash: expect.stringMatching(/^[0-9a-f]{40}$/), difficulty: 'ExpertPlus', mode: 'Standard', score: 57, modifiers: 'NF', startTime: 0, failTime: 0, speed: 0 });
     expect(json('replay.kept.json').sha256).toBe(createHash('sha256').update(bytes).digest('hex'));
   });
 });

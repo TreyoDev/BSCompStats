@@ -1,12 +1,15 @@
 /** The mod on the site: who may link which game to whom, and running a map from the match page. The site is real, pressed as a browser would. */
 import { readFileSync } from 'node:fs';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { Redis } from 'ioredis';
+import { replayPath } from '@bscs/core/match';
 import { PrismaClient } from '@prisma/client';
-import { createLink, deviceOf, linkStatus } from '@bscs/mod';
+import { createLink, deviceOf, linkStatus, loadMap, MOD_ONLINE_KEY, startRun } from '@bscs/mod';
 
 const BASE = process.env.TEST_APP_URL ?? 'http://127.0.0.1:3110';
 const F = JSON.parse(readFileSync(process.env.FIXTURE_FILE ?? 'apps/web/test/.fixture.json', 'utf8'));
 const prisma = new PrismaClient();
+const redis = new Redis(process.env.REDIS_URL!);
 const { Maroon, White } = F.teams;
 const { Erin, Trey } = Maroon.players;
 const slug = F.tournament.slug as string;
@@ -18,6 +21,7 @@ const page = async (path: string, cookie = '') => {
 };
 const forms = (html: string) =>
   (html.match(/<form[\s\S]*?<\/form>/g) ?? []).map((f) => ({
+    html: f,
     has: (name: string) => new RegExp(`name="${name}"`).test(f),
     fields: Object.fromEntries([...f.matchAll(/<input[^>]*>/g)].map(([t]) => [/name="([^"]*)"/.exec(t)?.[1] ?? '', /value="([^"]*)"/.exec(t)?.[1] ?? ''])) as Record<string, string>,
   }));
@@ -45,7 +49,10 @@ beforeAll(async () => {
   strangerId = (await make('Someone new')).id;
   stranger = await signIn(strangerId);
 });
-afterAll(() => prisma.$disconnect());
+afterAll(async () => {
+  redis.disconnect();
+  await prisma.$disconnect();
+});
 
 describe('linking on the site', () => {
   it('a player links their own game, sees it, and unlinks it', async () => {
@@ -93,14 +100,185 @@ describe('linking on the site', () => {
   it('nobody guesses their way in', async () => {
     let said = '';
     for (let i = 0; i < 11; i++) said = await press('/account/game', stranger, isCodeForm, { code: 'ABCDEF' });
-    expect(said).toContain('Too many tries');
+    expect(said).toContain('Too many wrong codes');
     const g = await newGame();
     await press('/account/game', stranger, isCodeForm, { code: g.code });
     expect((await linkStatus(g.linkId, g.secret)).status).toBe('open');
   });
 });
 
+describe('an organiser on match day', () => {
+  it('links a dozen games in a row: only wrong codes count as tries', async () => {
+    for (let i = 0; i < 12; i++) {
+      const g = await newGame();
+      expect(await press(teamPage, organiser, isCodeForm, { code: g.code, playerId: Trey })).not.toContain('error');
+      expect((await linkStatus(g.linkId, g.secret)).status).toBe('linked');
+    }
+    await prisma.modDevice.deleteMany({});
+  });
+
+  it('can do none of it where a site admin has not allowed the mod', async () => {
+    const f = forms((await page(teamPage, organiser)).html).find(isCodeForm)!;
+    const admin = await signIn(F.users.admin);
+    const isSwitch = (on: boolean) => (x: ReturnType<typeof forms>[number]) => x.html.includes('the mod<') && x.fields.tournamentId === F.tournament.id && x.fields.on === String(on);
+    expect((await page('/admin/replays', organiser)).status).toBe(404);
+    await press('/admin/replays', admin, isSwitch(false));
+    expect((await prisma.tournament.findUniqueOrThrow({ where: { id: F.tournament.id } })).modAllowed).toBe(false);
+    const html = (await page(teamPage, organiser)).html;
+    expect(forms(html).some(isCodeForm)).toBe(false);
+    expect(html).toContain('A site admin has to allow');
+    const g = await newGame();
+    const body = new FormData();
+    for (const [k, v] of Object.entries({ ...f.fields, code: g.code, playerId: Trey })) body.append(k, v);
+    const res = await fetch(BASE + teamPage, { method: 'POST', body, headers: { cookie: organiser, origin: BASE }, redirect: 'manual' });
+    expect(decodeURIComponent(res.headers.get('location') ?? '')).toContain('A site admin has to allow');
+    expect((await linkStatus(g.linkId, g.secret)).status).toBe('open');
+    // the same button sent by the organiser does nothing
+    const on = forms((await page('/admin/replays', admin)).html).find(isSwitch(true))!;
+    const again = new FormData();
+    for (const [k, v] of Object.entries(on.fields)) again.append(k, v);
+    await fetch(`${BASE}/admin/replays`, { method: 'POST', body: again, headers: { cookie: organiser, origin: BASE }, redirect: 'manual' });
+    expect((await prisma.tournament.findUniqueOrThrow({ where: { id: F.tournament.id } })).modAllowed).toBe(false);
+    await press('/admin/replays', admin, isSwitch(true));
+    expect((await prisma.tournament.findUniqueOrThrow({ where: { id: F.tournament.id } })).modAllowed).toBe(true);
+  });
+});
+
 describe('running a map', () => {
+  const { Kaiden, Kadence } = White.players;
+  const lineupOf = (teamId: string, ids: string[]) => ({ teamId, slots: { create: ids.map((playerId, slot) => ({ playerId, slot })) } });
+  const newMatch = async () => {
+    const maps = await prisma.poolMap.findMany({ where: { poolId: F.pools.group }, orderBy: { order: 'asc' } });
+    return prisma.match.create({
+      data: {
+        tournamentId: F.tournament.id, poolId: F.pools.group, name: 'Mod match', state: 'PICKBAN', startedAt: new Date(), teamAId: Maroon.id, teamBId: White.id, coinFlipWinnerId: Maroon.id,
+        actions: { create: [{ seq: 0, type: 'PICK', teamId: Maroon.id, poolMapId: maps[0]!.id }] },
+        maps: { create: [{ poolMapId: maps[0]!.id, order: 1, pickedById: Maroon.id, lineups: { create: [lineupOf(Maroon.id, [Erin, Trey]), lineupOf(White.id, [Kaiden, Kadence])] } }] },
+      },
+      include: { maps: true },
+    });
+  };
+  const act = async (matchId: string, body: Record<string, unknown>) => {
+    const res = await fetch(`${BASE}/api/v1/matches/${matchId}/actions`, { method: 'POST', headers: { authorization: `Bearer ${F.keys.organiser}`, 'content-type': 'application/json' }, body: JSON.stringify(body) });
+    return { status: res.status, ...((await res.json()) as { error?: string; match?: any }) };
+  };
+  const phaseOf = async (runId: string) => (await prisma.modRun.findUniqueOrThrow({ where: { id: runId } })).phase;
+  const load = async (matchMapId: string) => {
+    const done = await loadMap(matchMapId, null);
+    if (!done.ok) throw new Error(done.error);
+    await prisma.modRunPlayer.updateMany({ where: { runId: done.runId }, data: { state: 'loaded' } });
+    return done.runId;
+  };
+
+  /** A game for each of the four, in this run. Returns a way to say whose are connected. */
+  const gamesFor = async (runId: string) => {
+    const devices = new Map<string, string>();
+    for (const p of [Erin, Trey, Kaiden, Kadence]) {
+      const d = await prisma.modDevice.create({ data: { playerId: p, keyHash: `test ${p}`, platform: 'pc', modVersion: '0', gameVersion: '0' } });
+      devices.set(p, d.id);
+      await prisma.modRunPlayer.update({ where: { runId_playerId: { runId, playerId: p } }, data: { deviceId: d.id } });
+    }
+    return async (...ids: string[]) => { await redis.del(MOD_ONLINE_KEY); await redis.hset(MOD_ONLINE_KEY, Object.fromEntries(ids.map((id) => [devices.get(id)!, 1]))); };
+  };
+
+  it('"Start without them" is there for someone who was ready and is gone', async () => {
+    const match = await newMatch();
+    const path = `/t/${slug}/match/${match.id}?view=detailed`;
+    const runId = await load(match.maps[0]!.id);
+    const online = await gamesFor(runId);
+    await online(Erin, Trey, Kaiden, Kadence);
+    await startRun(runId);
+    await prisma.modRunPlayer.updateMany({ where: { runId }, data: { state: 'ready' } });
+    const button = (f: ReturnType<typeof forms>[number]) => f.fields.do === 'anyway';
+    expect(forms((await page(path, organiser)).html).some(button)).toBe(false);
+    await online(Trey, Kaiden, Kadence);
+    expect((await page(path, organiser)).html).toContain('not connected');
+    await press(path, organiser, button);
+    expect((await prisma.modRunPlayer.findMany({ where: { runId, waived: true } })).map((p) => p.playerId)).toEqual([Erin]);
+    await redis.del(MOD_ONLINE_KEY);
+    await prisma.modDevice.deleteMany({});
+    await prisma.match.delete({ where: { id: match.id } });
+  });
+
+  it('a map that is up in the games cannot be undone, deleted or have its players changed under it', async () => {
+    const match = await newMatch();
+    const map = match.maps[0]!.id;
+    let runId = await load(map);
+    expect(await act(match.id, { action: 'undo' })).toMatchObject({ status: 400, error: expect.stringContaining('Stop it there first') });
+    expect(await press(`/t/${slug}/match/${match.id}?view=detailed`, organiser, (f) => f.html.includes('Delete match'))).toContain('Stop it there first');
+    expect(await prisma.matchMap.count({ where: { id: map } })).toBe(1);
+    // while it only loads, another lineup takes the load back
+    expect(await act(match.id, { action: 'lineup', matchMapId: map, teamId: Maroon.id, playerIds: [Erin, Trey] })).toMatchObject({ status: 200 });
+    expect(await phaseOf(runId)).toBe('loading');
+    expect(await act(match.id, { action: 'lineup', matchMapId: map, teamId: Maroon.id, playerIds: [Erin, Maroon.players.Mia] })).toMatchObject({ status: 200 });
+    expect(await phaseOf(runId)).toBe('stopped');
+    runId = await load(map);
+    await startRun(runId);
+    expect(await act(match.id, { action: 'lineup', matchMapId: map, teamId: Maroon.id, playerIds: [Erin, Trey] })).toMatchObject({ status: 400, error: expect.stringContaining('being played') });
+    expect(await act(match.id, { action: 'callReplay', matchMapId: map, teamId: Maroon.id })).toMatchObject({ status: 400 });
+    await prisma.matchMap.update({ where: { id: map }, data: { replayCalledByTeamIds: [Maroon.id] } });
+    expect(await act(match.id, { action: 'cancelReplay', matchMapId: map })).toMatchObject({ status: 400 });
+    // over with the match: whoever is held is let out
+    expect(await act(match.id, { action: 'complete' })).toMatchObject({ status: 200 });
+    expect(await phaseOf(runId)).toBe('stopped');
+    await prisma.match.delete({ where: { id: match.id } });
+  });
+
+  it("a song that outlasts its match can still be stopped, and typing one score leaves the others the game's", async () => {
+    const match = await newMatch();
+    const map = match.maps[0]!.id;
+    const path = `/t/${slug}/match/${match.id}?view=detailed`;
+    const runId = await load(map);
+    await prisma.modRun.update({ where: { id: runId }, data: { phase: 'playing', startAt: new Date() } });
+    const score = (playerId: string, more = {}) => prisma.matchMapAttempt.create({ data: { matchMapId: map, teamId: Maroon.id, playerId, attempt: 1, score: 800_000, accuracy: 0.8, misses: 3, source: 'MOD', ...more } });
+    await score(Trey, { score: 800_002, failed: true });
+    expect(await act(match.id, { action: 'scores', matchMapId: map, teamId: Maroon.id, scores: [{ playerId: Trey, score: 400_001, failed: true }, { playerId: Erin, score: 700_000 }] })).toMatchObject({ status: 200 });
+    expect((await prisma.matchMapAttempt.findMany({ where: { matchMapId: map }, orderBy: { score: 'asc' } })).map((a) => [a.playerId, a.source, a.misses])).toEqual([[Erin, 'MANUAL', null], [Trey, 'MOD', 3]]);
+    // a result that came too late can be read there
+    await prisma.modRunPlayer.update({ where: { runId_playerId: { runId, playerId: Erin } }, data: { state: 'finished', result: { shownScore: 712_345, failed: false }, notCounted: "The map's scores were already final." } });
+    await prisma.matchMapAttempt.updateMany({ where: { playerId: Trey, matchMapId: map }, data: { source: 'TA', score: 123_456, failed: false } });
+    let { html } = await page(path, organiser);
+    expect(html).toContain('712,345');
+    expect(html.replaceAll('<!-- -->', '')).toContain('TournamentAssistant also reported 123,456');
+    await act(match.id, { action: 'complete' });
+    expect(await phaseOf(runId)).toBe('playing');
+    await press(path, organiser, (f) => f.fields.do === 'stop');
+    expect(await phaseOf(runId)).toBe('stopped');
+    expect(await prisma.matchMapAttempt.count({ where: { matchMapId: map } })).toBe(2);
+    ({ html } = await page(path, organiser));
+    expect(forms(html).some((f) => f.has('do'))).toBe(false);
+    await prisma.match.delete({ where: { id: match.id } });
+  });
+
+  it('a replay from the mod is watched and downloaded from the match like any other', async () => {
+    const match = await newMatch();
+    const map = match.maps[0]!.id;
+    const runId = await load(map);
+    await prisma.modRun.update({ where: { id: runId }, data: { phase: 'done', startAt: new Date(), endedAt: new Date() } });
+    await prisma.matchMapAttempt.create({ data: { matchMapId: map, teamId: Maroon.id, playerId: Erin, attempt: 1, score: 800_000, accuracy: 0.8, source: 'MOD' } });
+    const bytes = readFileSync(new URL('../../../packages/mod/protocol/examples/replay.bsor', import.meta.url));
+    const { storeReplay } = await import('@bscs/db/replays');
+    const dir = process.env.REPLAY_DIR!;
+    await prisma.tournament.update({ where: { id: F.tournament.id }, data: { storeReplays: true } });
+    const done = await storeReplay({ dir, minFreeGb: 0, path: (id) => replayPath(dir, id, 'MOD') }, {
+      tournamentId: F.tournament.id, source: 'MOD', bytes, endType: 'CLEAR', score: 800_000, recordedAt: new Date(), mapName: 'Map', playerName: 'Erin', modRunId: runId,
+      run: { matchMapId: map, attempt: 1, playerId: Erin, matchName: match.name },
+    });
+    await prisma.tournament.update({ where: { id: F.tournament.id }, data: { storeReplays: false } });
+    if (done.status !== 'kept') throw new Error(done.status);
+    const { html } = await page(`/t/${slug}/match/${match.id}`);
+    expect(html).toContain(`/api/replays/${done.id}`);
+    const api = await (await fetch(`${BASE}/api/v1/matches/${match.id}`, { headers: { authorization: `Bearer ${F.keys.organiserRead}` } })).json();
+    const score = api.match.plannedMaps[0].scores[Maroon.id].find((s: any) => s.playerId === Erin);
+    expect(score).toMatchObject({ source: 'MOD', replay: { id: done.id, source: 'MOD' }, replayUrl: expect.stringContaining(encodeURIComponent(`/api/replays/${done.id}`)) });
+    const file = await fetch(score.replay.download);
+    expect(file.headers.get('content-disposition')).toContain('.bsor');
+    expect(Buffer.from(await file.arrayBuffer()).equals(bytes)).toBe(true);
+    await prisma.replayFile.deleteMany({ where: { id: done.id } });
+    await prisma.match.delete({ where: { id: match.id } });
+  });
+
+
   it('load, start without someone, stop and restart, for organisers only', async () => {
     const maps = await prisma.poolMap.findMany({ where: { poolId: F.pools.group }, orderBy: { order: 'asc' } });
     const lineup = (teamId: string, ids: string[]) => ({ teamId, slots: { create: ids.map((playerId, slot) => ({ playerId, slot })) } });
@@ -111,6 +289,8 @@ describe('running a map', () => {
         maps: { create: [{ poolMapId: maps[0]!.id, order: 1, pickedById: Maroon.id, lineups: { create: [lineup(Maroon.id, [Erin, Trey]), lineup(White.id, [White.players.Kaiden, White.players.Kadence])] } }] },
       },
     });
+    // the buttons are there once one of them has a game linked
+    await prisma.modDevice.create({ data: { playerId: Trey, keyHash: 'one', platform: 'pc', modVersion: '0', gameVersion: '0' } });
     const path = `/t/${slug}/match/${match.id}?view=detailed`;
     const button = (what: string) => (f: ReturnType<typeof forms>[number]) => f.fields.do === what;
     const phase = async () => (await prisma.modRun.findFirst({ where: { matchMap: { matchId: match.id } }, orderBy: { createdAt: 'desc' } }))?.phase;
@@ -121,6 +301,7 @@ describe('running a map', () => {
     expect(await press(path, organiser, button('start'))).toContain('not loaded the map yet');
     const run = await prisma.modRun.findFirstOrThrow({ where: { matchMap: { matchId: match.id } } });
     await prisma.modRunPlayer.updateMany({ where: { runId: run.id, playerId: { not: Erin } }, data: { state: 'loaded' } });
+    await (await gamesFor(run.id))(Trey, White.players.Kaiden, White.players.Kadence);
     await press(path, organiser, button('anyway'));
     expect(await phase()).toBe('entering');
     await press(path, organiser, button('stop'));

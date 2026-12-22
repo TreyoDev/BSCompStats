@@ -13,7 +13,7 @@ export function replayPath(dir: string, id: string, source: string): string {
   return `${dir.replace(/\/+$/, '')}/${id.slice(0, 2)}/${id}.${replayExt(source)}`;
 }
 
-export const replayExt = (source: string): 'bsor' | 'tarf' => (source === 'BL' ? 'bsor' : 'tarf');
+export const replayExt = (source: string): 'bsor' | 'tarf' => (source === 'TA' ? 'tarf' : 'bsor');
 
 /** The score as the game showed it: a failed run is stored doubled back from No Fail's halving. */
 export const shownScore = (run: { score: number; failed: boolean }): number => (run.failed ? Math.round(run.score / 2) : run.score);
@@ -134,6 +134,7 @@ export interface KeptReplay {
   playerId: string | null;
   attempt: number | null;
   taMatchId: string | null;
+  modRunId?: string | null;
   endType: string;
   score: number | null;
   recordedAt: Date;
@@ -148,13 +149,20 @@ export interface KeptReplay {
  * earlier start (the map was loaded once more and then not played), one of
  * several of the same start, or of a run whose score is not TA's, must have
  * exactly the run's score.
+ *
+ * Our own mod's names the start it was made in (`modRunId`, the one of this go
+ * that was not stopped), and there is one per player and start.
  */
 export function replayOfRun<T extends KeptReplay>(
   kept: readonly T[],
   run: { playerId: string; attempt: number; score: number; failed: boolean; source: string },
   lastTaMatchId: string | null,
+  modRunId: string | null = null,
 ): T | null {
   const mine = kept.filter((r) => r.playerId === run.playerId && r.attempt === run.attempt);
+  const ours = modRunId != null && mine.find((r) => r.source === 'MOD' && r.modRunId === modRunId);
+  // (a score typed in from what the mod reported is the same play, if it is the same score)
+  if (ours && (run.source === 'MOD' || (run.source === 'MANUAL' && ours.score === shownScore(run)))) return ours;
   const recorded = mine
     .filter((r) => r.source === 'TA' && r.taMatchId != null)
     .sort((a, b) => Number(b.taMatchId === lastTaMatchId) - Number(a.taMatchId === lastTaMatchId) || b.recordedAt.getTime() - a.recordedAt.getTime());

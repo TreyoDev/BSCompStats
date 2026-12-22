@@ -7,8 +7,8 @@ import { replayHref, viewerBase, type Sabers } from '@/lib/replay-viewer';
 
 export interface KeptReplayLinks {
   id: string;
-  /** TA's own recording, or BeatLeader's of the same play. */
-  source: 'TA' | 'BL';
+  /** TA's own recording, BeatLeader's of the same play, or our own mod's. */
+  source: 'TA' | 'BL' | 'MOD';
   /** Plays it in a viewer; null where the site's viewer cannot open this kind of file. */
   watch: string | null;
   download: string;
@@ -38,7 +38,7 @@ export function replayKeyOpens(key: string | null, id: string, now = Date.now())
  * match: in a private tournament the address itself carries that.
  */
 export function keptReplayLinks(file: { id: string; source: string }, options: { isPublic: boolean; sabers?: Sabers | null }): KeptReplayLinks {
-  const source = file.source === 'BL' ? 'BL' : 'TA';
+  const source = file.source === 'BL' || file.source === 'MOD' ? file.source : 'TA';
   const download = `${env.APP_URL.replace(/\/+$/, '')}/api/replays/${file.id}${options.isPublic ? '' : `?k=${replayKey(file.id)}`}`;
   // TA's recordings (.tarf) open only in a ChroViewer that knows them; the site is told when its viewer does.
   const plays = replayExt(source) === 'bsor' || (viewerBase() !== null && process.env.REPLAY_VIEWER_TARF === 'true');

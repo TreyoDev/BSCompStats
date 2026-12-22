@@ -254,8 +254,9 @@ export async function loadMatch(matchId: string): Promise<MatchView | null> {
           taRuns: { orderBy: { createdAt: 'desc' }, select: { taMatchId: true, attempt: true, createdAt: true } },
           replayFiles: {
             where: { deletedAt: null },
-            select: { id: true, source: true, playerId: true, attempt: true, taMatchId: true, endType: true, score: true, recordedAt: true },
+            select: { id: true, source: true, playerId: true, attempt: true, taMatchId: true, endType: true, score: true, recordedAt: true, modRunId: true },
           },
+          modRuns: { where: { phase: { not: 'stopped' } }, orderBy: { createdAt: 'desc' }, select: { id: true, attempt: true } },
         },
       },
     },
@@ -346,7 +347,7 @@ export async function loadMatch(matchId: string): Promise<MatchView | null> {
         (a) => a.teamId === teamId && a.playerId === counted.playerId && a.attempt === counted.attempt,
       )!;
       const taRun = matchMap!.taRuns.find((r) => r.attempt === run.attempt);
-      const kept = replayOfRun(matchMap!.replayFiles, run, taRun?.taMatchId ?? null);
+      const kept = replayOfRun(matchMap!.replayFiles, run, taRun?.taMatchId ?? null, matchMap!.modRuns.find((r) => r.attempt === run.attempt)?.id);
       const team = teamId === match.teamAId ? match.teamA : match.teamB;
       const replay = kept && keptReplayLinks(kept, { isPublic: match.tournament.isPublic, sabers: teamSabers(team.color, team.colorSecondary) });
       const linked = linkIsThisRun({

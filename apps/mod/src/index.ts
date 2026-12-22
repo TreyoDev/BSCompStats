@@ -9,6 +9,7 @@ async function main(): Promise<void> {
     port: Number(process.env.MOD_PORT ?? 3003),
     redisUrl: process.env.REDIS_URL ?? 'redis://localhost:6379',
     filesDir: process.env.MOD_FILES_DIR ?? '/mod-files',
+    replays: process.env.REPLAY_DIR?.trim() ? { dir: process.env.REPLAY_DIR.trim(), minFreeGb: Number(process.env.REPLAY_MIN_FREE_GB || 5) } : undefined,
   });
   const stop = async (signal: string) => {
     log.info(`${signal} received, shutting down`);

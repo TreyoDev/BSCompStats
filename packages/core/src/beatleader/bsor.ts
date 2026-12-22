@@ -17,6 +17,8 @@ const MAGIC = 0x442d3d69;
 
 export interface ReplayInfo {
   playerId: string;
+  /** The map's, lower case. */
+  hash: string;
   /** BeatLeader's difficulty name: "Expert", "ExpertPlus", ... */
   difficulty: string;
   mode: string;
@@ -80,7 +82,7 @@ export function readReplayInfo(bytes: Uint8Array): ReplayInfo | null {
     str(); // tracking system
     str(); // headset
     str(); // controller
-    str(); // song hash
+    const hash = str().toLowerCase();
     str(); // song name
     str(); // mapper
     const difficulty = str();
@@ -94,7 +96,7 @@ export function readReplayInfo(bytes: Uint8Array): ReplayInfo | null {
     const startTime = float();
     const failTime = float();
     const speed = float();
-    return { playerId, difficulty, mode, score, modifiers, startTime, failTime, speed };
+    return { playerId, hash, difficulty, mode, score, modifiers, startTime, failTime, speed };
   } catch (err) {
     if (err instanceof RangeError) return null;
     throw err;

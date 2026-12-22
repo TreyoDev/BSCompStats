@@ -1,7 +1,7 @@
 import { displayDifficulty } from '@bscs/core/beatleader';
 import { buildPickBanContext, currentStep, mapResult, parseFormat, parsePointsCurve, parseReplayCounting, parseScoringMode, resolveMapPlan, tallyMaps, type Scoring } from '@bscs/core/match';
 import { prisma, type Prisma } from '@bscs/db';
-import { OPEN_PHASES, type PlayerState, type RunPhase, type State } from './protocol.js';
+import { OPEN_PHASES, type PlayerState, type RunPhase, type State, type ToViewer } from './protocol.js';
 
 /** What the server knows and the database does not: who is connected, and how far a download is. */
 export interface Presence {
@@ -50,11 +50,12 @@ function loadMatch(id: string, cache: MatchCache): Promise<LoadedMatch | null> {
 /**
  * The match a player's game shows: the one they are playing a map of; else the
  * one under way; else their next; else the one that has just ended. An old
- * match nobody closed comes last, so it cannot hide tonight's.
+ * match nobody closed comes last, so it cannot hide tonight's. Only of
+ * tournaments the mod is allowed in: anyone can put any player in one of theirs.
  */
 export async function matchOf(playerId: string, now = Date.now()): Promise<string | null> {
   const run = await prisma.modRunPlayer.findFirst({
-    where: { playerId, run: { phase: { in: OPEN_PHASES } } },
+    where: { playerId, run: { phase: { in: OPEN_PHASES }, matchMap: { match: { state: { not: 'COMPLETE' }, tournament: { modAllowed: true } } } } },
     orderBy: { run: { createdAt: 'desc' } },
     select: { run: { select: { matchMap: { select: { matchId: true } } } } },
   });
@@ -62,7 +63,7 @@ export async function matchOf(playerId: string, now = Date.now()): Promise<strin
 
   const on = { members: { some: { playerId, available: true } } };
   const matches = await prisma.match.findMany({
-    where: { OR: [{ teamA: on }, { teamB: on }], AND: { OR: [{ state: { not: 'COMPLETE' } }, { completedAt: { gt: new Date(now - HOUR) } }] } },
+    where: { tournament: { modAllowed: true }, OR: [{ teamA: on }, { teamB: on }], AND: { OR: [{ state: { not: 'COMPLETE' } }, { completedAt: { gt: new Date(now - HOUR) } }] } },
     select: { id: true, state: true, createdAt: true, startedAt: true, completedAt: true, scheduledAt: true, bracketNode: { select: { scheduledAt: true } }, actions: { orderBy: { createdAt: 'desc' }, take: 1, select: { createdAt: true } } },
   });
   const rank = (m: (typeof matches)[number]): [number, number] => {
@@ -93,10 +94,23 @@ function waitingFor(run: { phase: RunPhase; players: Array<{ name: string; state
   return run.phase === 'loading' ? 'Everyone has the map. An organiser starts it' : null;
 }
 
+/** The run a viewer of a match shows: the newest that was not stopped, also once it is over. Null when there is none, or no such match. */
+export async function watchedRun(matchId: string, presence: Presence, cache: MatchCache = new Map()): Promise<Extract<ToViewer, { type: 'watching' }>['run']> {
+  const match = await loadMatch(matchId, cache);
+  const [newest] = (match?.maps ?? []).flatMap((m) => m.modRuns.filter((r) => r.phase !== 'stopped').map((r) => ({ ...r, poolMapId: m.poolMapId }))).sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
+  const leaderboard = match?.pool.maps.find((pm) => pm.id === newest?.poolMapId)?.leaderboard;
+  if (!match || !newest || !leaderboard) return null;
+  return {
+    id: newest.id, mapId: newest.poolMapId, hash: leaderboard.map.hash.toLowerCase(), difficulty: leaderboard.difficultyName, mode: leaderboard.modeName,
+    attempt: newest.attempt, phase: newest.phase as RunPhase, startAt: newest.startAt?.getTime() ?? null,
+    players: newest.players.map((p) => ({ id: p.playerId, name: match.aliases.get(p.playerId)?.nickname || p.player.name, teamId: p.teamIds[0]!, state: p.state as PlayerState, online: presence.isOnline(p.playerId) })),
+  };
+}
+
 /** Everything one player's game shows. */
 export async function buildState(playerId: string, presence: Presence, cache: MatchCache = new Map()): Promise<Omit<State, 'rev' | 'active'> | null> {
   const [me, matchId, stopped] = await Promise.all([
-    prisma.player.findUnique({ where: { id: playerId }, include: { teamMembers: { where: { team: { playerPool: false, adHoc: false } }, orderBy: { createdAt: 'desc' }, include: { team: { include: { division: { include: { tournament: { select: { id: true, name: true } } } } } } } } } }),
+    prisma.player.findUnique({ where: { id: playerId }, include: { teamMembers: { where: { team: { playerPool: false, adHoc: false, division: { tournament: { modAllowed: true } } } }, orderBy: { createdAt: 'desc' }, include: { team: { include: { division: { include: { tournament: { select: { id: true, name: true } } } } } } } } } }),
     matchOf(playerId),
     prisma.modRunPlayer.findMany({ where: { playerId, run: { phase: 'stopped', endedAt: { gt: new Date(Date.now() - HOUR) } } }, select: { runId: true }, orderBy: { run: { createdAt: 'asc' } } }),
   ]);

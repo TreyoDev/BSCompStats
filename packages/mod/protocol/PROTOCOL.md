@@ -36,6 +36,9 @@ server's oldest version goes up and older mods get `update`.
   reconnects. Wait 1, 2, 4, then 5 seconds between tries, with some randomness, for as long as the game runs.
 - Clock: `server time = time + (now - t) / 2` from the `pong` with the shortest round trip of the last ten or so. Do not change the
   clock once a run's `startAt` has been taken up.
+- The server closes the connection when it could not store something (code 1011). Reconnect as after any lost connection and say it
+  all again: `progress`, and every `result` without an `ack`.
+- A tournament shows up in the mod only once a site admin has allowed that (`Tournament.modAllowed`).
 
 ## Linking
 
@@ -59,6 +62,9 @@ is. `link.expired`: ask for a new code. `unlink` is the player's own "Not you?".
 
 - After reconnecting, say where the run stands again with `progress`.
 - `failed` can be followed by another try: `loading`, `loaded`.
+- A held song (entered, not begun) ends the same way when its run is gone altogether, because its match was deleted or the game
+  unlinked: the server puts its id in `stopped`. A game that is held and gets a new `state` without its run, or `unlinked`, goes
+  back to the room by itself too. A song that has begun plays on.
 - `startAt` is set once and never changes. A game never skips ahead to catch up with it.
 - `live` about four times a second while playing. Not saved, not repeated. Sent beside the live picture, not instead of it: it is
   there at once, even while the picture is still catching up. `misses` counts bad cuts too.
@@ -274,6 +280,8 @@ A game that crashes sends no last batch; `lost` in the run's players is how a vi
 
 `wss://bs.treyo.dev/mod/watch`, with a site API key (`Authorization: Bearer bscs_...`, reading is enough) that may see the match. The
 key stays in the overlay's server, which passes what it gets on to its pages unchanged; a page never has the key. No good key: 401.
+50 viewers at most: 429. A key is looked at again every minute; one that was taken back is closed with 4003, and trying again is no
+use. 1011 and 1012 (the server restarts), or no code at all: reconnect, with `have`.
 
 - The viewer says `watch` with the match, again after every connect and to change matches. `have` is what it has already.
 - The server says `watching`: the run to show, now and whenever it changes. `run` is the newest that has not been stopped, also after it

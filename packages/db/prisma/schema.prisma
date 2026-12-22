@@ -542,6 +542,11 @@ model Tournament {
   /// never the tournament's own staff. See server/replay-actions.
   storeReplays Boolean @default(false)
 
+  /// The One Fifteen mod works in this tournament: its matches show in the players' games, its organisers may say whose
+  /// game is whose and run maps. A game belongs to a player everywhere, and anyone may make a tournament and put any
+  /// player in it, so only a site admin may switch this on. See server/replay-actions.
+  modAllowed Boolean @default(false)
+
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
@@ -1055,6 +1060,9 @@ model MatchMapAttempt {
   /// Unix seconds the run ended, as BeatLeader has it.
   timeset           Int?
   replayUrl         String?
+  /// What the other mod reported for the same go: { source, score, failed, at }. Never counts. Written by the database
+  /// itself (trigger MatchMapAttempt_one_result): a score from our mod is not replaced by TournamentAssistant's.
+  otherResult       Json?
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -1097,11 +1105,13 @@ model ReplayFile {
   /// Which run of the map, as MatchMapAttempt.attempt.
   attempt      Int?
 
-  /// "TA": recorded by TournamentAssistant (.tarf). "BL": BeatLeader's of the same run (.bsor).
+  /// "TA": recorded by TournamentAssistant (.tarf). "BL": BeatLeader's of the same run (.bsor). "MOD": recorded by our
+  /// own mod (.bsor), and then `modRunId` is the ModRun it was played in.
   source    String
   taMatchId String?
   /// TA's own id for it, where TA keeps it too. Kept after a delete, so it is not fetched again.
   taGuid    String? @unique
+  modRunId  String?
   /// How the run ended: CLEAR, FAIL, QUIT, or INCOMPLETE where the recording was cut off.
   endType   String
   /// The score in the file (halved by No Fail where the player died).
@@ -1123,6 +1133,7 @@ model ReplayFile {
 
   /// One replay per file and tournament, so the same one arriving twice is kept once.
   @@unique([tournamentId, sha256])
+  @@unique([modRunId, playerId])
   @@index([matchMapId])
   @@index([deletedAt, removedAt])
 }

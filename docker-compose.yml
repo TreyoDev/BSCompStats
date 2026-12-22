@@ -83,7 +83,7 @@ services:
       # is told which host it is serving. Trust exactly the configured one.
       AUTH_URL: ${APP_URL:-http://localhost:3000}
     volumes:
-      # Kept replays. The worker writes and removes them; the site only hands them out.
+      # Kept replays. The worker and the mod's server write them; the site only hands them out.
       - ${REPLAYS_VOLUME:-replays}:/replays:ro
     ports:
       - '${WEB_PORT:-3000}:3000'
@@ -135,8 +135,12 @@ services:
       REDIS_URL: redis://redis:6379
       MOD_PORT: 3003
       MOD_FILES_DIR: /mod-files
+      # The same folder as the worker's: replays the mod sends are kept beside the others.
+      REPLAY_DIR: /replays
+      REPLAY_MIN_FREE_GB: ${REPLAY_MIN_FREE_GB:-5}
     volumes:
       - mod-files:/mod-files
+      - ${REPLAYS_VOLUME:-replays}:/replays
     ports:
       - '${MOD_PORT:-3003}:3003'
     depends_on:

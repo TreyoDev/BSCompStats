@@ -66,7 +66,7 @@ The **match** object is what the match page shows:
   `waitingForPoolMapId` set while a picked map must be played first.
 - `plannedMaps[]`: the maps to play, in order. Each has `matchMapId`, `pickedByTeamId`, `isTiebreaker`,
   `lineups`, `scores`, `replayCalledByTeamIds`, `scoresClosed`, `result` and `start` (TA mode, below). Each score
-  says where it came from in `source`: `AUTO` (BeatLeader), `MANUAL` (typed in) or `TA`, and has `misses` where
+  says where it came from in `source`: `AUTO` (BeatLeader), `MANUAL` (typed in), `TA` or `MOD` (the One Fifteen mod), and has `misses` where
   the source said. `replayUrl` plays that run in a replay viewer, and `replay` (`{ id, source, watch, download }`) is
   the site's own copy; both are null unless the replay is of exactly this run.
 - `scoreboard`: `{ a, b }` maps won.
@@ -204,6 +204,13 @@ and switches). The match's `ta.liveUrl`, with `{platformId}` replaced by a playe
 event (or `taPlatformId ?? beatLeaderId` beforehand), is that player's stream: a websocket of TA's
 `ReplayStreamPacket` protobuf messages, silent until they start a song. A replay viewer that understands it can
 draw the gameplay as it happens.
+
+### Live, from the One Fifteen mod
+
+`wss://<site>/mod/watch`, with the same API key in the header, sends which map is being played, every player's numbers
+four times a second, and all that is needed to draw them. It is described, down to the bytes, in
+`packages/mod/protocol/PROTOCOL.md` under "Viewers" and "The live picture"; `packages/mod/src/play.ts` reads it, and
+`apps/mod/test/viewer.ts` is a whole small viewer.
 
 ## Mock tournament (try it by hand)
 

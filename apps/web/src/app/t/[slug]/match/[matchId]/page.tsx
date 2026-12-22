@@ -211,9 +211,9 @@ export default async function MatchPage({
     };
   }
 
-  // For staff: each map in the players' own games, where they have the One Fifteen mod.
+  // For staff: each map in the players' own games, where they have the One Fifteen mod. (In a finished match only what is still going on.)
   const modRuns =
-    match.state !== 'COMPLETE' && can(actor, 'START_MAP')
+    can(actor, 'START_MAP')
       ? await matchRuns(match.id, [...new Set(fielded([match.teamA.id, match.teamB.id]))])
       : null;
 
@@ -691,6 +691,7 @@ export default async function MatchPage({
                               playerName={(id) => (hiddenPlayers.has(id) ? 'Hidden for now' : (playerNames.get(id) ?? 'Player'))}
                               runs={modRuns}
                               scoresClosed={planned.scoresClosed}
+                              matchOver={match.state === 'COMPLETE'}
                               isNext={nextMap?.poolMapId === planned.poolMapId}
                             />
                           )}

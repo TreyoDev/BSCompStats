@@ -13,7 +13,9 @@ export const PROTOCOL = 2;
 export const OLDEST_PROTOCOL = 1;
 
 const id = z.string().min(1).max(64);
-const text = (max: number) => z.string().max(max);
+// (the database takes no NUL in a text; numbers have to fit its columns)
+const text = (max: number) => z.string().max(max).transform((s) => s.replaceAll('\0', ''));
+const count = z.number().int().nonnegative().max(2_147_483_647);
 
 /** Where one player is with a run. The first six are told by the game; "lost" is the server's own conclusion. */
 export const PLAYER_STATES = ['waiting', 'downloading', 'loading', 'loaded', 'entering', 'ready', 'playing', 'finished', 'failed', 'left', 'lost'] as const;
@@ -63,11 +65,11 @@ const progress = z.object({
 const liveNumbers = {
   /** Seconds into the song. */
   songTime: z.number(),
-  score: z.number().int().nonnegative(),
+  score: count,
   /** The most that could have been scored so far. */
-  maxSoFar: z.number().int().nonnegative(),
-  combo: z.number().int().nonnegative(),
-  misses: z.number().int().nonnegative(),
+  maxSoFar: count,
+  combo: count,
+  misses: count,
   /** 0..1 */
   health: z.number().nullish(),
   failed: z.boolean().default(false),
@@ -85,20 +87,20 @@ const result = z.object({
   /** The map that was in memory. */
   hash: z.string().regex(/^[0-9a-f]{40}$/),
   /** Before any modifier: what the cuts were worth. */
-  score: z.number().int().nonnegative(),
-  maxScore: z.number().int().positive(),
+  score: count,
+  maxScore: count.positive(),
   /** What the results screen showed (half, when No Fail caught them). */
-  shownScore: z.number().int().nonnegative(),
+  shownScore: count,
   /** Energy ran out at some point, with No Fail on. */
   failed: z.boolean(),
   modifiers: z.array(text(8)).max(20).default([]),
-  goodCuts: z.number().int().nonnegative(),
-  badCuts: z.number().int().nonnegative(),
-  misses: z.number().int().nonnegative(),
-  bombs: z.number().int().nonnegative().default(0),
-  walls: z.number().int().nonnegative().default(0),
-  maxCombo: z.number().int().nonnegative(),
-  pauses: z.number().int().nonnegative().default(0),
+  goodCuts: count,
+  badCuts: count,
+  misses: count,
+  bombs: count.default(0),
+  walls: count.default(0),
+  maxCombo: count,
+  pauses: count.default(0),
   /** Seconds into the song when it ended. */
   songTime: z.number().nonnegative(),
   /** Server time, in milliseconds. */

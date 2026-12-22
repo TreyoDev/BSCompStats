@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The One Fifteen server against fake games: throwaway Postgres + Redis, migrations, the fixture tournament, then
 # apps/mod/test. Every test file gets its own copy of the database, so they run side by side.
-#   scripts/test-mod.sh [who|playing|drops|crash|chaos ...]     who_2, who_3... are the same file again, at the same time
+#   scripts/test-mod.sh [who|playing|drops|crash|mistakes|live|replays|chaos ...]     who_2, who_3... are the same file again, at the same time
 # With a real mod's code instead of the pretend game: SIM="mono ../onefifteen-mod/build/sim/sim.exe" scripts/test-mod.sh
 # With real games: REAL=1 scripts/test-mod.sh real (see the test for what it needs)
 set -euo pipefail
@@ -19,7 +19,11 @@ npx prisma migrate deploy --schema packages/db/prisma/schema.prisma >/dev/null
 npm run build --workspace @bscs/core >/dev/null
 npx tsc -b packages/db/tsconfig.json packages/mod/tsconfig.json
 node --experimental-strip-types --no-warnings apps/web/test/fixture.ts "$FIXTURE_FILE"
-[ $# -gt 0 ] || set -- who playing drops crash chaos
+if [ $# -eq 0 ]; then
+  set -- who playing drops crash chaos mistakes
+  # (these need what version 2 added: name them once SIM has it)
+  [ -n "${SIM:-}" ] || set -- "$@" live replays
+fi
 n=0; pids=()
 for name in "$@"; do
   compose exec -T postgres createdb -U bscs_test -T bscs_test "mod_$name"

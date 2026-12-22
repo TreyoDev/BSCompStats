@@ -3,9 +3,13 @@
 import { redirect } from 'next/navigation';
 import { revalidatePath } from 'next/cache';
 import { prisma } from '@bscs/db';
+import { pokeGames } from './mod';
 import { realUser } from './session';
 
 /**
+ * What only a site admin decides about a tournament: whether the One Fifteen
+ * mod works in it, and whether its replays are kept.
+ *
  * Kept replays, for site admins only: they fill the site's own disk, so
  * neither a tournament's owner nor its staff may switch keeping on or delete
  * one. The site has no role above ADMIN, so that is who the site's owner is here.
@@ -24,6 +28,18 @@ export async function setStoreReplays(formData: FormData): Promise<void> {
   const { count } = await prisma.tournament.updateMany({ where: { id }, data: { storeReplays: on } });
   if (count) console.info(`[replays] ${admin.id} ${on ? 'allowed' : 'stopped'} keeping replays for tournament ${id}`);
   revalidatePath('/admin/replays');
+  redirect('/admin/replays');
+}
+
+/** Allow the mod in a tournament, or not any more. Runs that are open can still be stopped. */
+export async function setModAllowed(formData: FormData): Promise<void> {
+  const admin = await siteAdmin();
+  const id = String(formData.get('tournamentId') ?? '');
+  const on = formData.get('on') === 'true';
+  const { count } = await prisma.tournament.updateMany({ where: { id }, data: { modAllowed: on } });
+  if (count) console.info(`[mod] ${admin.id} ${on ? 'allowed' : 'stopped'} the mod for tournament ${id}`);
+  await pokeGames();
+  revalidatePath('/', 'layout');
   redirect('/admin/replays');
 }
 

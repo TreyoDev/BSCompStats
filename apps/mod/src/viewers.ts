@@ -1,0 +1,197 @@
+import type { IncomingMessage } from 'node:http';
+import type { WebSocket } from 'ws';
+import { apiKeyFromHeaders, hashApiKey } from '@bscs/core';
+import { can, type Actor } from '@bscs/core/match';
+import { prisma } from '@bscs/db';
+import { fromViewer, watchedRun, type Live, type MatchCache, type Presence, type ToViewer } from '@bscs/mod';
+import type { Picture, Pictures } from './live.js';
+
+/**
+ * Who watches: an overlay's server, with a site API key. PROTOCOL.md, "Viewers".
+ *
+ * A viewer never holds up a game or another viewer: everything for it is
+ * already in memory, and it gets more only when it has taken what it was sent.
+ */
+const FULL = 256 * 1024;
+
+interface Viewer {
+  ws: WebSocket;
+  key: string;
+  heard: number;
+  matchId: string | null;
+  run: Extract<ToViewer, { type: 'watching' }>['run'];
+  told: string;
+  /** run and player -> the first batch it lacks. */
+  next: Map<string, number>;
+  /** Waiting for the connection to take what it was given. */
+  full: boolean;
+  checked: number;
+  queue: Promise<void>;
+  waiting: number;
+}
+const idOf = (runId: string, playerId: string) => `${runId} ${playerId}`;
+
+/** The key's user, when it is good and may see this match (or, without one, when it is good at all). */
+async function mayWatch(key: string, matchId?: string): Promise<boolean> {
+  const k = await prisma.apiKey.findUnique({
+    where: { hash: hashApiKey(key) },
+    select: { id: true, revokedAt: true, expiresAt: true, lastUsedAt: true, tournaments: { select: { tournamentId: true } }, user: { select: { id: true, role: true } } },
+  });
+  if (!k || k.revokedAt || (k.expiresAt && k.expiresAt < new Date())) return false;
+  if (!k.lastUsedAt || Date.now() - k.lastUsedAt.getTime() > 60_000) await prisma.apiKey.update({ where: { id: k.id }, data: { lastUsedAt: new Date() } }).catch(() => {});
+  if (!matchId) return true;
+  const match = await prisma.match.findUnique({ where: { id: matchId }, select: { tournamentId: true, tournament: { select: { isPublic: true } } } });
+  if (!match || (k.tournaments.length && !k.tournaments.some((t) => t.tournamentId === match.tournamentId))) return false;
+  const member = await prisma.tournamentMember.findUnique({ where: { tournamentId_userId: { tournamentId: match.tournamentId, userId: k.user.id } }, select: { role: true } });
+  const actor: Actor = { userId: k.user.id, globalRole: k.user.role as Actor['globalRole'], tournamentRole: (member?.role ?? null) as Actor['tournamentRole'] };
+  return can(actor, 'VIEW', { isPublic: match.tournament.isPublic });
+}
+
+/** The API key of a request to watch, when it is a good one. */
+export async function viewerKey(req: IncomingMessage): Promise<string | null> {
+  const key = apiKeyFromHeaders({ get: (name) => (req.headers[name] as string | undefined) ?? null });
+  return key && (await mayWatch(key)) ? key : null;
+}
+
+export class Viewers {
+  readonly all = new Set<Viewer>();
+  /** Every player's newest numbers, by run. */
+  private readonly numbers = new Map<string, { at: number; players: Map<string, Live>; news: boolean }>();
+
+  constructor(private readonly pictures: Pictures, private readonly presence: Presence, private readonly onError: (what: string, err: unknown) => void) {}
+
+  add(ws: WebSocket, key: string): void {
+    const v: Viewer = { ws, key, heard: Date.now(), matchId: null, run: null, told: '', next: new Map(), full: false, checked: Date.now(), queue: Promise.resolve(), waiting: 0 };
+    this.all.add(v);
+    ws.on('error', () => {});
+    ws.on('close', () => this.all.delete(v));
+    ws.on('message', (raw, binary) => this.hear(v, binary ? '' : String(raw)));
+  }
+
+  private say(v: Viewer, message: ToViewer): void {
+    if (v.ws.readyState === v.ws.OPEN) v.ws.send(JSON.stringify(message));
+  }
+
+  private hear(v: Viewer, raw: string): void {
+    v.heard = Date.now();
+    let msg;
+    try {
+      msg = fromViewer.parse(JSON.parse(raw));
+    } catch {
+      return this.say(v, { type: 'error', message: 'That message could not be read.' });
+    }
+    if (msg.type === 'ping') return this.say(v, { type: 'pong', t: msg.t, time: Date.now() });
+    if (v.waiting > 20) return void v.ws.close(1008, 'too many messages');
+    const { matchId, have } = msg;
+    v.waiting++;
+    v.queue = v.queue
+      .then(async () => {
+        if (!(await mayWatch(v.key, matchId))) return this.say(v, { type: 'error', message: 'There is no such match, or this key may not see it.' });
+        v.matchId = matchId;
+        v.checked = Date.now();
+        v.told = '';
+        v.run = null;
+        v.next = new Map(have.map((h) => [idOf(h.runId, h.playerId), h.next]));
+        await this.update(v, new Map());
+      })
+      .catch((err) => {
+        this.onError('could not start a viewer', err);
+        v.ws.close(1011, 'try again');
+      })
+      .finally(() => { v.waiting--; });
+  }
+
+  /** Which run to show may have changed for any of them. */
+  async refresh(cache: MatchCache): Promise<void> {
+    await Promise.all([...this.all].map((v) => this.update(v, cache)));
+  }
+
+  private async update(v: Viewer, cache: MatchCache): Promise<void> {
+    const { matchId } = v;
+    if (!matchId) return;
+    const run = await watchedRun(matchId, this.presence, cache);
+    // it asked for another match while this was looked up
+    if (v.matchId !== matchId) return;
+    const text = JSON.stringify(run);
+    if (text === v.told) return;
+    const other = run?.id !== v.run?.id;
+    v.told = text;
+    v.run = run;
+    this.say(v, { type: 'watching', matchId, run });
+    if (other) this.sayNumbers(v);
+    this.pump(v);
+  }
+
+  /** A batch has come in. */
+  batch(p: Picture): void {
+    for (const v of this.all) if (v.run?.id === p.runId) this.pump(v);
+  }
+
+  /** Send a viewer what it lacks, a batch of each player in turn, for as long as its connection takes it. */
+  private pump(v: Viewer): void {
+    if (!v.run || v.full) return;
+    const pictures = v.run.players.flatMap((p) => this.pictures.get(v.run!.id, p.id) ?? []);
+    for (let sent = true; sent; ) {
+      sent = false;
+      for (const p of pictures) {
+        const id = idOf(p.runId, p.playerId);
+        const next = v.next.get(id) ?? 0;
+        const batch = p.batches[next];
+        if (!batch || v.ws.readyState !== v.ws.OPEN) continue;
+        v.next.set(id, next + 1);
+        sent = true;
+        if (v.ws.bufferedAmount < FULL) {
+          v.ws.send(batch);
+          continue;
+        }
+        // this one is told us when it has gone, and then there is room again
+        v.full = true;
+        v.ws.send(batch, () => { v.full = false; this.pump(v); });
+        return;
+      }
+    }
+  }
+
+  live(playerId: string, msg: Live): void {
+    let run = this.numbers.get(msg.runId);
+    if (!run) this.numbers.set(msg.runId, (run = { at: 0, players: new Map(), news: false }));
+    run.at = Date.now();
+    run.news = true;
+    run.players.set(playerId, msg);
+  }
+
+  private sayNumbers(v: Viewer): void {
+    const run = v.run && this.numbers.get(v.run.id);
+    // a slow one can do without: the next ones say it all again
+    if (!run || v.ws.bufferedAmount > 2 * FULL) return;
+    const players = v.run!.players.flatMap((p) => {
+      const live = run.players.get(p.id);
+      if (!live) return [];
+      const { type: _, runId: __, ...numbers } = live;
+      return [{ playerId: p.id, ...numbers }];
+    });
+    if (players.length) this.say(v, { type: 'numbers', at: Date.now(), runId: v.run!.id, players });
+  }
+
+  /** Four times a second. */
+  tellNumbers(): void {
+    for (const v of this.all) if (v.run && this.numbers.get(v.run.id)?.news) this.sayNumbers(v);
+    for (const run of this.numbers.values()) run.news = false;
+  }
+
+  /** Every second: the silent ones go, and those whose key was taken back. */
+  tidy(silentMs: number): void {
+    const now = Date.now();
+    for (const [runId, run] of this.numbers) if (now - run.at > 30 * 60_000) this.numbers.delete(runId);
+    for (const v of this.all) {
+      if (now - v.heard > silentMs) v.ws.terminate();
+      if (now - v.checked < 60_000) continue;
+      v.checked = now;
+      mayWatch(v.key, v.matchId ?? undefined).then((good) => { if (!good) v.ws.close(4003, 'this key may not see that'); }, (err) => this.onError('could not look a key up again', err));
+    }
+  }
+
+  close(): void {
+    for (const v of this.all) v.ws.close(1012, 'restarting');
+  }
+}

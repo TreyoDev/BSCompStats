@@ -1,6 +1,9 @@
-import { prisma } from '@bscs/db';
-import { MOD_ONLINE_KEY } from '@bscs/mod';
+import { prisma, Prisma } from '@bscs/db';
+import { MOD_CHANNEL, MOD_ONLINE_KEY } from '@bscs/mod';
 import { getPublisher } from '@/lib/redis';
+
+/** Tell the game server something changed, so games hear of it now rather than at its next look. */
+export const pokeGames = () => getPublisher().publish(MOD_CHANNEL, '{}').catch(() => {});
 
 /** The games connected right now, by device id. Empty when the game server is not running. */
 export async function onlineGames(): Promise<Set<string>> {
@@ -25,19 +28,23 @@ export type LinkedGame = Awaited<ReturnType<typeof gamesOf>>[number];
 
 /** For a match's page: each map's newest run, and which of these players have a game linked and connected. */
 export async function matchRuns(matchId: string, playerIds: string[]) {
-  const [runs, games] = await Promise.all([
+  const [runs, games, others] = await Promise.all([
     prisma.modRun.findMany({
       where: { matchMap: { matchId } },
       orderBy: { createdAt: 'desc' },
       select: {
         id: true, matchMapId: true, attempt: true, phase: true, startAt: true,
-        players: { select: { playerId: true, state: true, error: true, waived: true, counted: true, notCounted: true, deviceId: true }, orderBy: { playerId: 'asc' } },
+        players: { select: { playerId: true, state: true, error: true, waived: true, counted: true, notCounted: true, deviceId: true, result: true }, orderBy: { playerId: 'asc' } },
       },
     }),
     gamesOf(playerIds),
+    prisma.matchMapAttempt.findMany({ where: { matchMap: { matchId }, otherResult: { not: Prisma.DbNull } }, select: { matchMapId: true, playerId: true, attempt: true, otherResult: true } }),
   ]);
   const newest = new Map<string, (typeof runs)[number]>();
   for (const r of runs) if (!newest.has(r.matchMapId)) newest.set(r.matchMapId, r);
-  return { newest, linked: new Set(games.map((g) => g.playerId)), online: new Set(games.filter((g) => g.online).map((g) => g.playerId)) };
+  /** What the other mod reported for this go and does not count. */
+  const other = (matchMapId: string, playerId: string, attempt: number) =>
+    (others.find((o) => o.matchMapId === matchMapId && o.playerId === playerId && o.attempt === attempt)?.otherResult ?? null) as { source: 'TA' | 'MOD'; score: number; failed: boolean } | null;
+  return { newest, other, linked: new Set(games.map((g) => g.playerId)), online: new Set(games.filter((g) => g.online).map((g) => g.playerId)), onlineGames: new Set(games.filter((g) => g.online).map((g) => g.id)) };
 }
 export type MatchRuns = Awaited<ReturnType<typeof matchRuns>>;

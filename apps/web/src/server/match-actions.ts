@@ -6,6 +6,7 @@ import { parseTaMode } from '@/lib/ta-mode';
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { prisma, Prisma } from '@bscs/db';
+import { mapInGame, OPEN_PHASES, stopWaiting } from '@bscs/mod';
 import {
   assertCan,
   can,
@@ -26,6 +27,7 @@ import { announceMatchChange } from '@/lib/redis';
 import { cleanUpAdHocTeams, openMatch, parseCoinFlip } from './custom-teams';
 import { perfectAccOf, scoringOf, tallyMaps } from './match-summary';
 import { aggregateTotals, nextMapToPlay, readTaStatus } from '@bscs/core/match';
+import { pokeGames } from './mod';
 import { taPoke } from './ta';
 import { choose, countedRun, fetchRuns, loadPullTarget, writeRuns } from './score-pull';
 
@@ -188,6 +190,12 @@ export async function undoLastAction(formData: FormData): Promise<void> {
   // Taking back a pick takes its map off the card, with its lineups and scores. One press must not wipe a map that
   // has been played (or is being played): it happened to the map just finished, whose pick is the "last" one while
   // the next team is choosing.
+  // Nor one that is up in the players' games: a run goes with its map, and they would be left in a song nobody can start
+  // or stop. (The tiebreaker too: any step taken back can take it off the card.)
+  const inGame = await prisma.modRun.count({
+    where: { phase: { in: OPEN_PHASES }, matchMap: { matchId, OR: [{ poolMapId: last.poolMapId }, { isTiebreaker: true }] } },
+  });
+  if (inGame) failBack(`/t/${match.tournament.slug}/match/${matchId}`, 'That map is loaded in the players\' games. Stop it there first, then undo.');
   if (last.type === 'PICK') {
     const picked = await prisma.matchMap.findFirst({
       where: { matchId, poolMapId: last.poolMapId },
@@ -337,6 +345,7 @@ export async function saveLineup(formData: FormData): Promise<{ error?: string }
   // and they can only make it if they can see that it happened.
   const ruleBreaks = blocking.length ? blocking.map((v) => v.message).join(' ') : null;
 
+  let changed = false;
   // One transaction: two people saving the same map at once must not end up
   // with a mixture, and a failure must not leave the lineup empty.
   await prisma.$transaction(async (tx) => {
@@ -354,8 +363,11 @@ export async function saveLineup(formData: FormData): Promise<{ error?: string }
     // ahead with the wrong players, so the request goes and has to be made again.
     if (lineup.slots.map((s) => s.playerId).join(',') !== playerIds.join(',')) {
       await tx.matchMap.updateMany({ where: { id: matchMapId, startRequestedAt: { not: null } }, data: NO_START });
+      changed = true;
     }
   });
+  // The same for a load in the mod.
+  if (changed && (await stopWaiting({ matchMapId }))) await pokeGames();
 
   await matchChanged(match.tournament.slug, matchId);
   return {};
@@ -404,6 +416,7 @@ export async function saveScores(formData: FormData): Promise<void> {
       replayCalledByTeamIds: true,
       poolMap: { select: { leaderboard: { select: { maxScore: true } } } },
       lineups: { where: { teamId }, select: { slots: { select: { playerId: true } } } },
+      attempts: { where: { teamId } },
     },
   });
   if (!matchMap) throw new Error('That map is not part of this match.');
@@ -422,7 +435,8 @@ export async function saveScores(formData: FormData): Promise<void> {
       const key = { matchMapId_teamId_playerId_attempt: { matchMapId, teamId, playerId, attempt } };
 
       if (raw === '') {
-        writes.push(prisma.matchMapAttempt.deleteMany({ where: { matchMapId, teamId, playerId, attempt } }));
+        // (a tool entering TA's scores has none for someone who played it in our mod: that is no reason to take theirs away)
+        writes.push(prisma.matchMapAttempt.deleteMany({ where: { matchMapId, teamId, playerId, attempt, ...(fromTa ? { source: { not: 'MOD' } } : {}) } }));
         continue;
       }
 
@@ -454,6 +468,10 @@ export async function saveScores(formData: FormData): Promise<void> {
         failBack(back, `Misses "${rawMisses}" must be a whole number.`);
       }
 
+      // The form holds the whole team's scores. One that is as it was keeps where it came from: only what was changed was typed.
+      const was = matchMap.attempts.find((a) => a.playerId === playerId && a.attempt === attempt);
+      if (was && (!fromTa || was.source === 'MOD') && reported == null && misses == null && was.failed === failed && (failed ? Math.round(was.score / 2) : was.score) === typed) continue;
+
       const accuracy =
         reported != null ? Math.min(1, failed ? reported * 2 : reported) : maxScore > 0 ? score / maxScore : 0;
       writes.push(
@@ -471,6 +489,7 @@ export async function saveScores(formData: FormData): Promise<void> {
             endType: null,
             timeset: null,
             replayUrl: null,
+            otherResult: Prisma.DbNull,
           },
         }),
       );
@@ -533,6 +552,7 @@ export async function callReplay(formData: FormData): Promise<void> {
     where: { id: matchMapId },
     data: { replayCalledByTeamIds: { push: teamId }, runOpenedAt: new Date(), scoresClosedAt: null, ...NO_START },
   });
+  if (await stopWaiting({ matchMapId })) await pokeGames();
   await matchChanged(match.tournament.slug, matchId);
 }
 
@@ -552,6 +572,9 @@ export async function cancelReplay(formData: FormData): Promise<void> {
     select: { replayCalledByTeamIds: true },
   });
   if (!target || target.replayCalledByTeamIds.length === 0) return;
+
+  if ((await mapInGame(matchMapId)) === 'playing') failBack(`/t/${match.tournament.slug}/match/${matchId}`, 'The replay is being played right now. Stop it in the game first, then cancel it.');
+  if (await stopWaiting({ matchMapId })) await pokeGames();
 
   const remaining = target.replayCalledByTeamIds.slice(0, -1);
   await prisma.$transaction([
@@ -720,6 +743,8 @@ export async function completeMatch(formData: FormData): Promise<void> {
     // A bracket match reports its winner to the bracket; a draw leaves the slot for an organiser.
     prisma.bracketNode.updateMany({ where: { matchId }, data: { winnerId: a === b ? null : a > b ? match.teamAId : match.teamBId } }),
   ]);
+  // What is loaded or held in the players' games will not be started any more. A song being played is left to end.
+  if (await stopWaiting({ matchId })) await pokeGames();
 
   await matchChanged(match.tournament.slug, matchId);
 }
@@ -746,6 +771,10 @@ export async function deleteMatch(formData: FormData): Promise<void> {
   const actor = await getActor(match.tournamentId);
   if (!actor) throw new Error('Sign in first.');
   assertCan(actor, 'CREATE_MATCH');
+
+  if (await prisma.modRun.count({ where: { phase: { in: OPEN_PHASES }, matchMap: { matchId } } })) {
+    failBack(`/t/${match.tournament.slug}/match/${matchId}`, 'A map of this match is loaded in the players\' games. Stop it there first.');
+  }
 
   // Picks, bans, maps, lineups and scores all cascade from the match.
   await prisma.match.delete({ where: { id: matchId } });
@@ -929,7 +958,7 @@ export async function pullMapScores(matchId: string, matchMapId: string): Promis
         ...countedRun(run, target.maxScore),
       })),
       notes: pick.status === 'MATCHED' && !written.has(pick.playerId)
-        ? ['Their score was typed in by hand, so it was left as it is.', ...pick.notes]
+        ? ['Their score was typed in or came from the match itself, so it was left as it is.', ...pick.notes]
         : pick.notes,
     })),
   };
@@ -1034,13 +1063,15 @@ const TA_NO_PULL =
   'This match runs through TournamentAssistant: its scores come from TA, not BeatLeader. An organiser can type them in if TA did not report them.';
 
 /** Clears a start request and whatever was said about it. */
-/** Is this map's TournamentAssistant start under way? "playing": in the song; "loading": asked for, loading or ready. */
+/** Is this map's start, in TournamentAssistant or in the mod, under way? "playing": in the song; "loading": asked for, loading or ready. */
 async function underWay(matchMapId: string): Promise<'playing' | 'loading' | null> {
+  const inMod = await mapInGame(matchMapId);
+  if (inMod === 'playing') return 'playing';
   const map = await prisma.matchMap.findUnique({ where: { id: matchMapId }, select: { startRequestedAt: true, scoresClosedAt: true, taStatus: true } });
-  if (!map?.startRequestedAt || map.scoresClosedAt) return null;
+  if (!map?.startRequestedAt || map.scoresClosedAt) return inMod;
   const phase = readTaStatus(map.taStatus)?.phase;
   if (phase === 'playing') return 'playing';
-  return phase === 'finished' || phase === 'error' ? null : 'loading';
+  return phase === 'finished' || phase === 'error' ? inMod : 'loading';
 }
 
 const NO_START = { startRequestedAt: null, startRequestedById: null, playRequestedAt: null, taStatus: Prisma.DbNull };

@@ -1,4 +1,5 @@
-import { openRequests } from '@bscs/mod';
+import { prisma } from '@bscs/db';
+import { NOT_ALLOWED, openRequests } from '@bscs/mod';
 import { gamesOf } from '@/server/mod';
 import { approveGame, linkPlayerGame, unlinkPlayerGame } from '@/server/mod-actions';
 import { Button, inputClass } from './ui';
@@ -6,6 +7,15 @@ import { LinkedGames } from './linked-games';
 
 /** On a team's page, for organisers: which game belongs to which player. */
 export async function TeamGames({ teamId, players }: { teamId: string; players: Array<{ id: string; name: string }> }) {
+  const allowed = await prisma.team.count({ where: { id: teamId, division: { tournament: { modAllowed: true } } } });
+  if (!allowed) {
+    return (
+      <section className="mt-5 space-y-3 border-t border-edge pt-4 text-sm">
+        <h3 className="font-head text-base">Games</h3>
+        <p className="text-xs text-muted">{NOT_ALLOWED}</p>
+      </section>
+    );
+  }
   const [games, requests] = await Promise.all([gamesOf(players.map((p) => p.id)), openRequests()]);
   const choose = (
     <span className="w-44">

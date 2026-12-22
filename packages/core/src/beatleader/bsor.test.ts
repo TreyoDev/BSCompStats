@@ -51,7 +51,7 @@ function replayStart(fields: { modifiers: string; score: number; failTime?: numb
 describe('readReplayInfo', () => {
   it('reads what the run was played with', () => {
     const info = readReplayInfo(replayStart({ modifiers: '', score: 363787, difficulty: 'Normal' }));
-    expect(info).toMatchObject({ playerId: '76561190000000000', difficulty: 'Normal', mode: 'Standard', score: 363787, modifiers: '', failTime: 0 });
+    expect(info).toMatchObject({ playerId: '76561190000000000', hash: '37a1693bad0bc7f75d2602029bded6e6bd0b73c9', difficulty: 'Normal', mode: 'Standard', score: 363787, modifiers: '', failTime: 0 });
   });
 
   it('carries No Fail where it kicked in, and other modifiers', () => {

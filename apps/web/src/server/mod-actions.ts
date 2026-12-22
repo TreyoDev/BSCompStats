@@ -3,30 +3,34 @@
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { prisma } from '@bscs/db';
-import { approveRequest, claimLink, loadMap, requestLink, startRun, stopRun, unlinkDevice, MOD_CHANNEL, type LinkOutcome, type Outcome } from '@bscs/mod';
+import { approveRequest, claimLink, loadMap, NOT_ALLOWED, requestLink, startRun, stopRun, unlinkDevice, type LinkOutcome, type Outcome } from '@bscs/mod';
 import { announceMatchChange, getPublisher } from '@/lib/redis';
+import { onlineGames, pokeGames as poke } from './mod';
 import { can } from './match-helpers';
 import { failBack } from './form-errors';
 import { currentUser, getActor } from './session';
 
 /** The One Fifteen mod: tying a game to a player, and running a map in everyone's game. */
 
-/** Tell the game server something changed, so games hear of it now rather than at its next look. */
-const poke = () => getPublisher().publish(MOD_CHANNEL, '{}').catch(() => {});
-
 const GUESSES = 10;
-/** Ten tries in ten minutes for one account: nobody types their way to someone else's game. */
-async function mayGuess(userId: string): Promise<boolean> {
+/**
+ * Try a code: ten wrong ones in ten minutes for one account, so nobody types their way to someone else's game. Counted
+ * before the try and given back when it was right: many at once get no more than ten either.
+ */
+async function guess(userId: string, attempt: () => Promise<LinkOutcome>): Promise<LinkOutcome> {
+  const key = `bscs:mod:guess:${userId}`;
+  let n: number;
   try {
-    const key = `bscs:mod:guess:${userId}`;
-    const n = await getPublisher().incr(key);
+    n = await getPublisher().incr(key);
     if (n === 1) await getPublisher().expire(key, 600);
-    return n <= GUESSES;
   } catch {
-    return false;
+    return { ok: false, error: 'The code could not be checked just now. Try again in a moment.' };
   }
+  if (n > GUESSES) return { ok: false, error: 'Too many wrong codes. Wait ten minutes, then use the code the game shows by then.' };
+  const done = await attempt();
+  if (done.ok) await getPublisher().decr(key).catch(() => {});
+  return done;
 }
-const TOO_MANY = 'Too many tries. Wait ten minutes, then use the code the game shows by then.';
 
 // ---- a player's own game
 
@@ -34,11 +38,10 @@ export async function linkMyGame(formData: FormData): Promise<void> {
   const back = '/account/game';
   const user = await currentUser();
   if (!user) redirect('/signin');
-  if (!(await mayGuess(user.id))) failBack(back, TOO_MANY);
   const code = String(formData.get('code') ?? '');
   const mine = await prisma.player.findMany({ where: { userId: user.id }, select: { id: true } });
   // no player here, or several: an organiser says which. Nothing is worked out from names or ids.
-  const done = mine.length === 1 ? await claimLink(code, mine[0]!.id, user.id) : await requestLink(code, user.id);
+  const done = await guess(user.id, () => (mine.length === 1 ? claimLink(code, mine[0]!.id, user.id) : requestLink(code, user.id)));
   if (!done.ok) failBack(back, done.error);
   await poke();
   redirect(`${back}?done=${mine.length === 1 ? 'linked' : 'asked'}`);
@@ -54,19 +57,22 @@ export async function unlinkMyGame(formData: FormData): Promise<void> {
 }
 
 // ---- an organiser, for a player on a team of their tournament
+// A game is its player's everywhere, and anyone can make a tournament with any player in it: so only where a site admin
+// has allowed the mod.
 
 async function forPlayer(formData: FormData) {
   const teamId = String(formData.get('teamId'));
   const playerId = String(formData.get('playerId'));
   const team = await prisma.team.findUnique({
     where: { id: teamId },
-    select: { members: { where: { playerId }, select: { id: true } }, division: { select: { tournament: { select: { id: true, slug: true } } } } },
+    select: { members: { where: { playerId }, select: { id: true } }, division: { select: { tournament: { select: { id: true, slug: true, modAllowed: true } } } } },
   });
   if (!team) throw new Error('That team is gone.');
-  const { id, slug } = team.division.tournament;
+  const { id, slug, modAllowed } = team.division.tournament;
   const actor = await getActor(id);
   if (!actor || !can(actor, 'MANAGE_TEAMS')) throw new Error('Only organisers can link a game to a player.');
   const back = `/t/${slug}/teams?team=${teamId}`;
+  if (!modAllowed) failBack(back, NOT_ALLOWED);
   if (!team.members.length) failBack(back, 'Choose a player of this team.');
   return { actor, playerId, back };
 }
@@ -80,8 +86,7 @@ async function linked(outcome: LinkOutcome, back: string): Promise<never> {
 
 export async function linkPlayerGame(formData: FormData): Promise<void> {
   const { actor, playerId, back } = await forPlayer(formData);
-  if (!(await mayGuess(actor.userId))) failBack(back, TOO_MANY);
-  await linked(await claimLink(String(formData.get('code') ?? ''), playerId, actor.userId), back);
+  await linked(await guess(actor.userId, () => claimLink(String(formData.get('code') ?? ''), playerId, actor.userId)), back);
 }
 
 export async function approveGame(formData: FormData): Promise<void> {
@@ -98,6 +103,11 @@ export async function unlinkPlayerGame(formData: FormData): Promise<void> {
 }
 
 // ---- running a map
+
+async function startAnyway(runId: string): Promise<Outcome> {
+  const online = await onlineGames();
+  return startRun(runId, true, (id) => id !== null && online.has(id));
+}
 
 /** `do` is load, restart, start, anyway or stop. Who may, and whether it is possible right now, is checked here and in packages/mod. */
 export async function runMap(formData: FormData): Promise<void> {
@@ -120,7 +130,7 @@ export async function runMap(formData: FormData): Promise<void> {
     what === 'load' ? await loadMap(matchMap.id, actor.userId)
     : what === 'restart' ? await loadMap(matchMap.id, actor.userId, true)
     : what === 'start' ? await startRun(runId)
-    : what === 'anyway' ? await startRun(runId, true)
+    : what === 'anyway' ? await startAnyway(runId)
     : what === 'stop' ? await stopRun(runId)
     : { ok: false, error: 'Nothing to do.' };
   if (!done.ok) failBack(back, done.error);

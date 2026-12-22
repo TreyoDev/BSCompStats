@@ -1,6 +1,7 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { WebSocket } from 'ws';
-import { fromServer, type FromServer, type State } from '@bscs/mod';
+import { BATCH_WINDOW, fromServer, replayAnswer, writePlayBatch, type FromServer, type PlayBatch, type ReplayAnswer, type State } from '@bscs/mod';
 
 /**
  * A game without the game. It does what PROTOCOL.md asks of the mod, so it is
@@ -11,6 +12,20 @@ export interface Song {
   /** When its first note played, on this game's own clock. */
   began: number | null;
   ended: number | null;
+}
+
+const place = (x: number, y: number, z: number) => ({ position: [x, y, z] as [number, number, number], rotation: [0, 0, 0, 1] as [number, number, number, number] });
+const sample = readFileSync(new URL('../../../packages/mod/protocol/examples/replay.bsor', import.meta.url));
+
+/** The example replay, as if of this map by this player. */
+export function makeReplay(hash: string, score: number, playerId = String(Math.random()).slice(2).padEnd(17, '0').slice(0, 17)): Buffer {
+  const b = Buffer.from(sample);
+  const at = b.indexOf('76561190000000001');
+  b.write(playerId, at, 'latin1');
+  const mapHash = /[0-9A-F]{40}/.exec(b.toString('latin1'))!;
+  b.write(hash.toUpperCase(), mapHash.index, 'latin1');
+  b.writeInt32LE(score, b.indexOf('ExpertPlus') + 'ExpertPlus'.length);
+  return b;
 }
 
 export class FakeGame {
@@ -33,6 +48,20 @@ export class FakeGame {
   score = 800_000;
   failNoFail = false;
   autoReconnect = true;
+  /** 1: a mod from before the live picture and replays. */
+  protocol = 2;
+  /** The live picture of the song it is in or was in last: every batch of it, in memory. */
+  picture: { runId: string; batches: Uint8Array[] } | null = null;
+  /** Real ones close a batch every 250 ms; songs here are short. */
+  batchMs = 40;
+  /** Frames in a batch. 300 make it nearly as large as one may be. */
+  frames = 2;
+  /** What this connection was asked for, and how far it has been told its batches came. */
+  private sending: { next: number; confirmed: number } | null = null;
+  /** Whether it sends its replays. */
+  uploads = false;
+  replays = new Map<string, Buffer>();
+  answers: ReplayAnswer[] = [];
   private closed = false;
   private timers = new Set<NodeJS.Timeout>();
   private saidState = '';
@@ -48,11 +77,12 @@ export class FakeGame {
     this.ws = ws;
     ws.on('open', () => {
       this.say({
-        type: 'hello', protocol: 1, mod: { version: '0.1.0', platform: 'pc', gameVersion: '1.40.8' }, account: this.account,
+        type: 'hello', protocol: this.protocol, mod: { version: '0.1.0', platform: 'pc', gameVersion: '1.40.8' }, account: this.account,
         fresh: this.fresh, runId: this.song && !this.song.ended ? this.song.runId : this.loaded, unsent: this.disk.unsent.map((r) => r.runId),
       });
       this.fresh = false;
       this.saidState = '';
+      this.sending = null;
       for (const r of this.disk.unsent) this.say(r);
     });
     ws.on('message', (raw) => this.hear(fromServer.parse(JSON.parse(String(raw)))));
@@ -110,10 +140,70 @@ export class FakeGame {
       this.ws?.close();
     }
     if (m.type === 'unlinked') this.disk.key = null;
-    if (m.type === 'ack') this.disk.unsent = this.disk.unsent.filter((r) => r.id !== m.id);
+    if (m.type === 'ack') {
+      this.disk.unsent = this.disk.unsent.filter((r) => r.id !== m.id);
+      if (this.uploads) void this.sendReplays();
+    }
+    if (m.type === 'live.send' && m.runId === this.picture?.runId) {
+      this.sending = m.next === null ? null : { next: m.next, confirmed: m.next };
+      this.sendPicture();
+    }
+    if (m.type === 'live.have' && m.runId === this.picture?.runId && this.sending) {
+      this.sending.confirmed = Math.max(this.sending.confirmed, m.next);
+      this.sendPicture();
+    }
     if (m.type === 'state') {
       this.state = m;
       this.act();
+    }
+  }
+
+  private sendPicture() {
+    const s = this.sending;
+    while (s && this.ws?.readyState === WebSocket.OPEN && s.next < this.picture!.batches.length && s.next < s.confirmed + BATCH_WINDOW) this.ws.send(this.picture!.batches[s.next++]!);
+  }
+
+  private record(song: Song) {
+    const picture = (this.picture = { runId: song.runId, batches: [] as Uint8Array[] });
+    this.sending = null;
+    let from = 0;
+    const close = (end: PlayBatch['end']) => {
+      const seq = picture.batches.length;
+      const to = Math.max(from, (Date.now() - song.began!) / 1000);
+      picture.batches.push(writePlayBatch({
+        runId: song.runId, seq, last: end !== null, at: Date.now(), from, to, fps: 90, end,
+        begin: seq ? null : { mod: { version: '0', platform: 'pc', gameVersion: '1.40.8' }, hash: this.hashNow(), difficulty: 'ExpertPlus', mode: 'Standard', modifiers: ['NF'], startedAt: song.began!, leftHanded: false, height: 1.7, jumpDistance: 18, environment: 'DefaultEnvironment', colors: null },
+        poses: Array.from({ length: this.frames }, (_, i) => ({ time: from + ((to - from) * i) / this.frames, head: place(0, 1.7, 0), left: place(-0.3, 1, 0.4), right: place(0.3, 1, 0.4) })),
+        notes: [], walls: [], heights: [], pauses: [],
+        numbers: [{ time: to, score: seq * 115, maxSoFar: seq * 115 + 1, combo: seq, misses: 0, energy: 1, multiplier: 8, progress: 0, failed: false }],
+      }));
+      from = to;
+      this.sendPicture();
+      this.say({ type: 'live', runId: song.runId, songTime: to, score: seq * 115, maxSoFar: seq * 115 + 1, combo: seq, misses: 0 });
+    };
+    const next = () => this.after(this.batchMs, () => { if (this.song === song) { close(null); next(); } });
+    next();
+    this.closePicture = (how) => close({ end: how });
+  }
+  private closePicture: (how: 'clear' | 'quit' | 'stopped') => void = () => {};
+  private hashNow = () => this.state?.match?.maps.find((m) => m.id === this.state!.run?.mapId)?.hash ?? this.hash;
+
+  /** One try at everything on disk, as PROTOCOL.md has it: asked first, only "kept" and "not-kept" end it. */
+  async sendReplays() {
+    for (const [runId, bytes] of this.replays) {
+      if (this.song || this.disk.unsent.some((r) => r.runId === runId)) continue;
+      const said = async (method: 'GET' | 'PUT', body?: Buffer) => {
+        const res = await fetch(`${this.url.replace('ws:', 'http:').replace(/\/ws$/, '')}/replays/${runId}`, {
+          method, body: body && new Uint8Array(body), headers: { authorization: `Bearer ${this.disk.key}`, ...(body ? { 'x-sha256': createHash('sha256').update(body).digest('hex') } : {}) },
+        });
+        const answer = replayAnswer.parse(await res.json());
+        this.answers.push(answer);
+        if (answer.status === 'kept' || answer.status === 'not-kept') this.replays.delete(runId);
+        return answer.status;
+      };
+      try {
+        if ((await said('GET')) === 'wanted') await said('PUT', bytes);
+      } catch { /* later */ }
     }
   }
 
@@ -167,6 +257,7 @@ export class FakeGame {
       if (this.song !== song) return;
       song.began = Date.now();
       this.songs.push(song);
+      this.record(song);
       this.progress(song.runId, 'playing');
       this.after(this.songMs, () => this.song === song && this.end('clear'));
     });
@@ -182,9 +273,11 @@ export class FakeGame {
       this.songs.push(song);
       return this.progress(song.runId, 'left');
     }
-    const map = this.state!.match!.maps.find((m) => m.id === this.state!.run?.mapId);
+    this.closePicture(how);
+    const hash = this.hashNow();
+    if (how !== 'stopped') this.replays.set(song.runId, makeReplay(hash, this.failNoFail ? Math.round(this.score / 2) : this.score));
     const result = {
-      type: 'result', id: randomUUID(), runId: song.runId, end: how, hash: map?.hash ?? this.hash, score: this.score, maxScore: this.maxScore,
+      type: 'result', id: randomUUID(), runId: song.runId, end: how, hash, score: this.score, maxScore: this.maxScore,
       shownScore: this.failNoFail ? Math.round(this.score / 2) : this.score, failed: this.failNoFail, goodCuts: 700, badCuts: 1, misses: 2, maxCombo: 300,
       songTime: this.songMs / 1000, startedAt: song.began, endedAt: song.ended,
     };

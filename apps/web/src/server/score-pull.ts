@@ -176,7 +176,8 @@ export function choose(target: PullTarget, runs: PlayerRuns[]): PullResult {
  * is fielded on. The score is what the run scored; for a fail that is the
  * points it had when it ended, which is what the player scored in the match.
  *
- * A score someone typed in is theirs to change: a pull never overwrites one.
+ * A score someone typed in is theirs to change, and one from the game itself is
+ * the match's: a pull never overwrites either.
  * Returns the players actually written.
  */
 function hasNoFail(modifiers: string): boolean {
@@ -198,7 +199,7 @@ export async function writeRuns(
   chosen: ReadonlyArray<{ playerId: string; run: PulledRun }>,
 ): Promise<string[]> {
   const typed = await prisma.matchMapAttempt.findMany({
-    where: { matchMapId: target.matchMapId, attempt: target.attempt, source: { in: ['MANUAL', 'TA'] } },
+    where: { matchMapId: target.matchMapId, attempt: target.attempt, source: { in: ['MANUAL', 'TA', 'MOD'] } },
     select: { teamId: true, playerId: true },
   });
   const isTyped = (teamId: string, playerId: string) => typed.some((t) => t.teamId === teamId && t.playerId === playerId);

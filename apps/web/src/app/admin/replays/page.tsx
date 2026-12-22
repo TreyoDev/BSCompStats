@@ -4,7 +4,7 @@ import { prisma } from '@bscs/db';
 import { ConfirmButton } from '@/components/confirm-button';
 import { LocalDate, LocalTime } from '@/components/local-time';
 import { Badge, Button, Empty, PageHeader, Panel } from '@/components/ui';
-import { deleteReplay, setStoreReplays } from '@/server/replay-actions';
+import { deleteReplay, setModAllowed, setStoreReplays } from '@/server/replay-actions';
 import { keptReplayLinks } from '@/server/replays';
 import { realUser } from '@/server/session';
 
@@ -19,7 +19,7 @@ export default async function AdminReplaysPage({ searchParams }: { searchParams:
   const page = Math.max(1, Math.floor(Number((await searchParams).page)) || 1);
 
   const [tournaments, sums, total, replays] = await Promise.all([
-    prisma.tournament.findMany({ orderBy: { createdAt: 'desc' }, select: { id: true, slug: true, name: true, storeReplays: true, owner: { select: { name: true } } } }),
+    prisma.tournament.findMany({ orderBy: { createdAt: 'desc' }, select: { id: true, slug: true, name: true, storeReplays: true, modAllowed: true, owner: { select: { name: true } } } }),
     prisma.replayFile.groupBy({ by: ['tournamentId'], where: { deletedAt: null }, _count: true, _sum: { bytes: true } }),
     prisma.replayFile.count({ where: { deletedAt: null } }),
     prisma.replayFile.findMany({
@@ -44,7 +44,7 @@ export default async function AdminReplaysPage({ searchParams }: { searchParams:
         <p className="rounded-md bg-amber-500/12 px-3 py-2 text-sm text-amber-200">This site has no folder for replays (REPLAY_DIR), so none are kept yet.</p>
       )}
 
-      <Panel title="Tournaments" subtitle="Only site admins can change this. Off for every new tournament. Replays also need “Record replays in TA” on the tournament's TA page." flush>
+      <Panel title="Tournaments" subtitle="Only site admins can change this. Both are off for every new tournament. The mod: One Fifteen shows its matches in the players' games, and its organisers link games to players and run maps. TournamentAssistant's replays also need “Record replays in TA” on the tournament's TA page." flush>
         <ul className="divide-y divide-edge">
           {tournaments.map((t) => {
             const u = used.get(t.id);
@@ -52,7 +52,8 @@ export default async function AdminReplaysPage({ searchParams }: { searchParams:
               <li key={t.id} className="flex flex-wrap items-center gap-3 px-4 py-2.5 text-sm">
                 <div className="min-w-0 flex-1">
                   <Link href={`/t/${t.slug}`} className="font-medium hover:underline">{t.name}</Link>{' '}
-                  {t.storeReplays && <Badge tone="accent">Keeping replays</Badge>}
+                  {t.storeReplays && <Badge tone="accent">Keeping replays</Badge>}{' '}
+                  {t.modAllowed && <Badge tone="accent">Mod</Badge>}
                   <p className="text-xs text-muted">
                     {t.owner.name ?? 'Unnamed user'} · {u ? `${u.count} replays, ${size(u.bytes)}` : 'none kept'}
                   </p>
@@ -61,6 +62,11 @@ export default async function AdminReplaysPage({ searchParams }: { searchParams:
                   <input type="hidden" name="tournamentId" value={t.id} />
                   <input type="hidden" name="on" value={String(!t.storeReplays)} />
                   <Button type="submit" variant="ghost">{t.storeReplays ? 'Stop keeping' : 'Keep replays'}</Button>
+                </form>
+                <form action={setModAllowed}>
+                  <input type="hidden" name="tournamentId" value={t.id} />
+                  <input type="hidden" name="on" value={String(!t.modAllowed)} />
+                  <Button type="submit" variant="ghost">{t.modAllowed ? 'Stop the mod' : 'Allow the mod'}</Button>
                 </form>
               </li>
             );
@@ -86,7 +92,7 @@ export default async function AdminReplaysPage({ searchParams }: { searchParams:
                         (r.matchName ?? 'Not of a match')
                       )}
                       {(r.attempt ?? 1) > 1 && ` (run ${r.attempt})`} · {r.tournamentName} · <LocalDate at={r.recordedAt.toISOString()} /> <LocalTime at={r.recordedAt.toISOString()} /> · {size(r.bytes)} ·{' '}
-                      {r.source === 'BL' ? 'BeatLeader' : 'TA'}
+                      {r.source === 'BL' ? 'BeatLeader' : r.source === 'MOD' ? 'One Fifteen' : 'TA'}
                       {(r.endType === 'FAIL' || r.endType === 'QUIT') && ` · ${r.endType.toLowerCase()}`}
                     </p>
                   </div>

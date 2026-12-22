@@ -8,12 +8,13 @@ const WORDS: Record<string, string> = {
   playing: 'playing', finished: 'finished', failed: 'could not load it', left: 'left the song', lost: 'gone',
 };
 const PHASES: Record<string, string> = { loading: 'Loading', entering: 'Getting ready', playing: 'Playing', done: 'Played', stopped: 'Stopped' };
+const points = (n: number) => n.toLocaleString('en-US');
 const button = 'inline-flex h-8 items-center rounded-lg border border-edge bg-raised/60 px-3 text-xs font-medium text-ink transition hover:border-faint';
 const main = 'inline-flex h-8 items-center rounded-lg bg-note-blue px-3 text-xs font-semibold text-white transition hover:brightness-110';
 
 /** One map of a match, in the players' games: load it for everyone, start it, stop it. For organisers. */
 export function ModRun({
-  matchMapId, mapName, lineup, playerName, runs, scoresClosed, isNext,
+  matchMapId, mapName, lineup, playerName, runs, scoresClosed, matchOver, isNext,
 }: {
   matchMapId: string;
   mapName: string;
@@ -21,13 +22,17 @@ export function ModRun({
   playerName: (id: string) => string;
   runs: MatchRuns;
   scoresClosed: boolean;
+  matchOver: boolean;
   isNext: boolean;
 }) {
   const run = runs.newest.get(matchMapId);
   // nobody here plays with the mod: nothing to show
   if (!run && (scoresClosed || !lineup.some((id) => runs.linked.has(id)))) return null;
   const open = run != null && ['loading', 'entering', 'playing'].includes(run.phase);
-  const waitedFor = run?.players.filter((p) => !p.waived && p.state !== (run.phase === 'loading' ? 'loaded' : 'ready')) ?? [];
+  if (matchOver && !open) return null;
+  const waited = run?.players.filter((p) => !p.waived) ?? [];
+  // the same rule as startRun's: ready, and connected to hear the start
+  const waitedFor = waited.filter((p) => p.state !== (run?.phase === 'loading' ? 'loaded' : 'ready') || !p.deviceId || !runs.onlineGames.has(p.deviceId));
   const press = (what: string, label: string, className = button, question?: string) => (
     <form action={runMap}>
       <input type="hidden" name="matchMapId" value={matchMapId} />
@@ -45,17 +50,19 @@ export function ModRun({
         <span className="ml-auto flex flex-wrap gap-2">
           {!open && !scoresClosed && (!run || run.phase === 'stopped') && press('load', 'Load map', isNext ? main : button)}
           {run?.phase === 'loading' && press('start', 'Start', waitedFor.length ? button : main)}
-          {(run?.phase === 'loading' || run?.phase === 'entering') && waitedFor.length > 0 && waitedFor.length < run.players.length &&
+          {(run?.phase === 'loading' || run?.phase === 'entering') && waitedFor.length > 0 && waitedFor.length < waited.length &&
             press('anyway', 'Start without them', button, `Start ${mapName} without ${waitedFor.map((p) => playerName(p.playerId)).join(', ')}?\n\nThey do not play this time.`)}
-          {open && press('stop', 'Stop', button, `Stop ${mapName} for everyone?\n\nWhoever is in the song leaves it, and nothing from this start counts.`)}
+          {open && press('stop', 'Stop', button, `Stop ${mapName} for everyone?\n\nWhoever is in the song leaves it${scoresClosed ? '. The scores are final and stay.' : ', and nothing from this start counts.'}`)}
           {run && !scoresClosed && run.phase !== 'stopped' &&
-            press('restart', 'Restart', button, `Restart ${mapName}?\n\nEveryone loads it again and plays it from the beginning. Scores from this start are taken back.`)}
+            press('restart', 'Restart', button, `Restart ${mapName}?\n\nEveryone loads it again and plays it from the beginning. Every score of this go is taken back, typed ones too.`)}
         </span>
       </div>
       <ul className="grid gap-x-4 gap-y-1 sm:grid-cols-2">
         {(run && (open || run.phase === 'done') ? run.players.map((p) => p.playerId) : [...new Set(lineup)]).map((id) => {
           const p = open || run?.phase === 'done' ? run?.players.find((x) => x.playerId === id) : undefined;
-          const online = runs.online.has(id);
+          const online = p?.deviceId && open ? runs.onlineGames.has(p.deviceId) : runs.online.has(id);
+          const refused = p?.notCounted ? (p.result as { shownScore?: number; failed?: boolean } | null) : null;
+          const other = run && runs.other(matchMapId, id, run.attempt);
           return (
             <li key={id} className="flex min-w-0 items-baseline gap-2">
               <span aria-hidden className={online ? 'text-green-300' : 'text-faint'}>●</span>
@@ -64,6 +71,8 @@ export function ModRun({
                 {!online && p?.state !== 'finished' ? (runs.linked.has(id) ? 'not connected' : 'no game linked') : p ? (p.waived && open ? 'left out' : (WORDS[p.state] ?? p.state)) : 'connected'}
                 {p?.error ? `: ${p.error}` : ''}
                 {p?.notCounted ? `. Not counted: ${p.notCounted}` : ''}
+                {refused?.shownScore ? ` They had ${points(refused.shownScore)}${refused.failed ? ', failed' : ''}.` : ''}
+                {other ? `. ${other.source === 'TA' ? 'TournamentAssistant' : 'The mod'} also reported ${points(other.failed ? Math.round(other.score / 2) : other.score)}${other.failed ? ', failed' : ''}. That does not count.` : ''}
               </span>
             </li>
           );
