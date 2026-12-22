@@ -1,0 +1,12 @@
+<bg xmlns:xsi='http://www.w3.org/2001/XMLSchema-instance' xsi:noNamespaceSchemaLocation='https://monkeymanboy.github.io/BSML-Docs/BSMLSchema.xsd'>
+  <vertical id='linking' child-control-height='true' child-expand-height='false' child-align='MiddleCenter' spacing='4' pref-width='110'>
+    <text text='Who is playing?' font-size='6' align='Center'/>
+    <text id='code' text='' font-size='16' align='Center'/>
+    <text id='explain' text='' font-size='4' align='Center' word-wrapping='true'/>
+  </vertical>
+  <vertical id='room' spacing='1' pad-top='1' child-control-height='true' child-expand-height='false' child-align='UpperCenter'>
+    <text id='heading' text='' font-size='6' align='Center' word-wrapping='false' overflow-mode='Ellipsis'/>
+    <text id='status' text='' font-size='4' align='Center' word-wrapping='false' overflow-mode='Ellipsis'/>
+    <list id='maps' visible-cells='7' cell-size='8.5' expand-cell='true' list-width='110' show-scrollbar='true' select-cell='picked'/>
+  </vertical>
+</bg>
