@@ -30,15 +30,12 @@ export function PoolBoardTable({
   const board = { maps, teams };
   const keyOf = (teamId: string | null) => teamId ?? 'unassigned';
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
-  // "rank": everyone in one list, best average first. "teams": the spreadsheet's layout.
+  // "rank": every player in one list. "teams": in their teams. Both best first, by average or by the map tapped.
   const [view, setView] = useState<'teams' | 'rank'>('rank');
-  // A map the list is sorted by instead. Tapping it again, or "By average", goes back.
+  // A map to sort by instead of the average, in either view. Tapping it again goes back.
   const [sortMap, setSortMap] = useState<string | null>(null);
   const sorted = sortMap == null ? null : (board.maps.find((m) => m.leaderboardId === sortMap) ?? null);
-  const sortBy = (id: string) => {
-    setSortMap((current) => (current === id ? null : id));
-    setView('rank');
-  };
+  const sortBy = (id: string) => setSortMap((current) => (current === id ? null : id));
   const toggle = (key: string) =>
     setCollapsed((current) => {
       const next = new Set(current);
@@ -114,6 +111,15 @@ export function PoolBoardTable({
   const tiers = sorted
     ? [{ played: -1, label: '', rows: [...allRows].sort((a, b) => onMap(b) - onMap(a)).map((row) => ({ row })) }]
     : rankTiers(allRows, board.maps.length);
+  // Teams best first, and the players in each: by average, or on the map tapped. No score goes last.
+  const best = (a: number | null, b: number | null) => (b ?? -1) - (a ?? -1);
+  const teamRank = (rows: typeof allRows) => (sortMap ? teamMean(rows, sortMap) : teamMean(rows));
+  const ranked = board.teams
+    .map((team) => ({
+      ...team,
+      rows: [...team.rows].sort((a, b) => (sortMap ? onMap(b) - onMap(a) : 0) || best(a.meanAcc, b.meanAcc)),
+    }))
+    .sort((a, b) => Number(a.teamId == null) - Number(b.teamId == null) || best(teamRank(a.rows), teamRank(b.rows)));
   // One list with nobody missing a map needs no heading over it.
   const tierHeads = !sorted && tiers.length > 1;
   const teamColor = new Map(board.teams.flatMap((t) => t.rows.map((r) => [r.playerId, t.color] as const)));
@@ -122,23 +128,20 @@ export function PoolBoardTable({
     <div>
       <ReplayModal />
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2 px-3 pt-3 text-sm sm:px-4">
-        <div className="inline-flex overflow-hidden rounded-lg border border-edge-strong" role="group" aria-label="Order of the board">
+        <div className="inline-flex overflow-hidden rounded-lg border border-edge-strong" role="group" aria-label="Rank players or teams">
           {(
             [
-              ['rank', 'By average'],
-              ['teams', 'By team'],
+              ['rank', 'Players'],
+              ['teams', 'Teams'],
             ] as const
           ).map(([value, label]) => {
-            const active = view === value && !sorted;
+            const active = view === value;
             return (
               <button
                 key={value}
                 type="button"
                 aria-pressed={active}
-                onClick={() => {
-                  setView(value);
-                  setSortMap(null);
-                }}
+                onClick={() => setView(value)}
                 className={`h-9 px-3 font-bold ${active ? 'bg-ink text-surface' : 'text-muted hover:bg-raised hover:text-ink'}`}
               >
                 {label}
@@ -157,15 +160,15 @@ export function PoolBoardTable({
             <span className="sr-only">Go back to the average</span>
           </button>
         ) : (
-          <span className="text-xs text-muted">Tap a map to sort by it.</span>
+          <span className="text-xs text-muted">Best average first. Tap a map to rank by it.</span>
         )}
       </div>
 
       <PhoneBoard
         maps={board.maps}
         groups={
-          view === 'teams' && !sorted
-            ? board.teams.map((t) => ({ key: keyOf(t.teamId), label: t.teamName, color: t.color, rows: t.rows }))
+          view === 'teams'
+            ? ranked.map((t) => ({ key: keyOf(t.teamId), label: t.teamName, color: t.color, rows: t.rows }))
             : tiers.map((t) => ({ key: String(t.played), label: tierHeads ? t.label : '', color: null, rows: t.rows.map((r) => r.row) }))
         }
         strength={strength}
@@ -187,7 +190,7 @@ export function PoolBoardTable({
           </tr>
         </thead>
 
-        {view === 'teams' && board.teams.map((team) => {
+        {view === 'teams' && ranked.map((team) => {
           const ink = teamInk(team.color, team.rows[0]?.teamColorSecondary);
           const key = keyOf(team.teamId);
           const isCollapsed = collapsed.has(key);
@@ -195,19 +198,17 @@ export function PoolBoardTable({
           return (
             <tbody key={team.teamId ?? 'unassigned'}>
               <tr>
-                <td
-                  colSpan={board.maps.length + 1}
-                  className="border-y border-edge p-0"
-                  style={{
-                    background: `linear-gradient(90deg, ${teamWash(team.color, 0.85)}, ${teamWash(team.color, 0.15)} 55%, transparent)`,
-                  }}
+                <th
+                  scope="rowgroup"
+                  className="sticky left-0 z-10 border-y border-edge p-0 text-left"
+                  style={{ background: `linear-gradient(${teamWash(team.color, 0.6)}, ${teamWash(team.color, 0.6)}), var(--color-panel)` }}
                 >
                   <button
                     type="button"
                     onClick={() => toggle(key)}
                     aria-expanded={!isCollapsed}
                     title={isCollapsed ? `Show ${team.teamName}'s players` : `Hide ${team.teamName}'s players`}
-                    className="sticky left-0 inline-flex items-center gap-2 px-4 py-1.5 text-xs font-bold"
+                    className="flex w-full items-center gap-2 px-3 py-2 text-left text-[13px] font-bold leading-tight"
                     style={{ color: ink, borderLeft: `3px solid ${team.color}` }}
                   >
                     <span
@@ -217,15 +218,26 @@ export function PoolBoardTable({
                       ▶
                     </span>
                     <OwnLogo logo={team.rows[0]?.teamLogo} size={18} />
-                    {team.teamName}
-                    <span className="font-normal normal-case tracking-normal text-faint">
-                      {team.rows.length} players
-                    </span>
+                    <span className="min-w-0">{team.teamName}</span>
                   </button>
-                </td>
+                </th>
+                {board.maps.map((map) => {
+                  const mean = teamMean(team.rows, map.leaderboardId);
+                  const active = sortMap === map.leaderboardId;
+                  return (
+                    <td
+                      key={map.leaderboardId}
+                      className={`border-y border-edge px-1 text-center text-[13px] font-bold ${active || !sorted ? '' : 'text-muted'}`}
+                      style={{ background: teamWash(team.color, active ? 0.7 : 0.25) }}
+                      title={`${team.teamName} on ${map.name}: the mean of its players' scores`}
+                    >
+                      {mean != null ? pct(mean) : <span className="text-faint">—</span>}
+                    </td>
+                  );
+                })}
                 <td
                   className="border-y border-edge px-3 text-right font-head text-[15px]"
-                  style={{ color: ink }}
+                  style={{ color: ink, background: teamWash(team.color, 0.25) }}
                   title={`${team.teamName}'s average: the mean of its players' averages`}
                 >
                   {average != null ? pct(average) : <span className="text-faint">—</span>}
@@ -303,9 +315,10 @@ function MapHeader({ map, active, onSort }: { map: BoardMap; active: boolean; on
   );
 }
 
-/** A team's average: the mean of its players' averages, those with a score. */
-function teamMean(rows: PoolBoard['teams'][number]['rows']): number | null {
-  const played = rows.map((r) => r.meanAcc).filter((a): a is number => a != null);
+/** A team's average: the mean of its players' averages, or of their scores on one map. Players without one are left out. */
+function teamMean(rows: PoolBoard['teams'][number]['rows'], map?: string): number | null {
+  const played = rows
+    .map((r) => (map ? r.cells.find((c) => c.leaderboardId === map)?.acc : r.meanAcc)).filter((a): a is number => a != null);
   return played.length ? played.reduce((a, b) => a + b, 0) / played.length : null;
 }
 
@@ -346,7 +359,7 @@ function PhoneBoard({
         ))}
       </div>
       {groups.map((group) => {
-        const average = teamMean(group.rows);
+        const average = teamMean(group.rows, sortMap ?? undefined);
         return (
         <section key={group.key}>
           {group.label && (
@@ -356,7 +369,7 @@ function PhoneBoard({
                 <span className="min-w-0 flex-1">{group.label}</span>
                 {group.color && average != null && (
                   <span className="shrink-0 font-normal text-muted">
-                    Team average <span className="ml-1 font-head text-ink">{pct(average)}</span>
+                    {sortMap ? 'Map average' : 'Team average'} <span className="ml-1 font-head text-ink">{pct(average)}</span>
                   </span>
                 )}
               </span>
