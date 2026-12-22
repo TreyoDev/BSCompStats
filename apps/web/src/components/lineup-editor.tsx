@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { saveLineup } from '@/server/match-actions';
 import type { MatchScore } from '@/server/matches';
 import { goName } from '@/lib/goes';
+import { RunReplay } from './run-replay';
 import { Avatar, Button, pct, num, teamInk } from './ui';
 
 /**
@@ -24,6 +25,7 @@ export function LineupEditor({
   doubleFails = false,
   canEdit,
   canOverride,
+  canDeleteReplays = false,
   hidden,
   ruleBreaks,
   reveal,
@@ -46,6 +48,8 @@ export function LineupEditor({
   doubleFails?: boolean;
   canEdit: boolean;
   canOverride: boolean;
+  /** Site admins only. */
+  canDeleteReplays?: boolean;
   /** The rules this saved lineup was pushed through in spite of, if any. */
   ruleBreaks?: string;
   /** Set when this team's lineup is being kept from the viewer; says why. */
@@ -171,22 +175,12 @@ export function LineupEditor({
         })}
       </div>
 
-      {!hidden && scores.some((s) => s.replayUrl) && (
-        <p className="mt-1.5 flex flex-wrap gap-x-3 gap-y-1 px-1 text-[11px]">
-          {scores
-            .filter((s) => s.replayUrl)
-            .map((s) => (
-              <a
-                key={s.playerId}
-                href={s.replayUrl!}
-                target="_blank"
-                rel="noreferrer noopener"
-                className="text-accent underline decoration-accent/40 underline-offset-2 hover:decoration-accent"
-              >
-                ▶ {s.playerName}&apos;s replay
-              </a>
-            ))}
-        </p>
+      {!hidden && scores.some((s) => s.replayUrl || s.replay) && (
+        <div className="mt-1.5 flex flex-wrap gap-x-3 gap-y-1 px-1">
+          {scores.map((s) => (
+            <RunReplay key={s.playerId} run={s} label={`${s.playerName}'s replay`} canDelete={canDeleteReplays} />
+          ))}
+        </div>
       )}
 
       {forced && !hidden && (

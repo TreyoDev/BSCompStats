@@ -27,6 +27,8 @@ WORKDIR /app
 RUN apk add --no-cache libc6-compat openssl
 ENV NODE_ENV=production
 RUN addgroup -g 1001 -S nodejs && adduser -S worker -u 1001
+# A fresh volume mounted here takes this folder's owner, so the worker can write to it.
+RUN mkdir -p /replays && chown 1001:1001 /replays
 
 COPY --from=build --chown=worker:nodejs /app/node_modules ./node_modules
 COPY --from=build --chown=worker:nodejs /app/packages ./packages

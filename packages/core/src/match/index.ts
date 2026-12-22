@@ -7,3 +7,4 @@ export * from './points.js';
 export * from './scoring.js';
 export * from './pull.js';
 export * from './ta.js';
+export * from './replays.js';

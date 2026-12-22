@@ -16,6 +16,10 @@ const schema = z.object({
     .transform((v) => v !== 'false'),
   SCORE_POLL_INTERVAL_SECONDS: z.coerce.number().int().positive().default(300),
   BEATLEADER_CONCURRENCY: z.coerce.number().int().positive().default(4),
+  /** Where kept replays go (tournaments a site admin allowed it for). Unset: none are kept. */
+  REPLAY_DIR: z.string().trim().optional().transform((v) => v || undefined),
+  /** Stop keeping replays while the disk has less than this left. */
+  REPLAY_MIN_FREE_GB: z.coerce.number().nonnegative().default(5),
   DISCORD_WEBHOOK_URL: z.string().optional(),
 });
 

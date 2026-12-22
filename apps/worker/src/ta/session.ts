@@ -30,6 +30,7 @@ import {
 } from 'moons-ta-client';
 import { getPublisher } from '../bus.js';
 import { log } from '../log.js';
+import { followRecordings } from '../replays/ta.js';
 import { ctl } from './patched.js';
 import { noteJoined, noteLeft } from './room-entry.js';
 import { FreeRoom } from './room.js';
@@ -136,6 +137,11 @@ export class TaSession {
     this.row = row;
     this.options = parseTaOptions(row.options);
     if (tournamentChanged && this.ta.isConnected) void this.enterTournament();
+  }
+
+  /** The sign-in TA serves its files for. */
+  get token(): string | null {
+    return this.row.token;
   }
 
   get ready(): boolean {
@@ -271,6 +277,8 @@ export class TaSession {
       // not when it is for one of our maps and could not be taken.
       if (taken.includes(true) || taken.every((t) => t === null)) void this.confirm(finished);
     });
+
+    followRecordings(this);
 
     try {
       const response = await ta.connect(this.row.host, String(this.row.port));

@@ -9,6 +9,7 @@ import { syncProfiles } from './profiles.js';
 import { syncScoreSaber } from './scoresaber.js';
 import { syncAttempts } from './attempts.js';
 import { startTa, stopTa } from './ta/index.js';
+import { startReplays, stopReplays } from './replays/index.js';
 
 /**
  * The ingestion worker.
@@ -156,6 +157,7 @@ async function main(): Promise<void> {
 
   // Connections to TournamentAssistant for the tournaments that have one set up.
   await startTa();
+  startReplays();
 
   if (!config.ENABLE_SCORE_SYNC) {
     log.info('score syncing disabled - TournamentAssistant only');
@@ -179,6 +181,7 @@ async function main(): Promise<void> {
     log.info(`${signal} received, shutting down`);
     if (pollTimer) clearInterval(pollTimer);
     await socket.stop();
+    stopReplays();
     await stopTa();
     await subscriber.quit();
     await closeBus();

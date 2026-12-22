@@ -60,6 +60,15 @@ the whole score; with the No Fail modifier instead the game halves it and the si
 full or halved by the tournament's "Count a failed run double" rule, the same as a BeatLeader or typed score. TA
 qualifiers, webhooks and bot tokens are left to TA's own app. The worker holds the TA connection, so it must be running. See [docs/api.md](docs/api.md#ta-mode) for what an overlay or script sees.
 
+**Replays of match runs, kept here.** A site admin can allow a tournament to keep its replays (**Replays** in the top
+bar; off for every new tournament, and its own organisers cannot switch it on). With "Record replays in TA" also on,
+every recording a game sends TA is copied onto this server's disk and put on the match run it is of. Anyone who may
+see the match can watch and download it; only a site admin can delete it, and nothing expires. Where TA left none,
+BeatLeader's replay is kept instead, but only if it is provably the same play: same player, map, difficulty and score,
+played between that run's start and finish. Any doubt means no replay. About 10 MB each, since a recording carries the
+song. They are files, not database rows: back up the `replays` volume (`REPLAYS_VOLUME`) as well as the database.
+TA's own files (`.tarf`) play in the site's viewer once that viewer can open them (`REPLAY_VIEWER_TARF`).
+
 **Teams and players as the stream shows them.** On the Teams page a team gets a logo: the default star, the MSU
 Esports shield, or an uploaded picture (PNG, JPEG, WebP, GIF or SVG, 1 MB at most; kept in the database, so a
 backup has it and no file volume is needed). Under each player, "On stream" holds the replays they want shown

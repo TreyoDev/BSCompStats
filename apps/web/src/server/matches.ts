@@ -15,9 +15,10 @@ import {
   type LineupInput,
   type ValidationResult,
 } from './match-helpers';
-import { mapResult, readTaStatus, type CountedRun, type MapResult, type Scoring, type TaStatus } from '@bscs/core/match';
+import { linkIsThisRun, mapResult, readTaStatus, replayOfRun, type CountedRun, type MapResult, type Scoring, type TaStatus } from '@bscs/core/match';
 import { perfectAccOf, scoringOf, tallyMaps } from './match-summary';
 import { shownAs, tournamentAliases, type Aliases } from './aliases';
+import { keptReplayLinks, type KeptReplayLinks } from './replays';
 
 /** Everything the match room needs, assembled in one place. */
 
@@ -146,8 +147,13 @@ export interface MatchScore {
   endType: string | null;
   /** They failed; No Fail halved it. Counted doubled back only under `scoring.doubleFails`. */
   failed: boolean;
-  /** BeatLeader's replay viewer for the run, where there is one. */
+  /**
+   * Plays this run in a replay viewer. Only ever a replay of what was played
+   * in the match, never another run of the player's: null when that is not certain.
+   */
   replayUrl: string | null;
+  /** The same replay as the site keeps it; null when it keeps none. */
+  replay: KeptReplayLinks | null;
 }
 
 export interface TeamView {
@@ -246,6 +252,11 @@ export async function loadMatch(matchId: string): Promise<MatchView | null> {
           lineups: { include: { slots: { orderBy: { slot: 'asc' }, include: { player: true } } } },
           attempts: { include: { player: { select: { name: true } } }, orderBy: { attempt: 'asc' } },
           startRequestedBy: { select: { id: true, name: true } },
+          taRuns: { orderBy: { createdAt: 'desc' }, select: { taMatchId: true, attempt: true, createdAt: true } },
+          replayFiles: {
+            where: { deletedAt: null },
+            select: { id: true, source: true, playerId: true, attempt: true, taMatchId: true, endType: true, score: true, recordedAt: true },
+          },
         },
       },
     },
@@ -335,6 +346,15 @@ export async function loadMatch(matchId: string): Promise<MatchView | null> {
       const run = attempts.find(
         (a) => a.teamId === teamId && a.playerId === counted.playerId && a.attempt === counted.attempt,
       )!;
+      const taRun = matchMap!.taRuns.find((r) => r.attempt === run.attempt);
+      const kept = replayOfRun(matchMap!.replayFiles, run, taRun?.taMatchId ?? null);
+      const team = teamId === match.teamAId ? match.teamA : match.teamB;
+      const replay = kept && keptReplayLinks(kept, { isPublic: match.tournament.isPublic, sabers: teamSabers(team.color, team.colorSecondary) });
+      const linked = linkIsThisRun({
+        ...run,
+        taStartedAt: taRun?.createdAt ?? null,
+        map: { ...matchMap!, replaysCalled: matchMap!.replayCalledByTeamIds.length },
+      });
       return {
         playerId: counted.playerId,
         playerName: aliases.get(counted.playerId)?.nickname || run.player.name,
@@ -346,7 +366,8 @@ export async function loadMatch(matchId: string): Promise<MatchView | null> {
         endType: run.endType,
         failed: run.failed,
         misses: run.misses,
-        replayUrl: replayViewer(run),
+        replayUrl: replay?.watch ?? (linked ? `https://replay.beatleader.com/?link=${encodeURIComponent(run.replayUrl!)}` : null),
+        replay,
       };
     };
     const scores: Record<string, MatchScore[]> = {};
@@ -514,16 +535,6 @@ export function buildPickBanContext(
     playedPoolMapIds: (match.maps ?? []).filter((m) => m.scoresClosedAt != null).map((m) => m.poolMapId),
     matchClosed: match.state === 'COMPLETE',
   };
-}
-
-/**
- * BeatLeader's web replay viewer for a match run. It plays a score by its id,
- * or any run from the link to its .bsor - which is all a fail has.
- */
-function replayViewer(run: { beatLeaderScoreId: number | null; replayUrl: string | null }): string | null {
-  if (run.beatLeaderScoreId) return `https://replay.beatleader.com/?scoreId=${run.beatLeaderScoreId}`;
-  if (run.replayUrl) return `https://replay.beatleader.com/?link=${encodeURIComponent(run.replayUrl)}`;
-  return null;
 }
 
 export {

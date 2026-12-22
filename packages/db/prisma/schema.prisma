@@ -180,6 +180,7 @@ model Player {
   runs         Attempt[]
   profile      PlayerProfile?
   tournamentEntries TournamentPlayer[]
+  replayFiles       ReplayFile[]
 
   @@index([userId])
   @@index([name])
@@ -529,6 +530,11 @@ model Tournament {
   /// still can. Null: not locked.
   replaysLockedAt DateTime?
 
+  /// The site keeps every replay played in this tournament's matches (ReplayFile).
+  /// They take up the site's own disk, so only a site admin may switch it on:
+  /// never the tournament's own staff. See server/replay-actions.
+  storeReplays Boolean @default(false)
+
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
@@ -543,6 +549,7 @@ model Tournament {
   apiKeys   ApiKey[]
   apiKeyScopes ApiKeyTournament[]
   taLink    TaLink?
+  replayFiles  ReplayFile[]
 
   @@index([ownerId])
 }
@@ -962,6 +969,8 @@ model MatchMap {
 
   lineups  Lineup[]
   attempts MatchMapAttempt[]
+  taRuns      TaRun[]
+  replayFiles ReplayFile[]
 
   @@unique([matchId, order])
   @@index([matchId])
@@ -1045,6 +1054,69 @@ model MatchMapAttempt {
   /// Per team: a player rostered on both sides has their run counted for each.
   @@unique([matchMapId, teamId, playerId, attempt])
   @@index([matchMapId])
+}
+
+/// One start of a match map in TournamentAssistant. Every start makes its own TA
+/// match, and TA's recordings name that match, so this row says exactly which
+/// map and run a recording is of - also after a restart of the worker, and
+/// after the TA match itself is gone.
+model TaRun {
+  /// The TA match's guid.
+  taMatchId  String   @id
+  matchMapId String
+  matchMap   MatchMap @relation(fields: [matchMapId], references: [id], onDelete: Cascade)
+  attempt    Int
+  /// Just before the map was loaded for the players: nobody can have played this run earlier.
+  createdAt  DateTime @default(now())
+
+  @@index([matchMapId, attempt])
+}
+
+/// A replay kept on the site's own disk, in tournaments with `storeReplays`.
+///
+/// Nothing here goes away with the match or the tournament: only a site admin
+/// deletes a replay. The names are copied so a kept replay still says what it was.
+model ReplayFile {
+  /// Random, and the only way to a replay outside its match page.
+  id           String      @id @default(uuid())
+  tournamentId String?
+  tournament   Tournament? @relation(fields: [tournamentId], references: [id], onDelete: SetNull)
+  /// Null: played in the tournament's TA room outside a match, or the match has been deleted.
+  matchMapId   String?
+  matchMap     MatchMap?   @relation(fields: [matchMapId], references: [id], onDelete: SetNull)
+  playerId     String?
+  player       Player?     @relation(fields: [playerId], references: [id], onDelete: SetNull)
+  /// Which run of the map, as MatchMapAttempt.attempt.
+  attempt      Int?
+
+  /// "TA": recorded by TournamentAssistant (.tarf). "BL": BeatLeader's of the same run (.bsor).
+  source    String
+  taMatchId String?
+  /// TA's own id for it, where TA keeps it too. Kept after a delete, so it is not fetched again.
+  taGuid    String? @unique
+  /// How the run ended: CLEAR, FAIL, QUIT, or INCOMPLETE where the recording was cut off.
+  endType   String
+  /// The score in the file (halved by No Fail where the player died).
+  score     Int?
+
+  sha256     String
+  bytes      Int
+  recordedAt DateTime
+  createdAt  DateTime  @default(now())
+  /// Deleted by a site admin. The row stays so the same replay is not kept again; the worker removes the file.
+  deletedAt  DateTime?
+  /// The worker has removed the file.
+  removedAt  DateTime?
+
+  tournamentName String
+  matchName      String?
+  mapName        String
+  playerName     String
+
+  /// One replay per file and tournament, so the same one arriving twice is kept once.
+  @@unique([tournamentId, sha256])
+  @@index([matchMapId])
+  @@index([deletedAt, removedAt])
 }
 
 // ===========================================================================

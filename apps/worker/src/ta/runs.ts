@@ -22,6 +22,7 @@ import { dropLeftoverMatches } from './leftover.js';
 import { inRoom, leavingMatch, MATCH_GONE_SETTLE_MS, noteMatchGone, settleIn } from './room-entry.js';
 import { log } from '../log.js';
 import { ctl } from './patched.js';
+import { noteTaRun } from '../replays/ta-run.js';
 import type { TaSession } from './session.js';
 
 /** Redis channel the web app listens on for "this match changed" (see apps/web/src/lib/redis.ts). */
@@ -644,6 +645,7 @@ export class MapRuns {
       const match = made.details.oneofKind === 'createMatch' ? made.details.createMatch.match : undefined;
       if (made.type !== Response_ResponseType.Success || !match) throw new Error('TournamentAssistant would not make a match for these players.');
       run.taMatch = match.guid;
+      void noteTaRun(match.guid, run.matchMapId, run.attempt);
       await this.ta.setMatchMap(tournament, match.guid, { guid: crypto.randomUUID(), gameplayParameters: run.params });
       if (!this.current(run)) return void (await this.superseded(run));
 

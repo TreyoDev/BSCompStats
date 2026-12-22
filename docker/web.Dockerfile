@@ -55,6 +55,8 @@ ENV NODE_ENV=production
 ENV PORT=3000
 
 RUN addgroup -g 1001 -S nodejs && adduser -S nextjs -u 1001
+# A fresh volume mounted here takes this folder's owner, so the worker can write to it.
+RUN mkdir -p /replays && chown 1001:1001 /replays
 
 # Next's standalone output carries its own minimal node_modules.
 COPY --from=build --chown=nextjs:nodejs /app/apps/web/.next/standalone ./

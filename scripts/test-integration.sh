@@ -14,7 +14,10 @@ export APP_URL="http://127.0.0.1:${PORT}"
 export AUTH_SECRET="integration-tests-only-not-a-secret"
 export FIRST_USER_IS_ADMIN=false
 export ENABLE_LIVE_SOCKET=false
+export DEV_LOGIN=1   # next dev on this machine only: the replay tests press site admins' buttons
 export TEST_APP_URL="$APP_URL"
+export REPLAY_DIR="$(mktemp -d)"   # kept replays: the tests write some
+export REPLAY_MIN_FREE_GB=0
 export FIXTURE_FILE="$PWD/apps/web/test/.fixture.json"
 # OAuth is not configured: the tests act through API keys, exactly as an overlay would.
 unset DISCORD_CLIENT_ID DISCORD_CLIENT_SECRET BEATLEADER_CLIENT_ID BEATLEADER_CLIENT_SECRET
@@ -23,6 +26,7 @@ compose() { docker compose -f docker-compose.test.yml "$@"; }
 app_pid=""
 cleanup() {
   [ -n "$app_pid" ] && kill "$app_pid" 2>/dev/null || true
+  [ "${KEEP:-}" = 1 ] || rm -rf "$REPLAY_DIR"
   [ "${KEEP:-}" = 1 ] || compose down -v >/dev/null 2>&1 || true
 }
 trap cleanup EXIT
@@ -51,6 +55,6 @@ curl -sf "$APP_URL/api/health" >/dev/null || { echo "the app did not come up:"; 
 echo "== tests"
 npx vitest run --config apps/web/test/vitest.config.ts
 if [ "${KEEP:-}" = 1 ]; then
-  echo "Left running: app $APP_URL (pid $app_pid), keys in $FIXTURE_FILE. Stop with: kill $app_pid; docker compose -f docker-compose.test.yml down -v"
+  echo "Left running: app $APP_URL (pid $app_pid), keys in $FIXTURE_FILE, replays in $REPLAY_DIR. Stop with: kill $app_pid; docker compose -f docker-compose.test.yml down -v"
   app_pid=""
 fi

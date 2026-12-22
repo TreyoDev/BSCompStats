@@ -43,6 +43,11 @@ export async function SiteHeader() {
               Users
             </Link>
           )}
+          {isAdmin && (
+            <Link href="/admin/replays" className="hidden h-9 items-center rounded-lg px-3 hover:bg-raised hover:text-ink sm:inline-flex">
+              Replays
+            </Link>
+          )}
           {user && (
             <Link href="/account/api-keys" className="hidden rounded-lg px-3 py-1.5 hover:bg-raised hover:text-ink sm:block">
               API keys

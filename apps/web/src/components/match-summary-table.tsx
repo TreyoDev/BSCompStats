@@ -1,4 +1,5 @@
 import type { MatchView } from '@/server/matches';
+import { RunReplay } from './run-replay';
 import { Badge, DifficultyChip, MapCover, pct, teamInk } from './ui';
 
 type Team = MatchView['teamA'];
@@ -45,7 +46,8 @@ export function MatchSummaryTable({
           const name = team.players.find((p) => p.id === playerId)?.name ?? 'Player';
           const s = scores.find((x) => x.playerId === playerId);
           return (
-            <li key={playerId} className="flex items-baseline justify-between gap-2 text-xs">
+            <li key={playerId} className="text-xs">
+              <div className="flex items-baseline justify-between gap-2">
               <span className="min-w-0 truncate" title={name}>
                 {name}
               </span>
@@ -81,6 +83,8 @@ export function MatchSummaryTable({
                   '—'
                 )}
               </span>
+              </div>
+              {s && <RunReplay run={s} />}
             </li>
           );
         })}

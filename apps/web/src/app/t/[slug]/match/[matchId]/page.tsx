@@ -43,6 +43,7 @@ import { RenameForm } from '@/components/rename-form';
 import { renameMatch } from '@/server/rename-actions';
 import { LineupEditor } from '@/components/lineup-editor';
 import { goName } from '@/lib/goes';
+import { RunReplay } from '@/components/run-replay';
 import { MatchSummaryTable } from '@/components/match-summary-table';
 import { PullScores } from '@/components/pull-scores';
 import { CalculatorButton } from '@/components/calculator-button';
@@ -665,6 +666,7 @@ export default async function MatchPage({
                                   : 'Not set yet. Hidden until both teams have set every map.'
                             }
                             canEdit={canSeeLineup(team.id) && can(actor, 'SET_LINEUP', { teamId: team.id })}
+                            canDeleteReplays={actor.globalRole === 'ADMIN'}
                             canOverride={can(actor, 'OVERRIDE_RULES', { teamId: team.id })}
                             ruleBreaks={canSeeLineup(team.id) ? planned.ruleBreaks[team.id] : undefined}
                             reveal={
@@ -677,7 +679,7 @@ export default async function MatchPage({
                       </div>
 
                       {Object.values(planned.goes).some((g) => g.length > 1) && (
-                        <RunsBreakdown match={match} planned={planned} visible={canSeeLineup} />
+                        <RunsBreakdown match={match} planned={planned} visible={canSeeLineup} canDeleteReplays={actor.globalRole === 'ADMIN'} />
                       )}
 
                       {/* Scores and replays */}
@@ -1094,10 +1096,12 @@ function RunsBreakdown({
   match,
   planned,
   visible,
+  canDeleteReplays,
 }: {
   match: MatchView;
   planned: MatchView['plannedMaps'][number];
   visible: (teamId: string) => boolean;
+  canDeleteReplays: boolean;
 }) {
   const points = match.scoring.mode === 'MATCH_POINTS';
   const goCount = Math.max(1, ...Object.values(planned.goes).map((g) => g.length));
@@ -1141,6 +1145,9 @@ function RunsBreakdown({
                             <span className={`min-w-0 truncate ${isCounted ? 'text-ink' : ''}`}>
                               {r.playerName}
                               {isCounted && <span className="ml-1 text-[10px] font-semibold uppercase text-accent">counted</span>}
+                            </span>
+                            <span className="ml-auto">
+                              <RunReplay run={r} canDelete={canDeleteReplays} />
                             </span>
                             <span className="shrink-0 tabular">
                               {r.points != null && <span className="mr-1.5">{r.points.toFixed(2)}</span>}

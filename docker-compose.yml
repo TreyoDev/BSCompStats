@@ -74,6 +74,7 @@ services:
       NODE_ENV: production
       DATABASE_URL: postgresql://${POSTGRES_USER:-bscs}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-bscompstats}?schema=public
       REDIS_URL: redis://redis:6379
+      REPLAY_DIR: /replays
       # Next's standalone server binds to $HOSTNAME, which Docker sets to the
       # container id - so it listened on the container's own IP only and the
       # healthcheck below, which dials 127.0.0.1, was refused every time.
@@ -81,6 +82,9 @@ services:
       # Auth.js refuses every request in production ("UntrustedHost") unless it
       # is told which host it is serving. Trust exactly the configured one.
       AUTH_URL: ${APP_URL:-http://localhost:3000}
+    volumes:
+      # Kept replays. The worker writes and removes them; the site only hands them out.
+      - ${REPLAYS_VOLUME:-replays}:/replays:ro
     ports:
       - '${WEB_PORT:-3000}:3000'
     depends_on:
@@ -107,6 +111,9 @@ services:
       NODE_ENV: production
       DATABASE_URL: postgresql://${POSTGRES_USER:-bscs}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-bscompstats}?schema=public
       REDIS_URL: redis://redis:6379
+      REPLAY_DIR: /replays
+    volumes:
+      - ${REPLAYS_VOLUME:-replays}:/replays
     depends_on:
       postgres:
         condition: service_healthy
@@ -134,5 +141,6 @@ services:
 volumes:
   postgres-data:
   redis-data:
+  replays:
   caddy-data:
   caddy-config:

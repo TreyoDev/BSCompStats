@@ -36,19 +36,20 @@ export function saberSettings(sabers: Sabers | null | undefined): Record<string,
  * Null where there is neither a score id nor a file.
  */
 export function replayHref(
-  replay: { scoreId?: number | null; file?: string | null },
+  replay: { scoreId?: number | null; file?: string | null; /** The file is a TA recording: only our own viewer opens one. */ tarf?: boolean },
   options: { sabers?: Sabers | null; embed?: boolean; base?: string | null } = {},
 ): string | null {
   if (!replay.scoreId && !replay.file) return null;
   const base = options.base === undefined ? viewerBase() : options.base;
   if (!base) {
+    if (replay.tarf) return null;
     return replay.scoreId
       ? `https://replay.beatleader.com/?scoreId=${replay.scoreId}`
       : `https://replay.beatleader.com/?link=${encodeURIComponent(replay.file!)}`;
   }
   const q = new URLSearchParams();
   if (replay.scoreId) q.set('scoreIdBL', String(replay.scoreId));
-  else q.set('replayUrl', replay.file!);
+  else q.set(replay.tarf ? 'tarfPath' : 'replayUrl', replay.file!);
   if (options.embed) {
     q.set('hideUI', 'true');
     q.set('autoplay', 'true');

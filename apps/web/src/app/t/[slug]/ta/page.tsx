@@ -75,6 +75,7 @@ export default async function TaPage({
       id: true,
       name: true,
       taModeDefault: true,
+      storeReplays: true,
       taLink: { select: { enabled: true, host: true, port: true, token: true, tokenName: true, tokenUserId: true, signedInBy: true, taTournamentName: true, options: true } },
     },
   });
@@ -335,7 +336,10 @@ export default async function TaPage({
                 Only useful with TA qualifiers. Qualifiers here run on BeatLeader, so leave it off.
               </Toggle>
               <Toggle tournamentId={tournament.id} setting="replayRecording" on={state.tournament.replayRecording} label="Record replays in TA">
-                TA keeps a replay file of every song played in the tournament. They are listed at the bottom of this page.
+                TA keeps a replay file of every song played in the tournament. They are listed at the bottom of this page.{' '}
+                {tournament.storeReplays
+                  ? 'While this is on, this site also keeps its own copy for good, and shows it on the match page.'
+                  : 'This site does not keep copies for this tournament: a site admin can allow it.'}
               </Toggle>
               {state.tournament.replayRecording && (
                 <form action={taSetting} className="flex items-start gap-2">

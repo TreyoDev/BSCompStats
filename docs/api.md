@@ -67,7 +67,8 @@ The **match** object is what the match page shows:
 - `plannedMaps[]`: the maps to play, in order. Each has `matchMapId`, `pickedByTeamId`, `isTiebreaker`,
   `lineups`, `scores`, `replayCalledByTeamIds`, `scoresClosed`, `result` and `start` (TA mode, below). Each score
   says where it came from in `source`: `AUTO` (BeatLeader), `MANUAL` (typed in) or `TA`, and has `misses` where
-  the source said.
+  the source said. `replayUrl` plays that run in a replay viewer, and `replay` (`{ id, source, watch, download }`) is
+  the site's own copy; both are null unless the replay is of exactly this run.
 - `scoreboard`: `{ a, b }` maps won.
 
 With **blind lineups**, a team's lineup is left out until the page would show it to you: your own team's always,
