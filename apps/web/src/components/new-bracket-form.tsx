@@ -291,6 +291,8 @@ export function BracketPreview({ format, seeds }: { format: BracketFormat; seeds
       match: null,
       pool: null,
       ownPool: false,
+      scheduledAt: null,
+      playOrder: 0,
     }));
   }, [format, seeds]);
   const names = useMemo(() => nameSlots(slots), [slots]);

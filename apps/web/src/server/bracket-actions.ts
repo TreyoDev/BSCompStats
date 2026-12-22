@@ -308,3 +308,23 @@ export async function setRoundPool(formData: FormData): Promise<void> {
   await prisma.bracketNode.updateMany({ where, data: { poolId } });
   revalidatePath(`/t/${bracket.tournament.slug}/bracket/${bracketId}`);
 }
+
+/** Set when matches are played: one `time:<slot key>` field for each time that changed, an instant or empty for none. */
+export async function setBracketTimes(formData: FormData): Promise<void> {
+  const bracketId = String(formData.get('bracketId'));
+  const bracket = await prisma.bracket.findUnique({
+    where: { id: bracketId },
+    select: { tournamentId: true, tournament: { select: { slug: true } } },
+  });
+  if (!bracket) throw new Error('No such bracket.');
+  await staffFor(bracket.tournamentId);
+  const back = `/t/${bracket.tournament.slug}/bracket/${bracketId}`;
+  const times = [...formData.entries()]
+    .filter(([name]) => name.startsWith('time:'))
+    .map(([name, raw]) => ({ key: name.slice(5), at: String(raw) ? new Date(String(raw)) : null }));
+  if (times.some((t) => t.at && Number.isNaN(t.at.getTime()))) failBack(back, 'One of those times could not be read.');
+  await prisma.$transaction(
+    times.map(({ key, at }) => prisma.bracketNode.updateMany({ where: { bracketId, key }, data: { scheduledAt: at } })),
+  );
+  revalidatePath(back);
+}

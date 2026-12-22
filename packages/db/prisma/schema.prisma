@@ -1260,6 +1260,8 @@ model BracketNode {
   /// This slot's pool, when it differs from the bracket's (finals on a harder pool, say).
   poolId   String?
   pool     MapPool? @relation(fields: [poolId], references: [id], onDelete: SetNull)
+  /// When it is to be played. Null: not settled (a first-round time nobody has claimed yet).
+  scheduledAt DateTime?
 
   @@unique([bracketId, key])
   @@index([bracketId])

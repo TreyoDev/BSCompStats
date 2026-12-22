@@ -12,6 +12,7 @@ import {
   type Standing,
 } from '@bscs/core/bracket';
 import { tallyMaps } from './match-summary';
+import { playingOrder } from '@/lib/bracket-schedule';
 
 /**
  * A bracket as a page shows it: the shape resolved against the seeds and the
@@ -47,6 +48,10 @@ export interface BracketSlotView {
   pool: { id: string; name: string } | null;
   /** True when the slot names its own pool rather than using the bracket's. */
   ownPool: boolean;
+  /** When it is to be played (ISO), once that is settled. */
+  scheduledAt: string | null;
+  /** Its place in the order the matches are played in, 1 first (lib/bracket-schedule.ts). 0: never really played. */
+  playOrder: number;
 }
 
 export interface BracketView {
@@ -88,6 +93,7 @@ export async function loadBracket(bracketId: string): Promise<(BracketView & { t
           position: true,
           sources: true,
           winnerId: true,
+          scheduledAt: true,
           pool: { select: { id: true, name: true } },
           match: {
             select: {
@@ -163,8 +169,12 @@ export async function loadBracket(bracketId: string): Promise<(BracketView & { t
       match,
       pool: nodes[i]!.pool ?? bracket.pool,
       ownPool: nodes[i]!.pool != null,
+      scheduledAt: nodes[i]!.scheduledAt?.toISOString() ?? null,
+      playOrder: 0,
     };
   });
+  const played = playingOrder(slots.filter((s) => !s.passThrough));
+  for (const s of slots) s.playOrder = played.get(s.key) ?? 0;
 
   return {
     id: bracket.id,

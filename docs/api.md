@@ -35,7 +35,7 @@ turn, wrong step, the picked map hasn't been played yet) · **400** anything els
 | `GET /api/v1/me` | who the key acts as, and its limits |
 | `GET /api/v1/tournaments/:slug` | `{ tournament, matches, brackets, pools, teams }`: pick the match to follow. `teams` is every team entered, as shown on stream: `{ id, name, color, colorSecondary, logo, players: [{ id, name, avatar, replays }] }` (see `teamA` below) |
 | `GET /api/v1/matches/:matchId` | `{ match }`, everything about a match (below) |
-| `GET /api/v1/brackets/:bracketId` | `{ bracket }`: every slot with section, round, teams, state, winner and its match (maps won), plus standings |
+| `GET /api/v1/brackets/:bracketId` | `{ bracket }`: every slot with section, round, teams, state, winner its match (maps won), `scheduledAt` (ISO, or null) and `playOrder` (1 = played first), plus standings |
 | `GET /api/v1/tournaments/:slug/rehearsal?bracket=<id>` or `?pool=<id>` | what an overlay needs to rehearse a match without one being made: `{ tournament, brackets, pools, bracket, pool: { id, name, maps }, format, scoring, teams, pairings: [{ name, a, b }], runs }`. `pool.maps` and `teams` are as in a match (players with `beatLeaderId`, `replays`, `sabers`); `pairings` are the bracket's slots whose two teams are known (team ids), or the teams in pairs for a pool; `runs[poolMapId][playerId]` is that player's best known run on the map: `{ accuracy, replay, source }`, `replay` a BeatLeader score id or `null` (ScoreSaber runs have none). Neither parameter: the first bracket, else the first pool. Read-only |
 | `GET /api/v1/matches/:matchId/events` | server-sent events: `event: match` with the full match on connect and after every change; in TA mode also `event: live` while a song plays ([TA mode](#ta-mode)) |
 

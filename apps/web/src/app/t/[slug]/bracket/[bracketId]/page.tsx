@@ -8,13 +8,15 @@ import { can } from '@bscs/core/match';
 import { BRACKET_FORMAT_NAMES } from '@bscs/core/bracket';
 import { Button, FormError, PageHeader, Panel, inputClass, teamInk, teamWash } from '@/components/ui';
 import { ConfirmButton } from '@/components/confirm-button';
+import { BracketScheduleForm } from '@/components/bracket-schedule-form';
+import { LocalWhen } from '@/components/local-time';
 import { SlotMenu } from '@/components/slot-menu';
 import { RenameForm } from '@/components/rename-form';
 import { renameBracket } from '@/server/rename-actions';
 import { getActorOrAnonymous } from '@/server/session';
 import { loadBracket, type BracketSlotView, type BracketTeam, type BracketView } from '@/server/brackets';
 import { describeSide, layoutBracket, nameSlots } from '@/lib/bracket-layout';
-import { deleteBracket, setBracketPool, setBracketResult, setRoundPool, setSlotPool, startBracketMatch } from '@/server/bracket-actions';
+import { deleteBracket, setBracketPool, setBracketResult, setBracketTimes, setRoundPool, setSlotPool, startBracketMatch } from '@/server/bracket-actions';
 
 export const dynamic = 'force-dynamic';
 
@@ -86,6 +88,7 @@ export default async function BracketPage({
             ) : (
               'no pool set'
             )}
+            {bracket.slots.some((s) => s.scheduledAt) && ' · times are in your own time zone'}
           </>
         }
         actions={
@@ -163,6 +166,18 @@ export default async function BracketPage({
       )}
 
       {staff && (
+        <Panel title="Schedule">
+          {/* Keyed by what is saved, so a saved change is drawn afresh. */}
+          <BracketScheduleForm
+            key={bracket.slots.map((s) => s.scheduledAt ?? '').join()}
+            bracketId={bracket.id}
+            action={setBracketTimes}
+            rows={scheduleRows(bracket)}
+          />
+        </Panel>
+      )}
+
+      {staff && (
         <Panel title="Bracket settings">
           <div className="flex flex-wrap items-end gap-4">
             <form action={setBracketPool} className="flex items-end gap-2">
@@ -197,6 +212,23 @@ export default async function BracketPage({
       )}
     </div>
   );
+}
+
+/** The matches really played, in playing order, as the schedule form lists them. */
+function scheduleRows(bracket: BracketView) {
+  const names = nameSlots(bracket.slots).slots;
+  const byKey = new Map(bracket.slots.map((s) => [s.key, s]));
+  const seeds = new Set(bracket.teams.map((t) => t.seed));
+  return bracket.slots
+    .filter((s) => !s.passThrough)
+    .sort((a, b) => a.playOrder - b.playOrder)
+    .map((s) => ({
+      key: s.key,
+      name: names.get(s.key) ?? s.key,
+      teams: [s.teamA?.name ?? describeSide(s.sources.a, byKey, seeds, names), s.teamB?.name ?? describeSide(s.sources.b, byKey, seeds, names)].join(' vs '),
+      at: s.scheduledAt,
+      done: s.winnerId != null,
+    }));
 }
 
 function TeamName({ team }: { team: BracketTeam }) {
@@ -339,6 +371,11 @@ function SlotCard({
           {slot.ownPool && slot.pool ? ` · ${slot.pool.name}` : ''}
         </span>
         <span className="flex shrink-0 items-center gap-2">
+          {slot.scheduledAt && !slot.winnerId && (
+            <span className="text-muted">
+              <LocalWhen at={slot.scheduledAt} />
+            </span>
+          )}
           {slot.match && (
             <Link href={`/t/${slug}/match/${slot.match.id}`} className="text-accent hover:underline">
               {slot.match.state === 'COMPLETE' ? 'match →' : 'playing →'}
