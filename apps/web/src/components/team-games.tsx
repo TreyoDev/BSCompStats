@@ -8,10 +8,12 @@ import { LinkedGames } from './linked-games';
 export async function TeamGames({ teamId, players }: { teamId: string; players: Array<{ id: string; name: string }> }) {
   const [games, requests] = await Promise.all([gamesOf(players.map((p) => p.id)), openRequests()]);
   const choose = (
-    <select name="playerId" required defaultValue="" aria-label="Player" className={`${inputClass} w-auto`}>
+    <span className="w-44">
+    <select name="playerId" required defaultValue="" aria-label="Player" className={inputClass}>
       <option value="" disabled>Player…</option>
       {players.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
     </select>
+    </span>
   );
   return (
     <section className="mt-5 space-y-3 border-t border-edge pt-4 text-sm">
@@ -19,7 +21,7 @@ export async function TeamGames({ teamId, players }: { teamId: string; players: 
       <p className="text-xs text-muted">The One Fifteen mod shows a code in the game. Type it here to say whose game that is.</p>
       <form action={linkPlayerGame} className="flex flex-wrap items-center gap-2">
         <input type="hidden" name="teamId" value={teamId} />
-        <input name="code" required maxLength={12} placeholder="Code" autoComplete="off" autoCapitalize="characters" spellCheck={false} aria-label="Code" className={`${inputClass} w-32 uppercase tracking-widest`} />
+        <span className="w-32"><input name="code" required maxLength={12} placeholder="Code" autoComplete="off" autoCapitalize="characters" spellCheck={false} aria-label="Code" className={`${inputClass} uppercase tracking-widest`} /></span>
         {choose}
         <Button type="submit">Link</Button>
       </form>

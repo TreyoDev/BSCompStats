@@ -47,7 +47,7 @@ export async function SiteHeader() {
             </Link>
           )}
           {user && (
-            <Link href="/account/game" className="hidden rounded-lg px-3 py-1.5 hover:bg-raised hover:text-ink sm:block">
+            <Link href="/account/game" className="inline-flex h-10 items-center whitespace-nowrap rounded-lg px-2 hover:bg-raised hover:text-ink sm:h-9 sm:px-3">
               Your game
             </Link>
           )}

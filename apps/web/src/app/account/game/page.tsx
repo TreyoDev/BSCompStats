@@ -28,7 +28,7 @@ export default async function GamePage({ searchParams }: { searchParams: Promise
       )}
       <Panel title="Link a game" subtitle="Open One Fifteen in Beat Saber's menu: it shows a code">
         <form action={linkMyGame} className="flex flex-wrap items-center gap-3">
-          <input name="code" required maxLength={12} placeholder="ABC DEF" autoComplete="off" autoCapitalize="characters" spellCheck={false} aria-label="Code" className={`${inputClass} w-44 text-lg uppercase tracking-widest`} />
+          <span className="w-44"><input name="code" required maxLength={12} placeholder="ABC DEF" autoComplete="off" autoCapitalize="characters" spellCheck={false} aria-label="Code" className={`${inputClass} text-lg uppercase tracking-widest`} /></span>
           <Button type="submit">Link</Button>
         </form>
       </Panel>

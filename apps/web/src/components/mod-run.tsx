@@ -59,7 +59,7 @@ export function ModRun({
           return (
             <li key={id} className="flex min-w-0 items-baseline gap-2">
               <span aria-hidden className={online ? 'text-green-300' : 'text-faint'}>●</span>
-              <span className="truncate font-medium">{playerName(id)}</span>
+              <span className="max-w-[10rem] shrink-0 truncate font-medium">{playerName(id)}</span>
               <span className={p?.state === 'failed' || p?.notCounted ? 'text-red-300' : 'text-muted'}>
                 {!online && p?.state !== 'finished' ? (runs.linked.has(id) ? 'not connected' : 'no game linked') : p ? (p.waived && open ? 'left out' : (WORDS[p.state] ?? p.state)) : 'connected'}
                 {p?.error ? `: ${p.error}` : ''}
