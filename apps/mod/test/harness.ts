@@ -7,6 +7,7 @@ import { prisma } from '@bscs/db';
 import { MOD_CHANNEL, newDeviceKey, sha256 } from '@bscs/mod';
 import { startServer } from '../src/server.js';
 import { FakeGame, until } from './fake-game.js';
+import { makeGame } from './sim-game.js';
 
 /** Runs against a real Postgres and Redis, with the site's test tournament in them: scripts/test-mod.sh. */
 export const fixture = JSON.parse(readFileSync(process.env.FIXTURE_FILE!, 'utf8'));
@@ -28,7 +29,7 @@ export const url = () => `ws://127.0.0.1:${server.port}/mod/ws`;
 export const start = (port = 0) => startServer({ port, host: '127.0.0.1', redisUrl, filesDir });
 
 export function game(key: string | null, name = 'game', account?: { id: string; name: string }) {
-  const g = new FakeGame(url(), key, name, account);
+  const g = makeGame(FakeGame, url(), key, name, account);
   games.push(g);
   return g;
 }

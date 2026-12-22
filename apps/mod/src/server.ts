@@ -1,4 +1,5 @@
 import { createReadStream } from 'node:fs';
+import type { Socket } from 'node:net';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { Redis } from 'ioredis';
 import { WebSocketServer, type WebSocket } from 'ws';
@@ -294,6 +295,12 @@ export async function startServer(options: Options): Promise<{ port: number; sto
       res.end();
     });
   });
+  const sockets = new Set<Socket>();
+  http.on('connection', (s) => {
+    if (stopping) return void s.destroy();
+    sockets.add(s);
+    s.on('close', () => sockets.delete(s));
+  });
   const wss = new WebSocketServer({ noServer: true, maxPayload: 64 * 1024 });
 
   http.on('upgrade', (req, socket, head) => {
@@ -304,6 +311,8 @@ export async function startServer(options: Options): Promise<{ port: number; sto
     const key = keyFrom(req);
     void (async () => {
       const found = key && looksLikeDeviceKey(key) ? await deviceOf(key) : null;
+      // a game that came back just as we were leaving: it finds us again in a moment
+      if (stopping) return void socket.destroy();
       wss.handleUpgrade(req, socket, head, (ws) => {
         const c: Conn = {
           ws, ip, device: found && { id: found.id, playerId: found.playerId }, hadKey: key !== null, game: null, link: null,
@@ -413,10 +422,9 @@ export async function startServer(options: Options): Promise<{ port: number; sto
       clearInterval(everyQuarter);
       for (const c of conns) c.ws.close(1012, 'restarting');
       await new Promise((r) => setTimeout(r, 100));
-      for (const c of conns) c.ws.terminate();
+      for (const s of sockets) s.destroy();
       await Promise.allSettled([...conns].map((c) => c.queue));
       await refreshing?.catch(() => {});
-      http.closeAllConnections();
       await new Promise<void>((r) => http.close(() => r()));
       pub.disconnect();
       sub.disconnect();

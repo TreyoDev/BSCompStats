@@ -2,8 +2,10 @@
 # The One Fifteen server against fake games: throwaway Postgres + Redis, migrations, the fixture tournament, then
 # apps/mod/test. Every test file gets its own copy of the database, so they run side by side.
 #   scripts/test-mod.sh [who|playing|drops|crash|chaos ...]     who_2, who_3... are the same file again, at the same time
+# With a real mod's code instead of the pretend game: SIM="mono ../onefifteen-mod/build/sim/sim.exe" scripts/test-mod.sh
 set -euo pipefail
 cd "$(dirname "$0")/.."
+[ -z "${SIM:-}" ] || { SIM="${SIM/..\//$PWD/../}"; export SIM; }
 db() { echo "postgresql://bscs_test:bscs_test@127.0.0.1:55432/$1?schema=public&connection_limit=8"; }
 export DATABASE_URL="$(db bscs_test)" MOD_FILES_OFFLINE=1
 FIXTURE_FILE="$(mktemp)"; export FIXTURE_FILE

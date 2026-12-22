@@ -106,11 +106,12 @@ describe('who is who', () => {
     g.say({ type: 'nonsense' });
     g.ws!.send('{{{');
     await until('two errors', () => g.seen.filter((m) => m.type === 'error').length === 2);
-    g.say({ type: 'ping', t: 7 });
-    await until('pong', () => g.seen.some((m) => m.type === 'pong' && m.t === 7));
     const file = `http://127.0.0.1:${server.port}/mod/maps/${'a'.repeat(40)}.zip`;
     expect((await fetch(file)).status).toBe(401);
     expect((await fetch(file.replace('/mod/maps', '/mod/maps/..'), { headers: { authorization: `Bearer ${g.disk.key}` } })).status).toBe(404);
+    // and the connection is still good
+    g.say({ type: 'unlink' });
+    await until('unlinked', () => g.seen.some((m) => m.type === 'unlinked'));
   });
 });
 
