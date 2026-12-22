@@ -12,8 +12,11 @@ import { NewBracketForm } from '@/components/new-bracket-form';
 export const dynamic = 'force-dynamic';
 
 export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }): Promise<Metadata> {
-  const t = await prisma.tournament.findUnique({ where: { slug: (await params).slug }, select: { name: true, isPublic: true } });
-  return t?.isPublic ? { title: `Brackets - ${t.name}` } : {};
+  const { slug } = await params;
+  const t = await prisma.tournament.findUnique({ where: { slug }, select: { name: true, isPublic: true } });
+  if (!t?.isPublic) return {};
+  const title = `Brackets - ${t.name}`;
+  return { title, openGraph: { title, images: `/t/${slug}/opengraph-image` } };
 }
 
 /**

@@ -20,6 +20,12 @@ const nextConfig = {
   // BeatLeader's .bplist files embed a multi-megabyte cover image, and the
   // default 1 MB cap rejected them before the import's own 25 MB check ran.
   experimental: { serverActions: { bodySizeLimit: '25mb' } },
+  // Pages that went away long ago, still in old messages and bookmarks.
+  redirects: async () => [
+    { source: '/t/:slug/stats/:playerId', destination: '/t/:slug/teams', permanent: false },
+    { source: '/t/:slug/stats', destination: '/t/:slug', permanent: false },
+    { source: '/account', destination: '/account/api-keys', permanent: false },
+  ],
   eslint: { ignoreDuringBuilds: true },
 };
 

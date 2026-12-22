@@ -240,7 +240,7 @@ export default async function PoolPage({
               label="Runs shown"
               hint="BeatLeader shows every run - fails and quits included - only for players who show their stats publicly. For everyone else the board has their best clear alone."
             >
-              <Link href={`/t/${slug}/stats#runs`} className="underline decoration-faint underline-offset-2 hover:text-ink">
+              <Link href={`/t/${slug}/teams#runs`} className="underline decoration-faint underline-offset-2 hover:text-ink">
                 {board.data.runsKnownFor} of {board.data.playerCount}
               </Link>
             </Stat>

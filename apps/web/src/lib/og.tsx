@@ -1,4 +1,9 @@
-import type { ReactNode } from 'react';
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import type { CSSProperties, ReactNode } from 'react';
+import { prisma } from '@bscs/db';
+import { SHIELD } from '@/components/team-logo';
+import { onColor } from '@/components/ui';
 
 /**
  * Shared look for link-preview images (Discord, Slack, iMessage...).
@@ -19,26 +24,82 @@ export const OG_COLORS = {
   muted: '#bdbdbd',
   accent: '#6ea8ff',
   win: '#5fd787',
-  saberLeft: '#e8202f',
-  saberRight: '#2f7dff',
 };
 
-/** A team colour that reads on the dark card: dark ones are lifted toward white. */
-export function readable(hex: string): string {
-  const m = /^#?([0-9a-f]{6})$/i.exec(hex.trim());
-  if (!m) return OG_COLORS.ink;
-  const n = parseInt(m[1]!, 16);
-  const rgb = [(n >> 16) & 255, (n >> 8) & 255, n & 255];
-  const lum = rgb
-    .map((v) => {
-      const c = v / 255;
-      return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
-    })
-    .reduce((sum, c, i) => sum + c * [0.2126, 0.7152, 0.0722][i]!, 0);
-  if (lum >= 0.25) return `#${m[1]}`;
-  const lifted = rgb.map((v) => Math.round(v + (255 - v) * 0.55));
-  return `rgb(${lifted[0]}, ${lifted[1]}, ${lifted[2]})`;
+/** The heading face, as on the site. */
+export const HEAD: CSSProperties = { fontFamily: 'Dela Gothic One', fontWeight: 400 };
+
+/**
+ * Size and the site's own two faces, for every card. The files are the Latin part of each font
+ * (Dela Gothic One and M PLUS 1, both OFL), as TTF because Satori reads neither WOFF2 nor variable fonts;
+ * a character they lack is fetched by next/og.
+ */
+let fonts: Promise<{ name: string; data: Buffer; weight: 400 | 500 | 700; style: 'normal' }[]> | undefined;
+export async function ogOptions() {
+  const file = (name: string) => readFile(join(process.cwd(), 'public/fonts', name));
+  fonts ??= Promise.all([file('dela-gothic-one.ttf'), file('m-plus-1-500.ttf'), file('m-plus-1-700.ttf')]).then(([head, body, bold]) => [
+    { name: 'Dela Gothic One', data: head!, weight: 400 as const, style: 'normal' as const },
+    { name: 'M PLUS 1', data: body!, weight: 500 as const, style: 'normal' as const },
+    { name: 'M PLUS 1', data: bold!, weight: 700 as const, style: 'normal' as const },
+  ]);
+  return { ...OG_SIZE, fonts: await fonts };
 }
+
+/** A team's logo ready to draw: an uploaded picture from our own database, the MSU shield, or nothing if none is set. */
+export async function ogLogo(logo: string | null): Promise<string | null> {
+  if (!logo || logo === 'msu') return logo;
+  const id = /^\/api\/img\/([a-z0-9]{10,40})$/.exec(logo)?.[1];
+  if (!id) return loadImage(logo);
+  const upload = await prisma.upload.findUnique({ where: { id }, select: { mime: true, bytes: true } });
+  if (!upload || !['image/png', 'image/jpeg', 'image/svg+xml'].includes(upload.mime)) return null;
+  return `data:${upload.mime};base64,${Buffer.from(upload.bytes).toString('base64')}`;
+}
+
+/** Draws what `ogLogo` returned. */
+export function OgLogo({ logo, size, color }: { logo: string | null; size: number; color: string }) {
+  if (!logo) return null;
+  if (logo !== 'msu') return <img src={logo} width={size} height={size} style={{ objectFit: 'contain', marginRight: 14 }} />;
+  return (
+    <svg width={size} height={size} viewBox="-1 -1 466 541" style={{ marginRight: 14 }}>
+      <path d={SHIELD} fill={color} fillRule="evenodd" />
+    </svg>
+  );
+}
+
+/** A note, as teams are drawn on the site: solid in the team's colour, its arrow pointing at the other side. */
+export function OgNote({ color, arrow, children, style }: { color: string; arrow: 'down' | 'up'; children: ReactNode; style?: CSSProperties }) {
+  const on = onColor(color);
+  const tip = (
+    <svg width={76} height={30} viewBox="0 0 76 30">
+      <path d={arrow === 'down' ? 'M8 6 H68 L38 24 Z' : 'M8 24 H68 L38 6 Z'} fill={on} stroke={on} strokeWidth="6" strokeLinejoin="round" />
+    </svg>
+  );
+  return (
+    <div
+      style={{
+        display: 'flex',
+        flexDirection: 'column',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        flex: 1,
+        padding: '18px 24px',
+        borderRadius: 28,
+        border: '2px solid rgba(255,255,255,0.18)',
+        backgroundColor: color,
+        color: on,
+        ...style,
+      }}
+    >
+      {/* A gap the size of the arrow opposite it, so both sides' text sits level. */}
+      {arrow === 'down' ? tip : <div style={{ display: 'flex', height: 30 }} />}
+      {children}
+      {arrow === 'up' ? tip : <div style={{ display: 'flex', height: 30 }} />}
+    </div>
+  );
+}
+
+/** Pictures already fetched: map covers never change, and their server can take seconds. */
+const loaded = new Map<string, string>();
 
 /**
  * Fetch a remote image as a data URI, or null.
@@ -50,42 +111,31 @@ export function readable(hex: string): string {
  */
 export async function loadImage(url: string | null | undefined): Promise<string | null> {
   if (!url || !/^https:\/\//i.test(url)) return null;
+  // Waits three seconds at most; a slower one carries on loading and is there for the next picture.
+  const late = new Promise<null>((resolve) => setTimeout(resolve, 3000, null));
+  return loaded.get(url) ?? Promise.race([fetchImage(url), late]);
+}
+
+async function fetchImage(url: string): Promise<string | null> {
   try {
-    const response = await fetch(url, { signal: AbortSignal.timeout(1500) });
+    const response = await fetch(url, { signal: AbortSignal.timeout(20_000) });
     if (!response.ok) return null;
     const type = (response.headers.get('content-type') ?? '').split(';')[0]!.trim();
     if (type !== 'image/png' && type !== 'image/jpeg') return null;
     const bytes = Buffer.from(await response.arrayBuffer());
     if (bytes.byteLength > 1_500_000) return null;
-    return `data:${type};base64,${bytes.toString('base64')}`;
+    const image = `data:${type};base64,${bytes.toString('base64')}`;
+    if (loaded.size >= 200) loaded.delete(loaded.keys().next().value!);
+    loaded.set(url, image);
+    return image;
   } catch {
     return null;
   }
 }
 
-function Sabers({ size }: { size: number }) {
-  return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="none">
-      <rect width="24" height="24" rx="6" fill={OG_COLORS.raised} />
-      <path d="M7 17 17 7" stroke={OG_COLORS.saberLeft} strokeWidth="2.6" strokeLinecap="round" />
-      <path d="M7 7l10 10" stroke={OG_COLORS.saberRight} strokeWidth="2.6" strokeLinecap="round" />
-    </svg>
-  );
-}
-
-/** The card every preview shares: brand row, a coloured band, then the page's own content. */
-export function OgFrame({
-  eyebrow,
-  bandColors,
-  children,
-}: {
-  /** Small line beside the logo - usually the tournament's name. */
-  eyebrow?: string;
-  /** Team colours, drawn as a band across the top. */
-  bandColors?: string[];
-  children: ReactNode;
-}) {
-  const band = bandColors?.length ? bandColors : [OG_COLORS.accent];
+/** The card every preview shares: the logo and the event's name, then the page's own content. */
+export async function OgFrame({ eyebrow, status, children }: { eyebrow?: string; status?: string; children: ReactNode }) {
+  const logo = await readFile(join(process.cwd(), 'public/logo.svg'));
   return (
     <div
       style={{
@@ -93,29 +143,20 @@ export function OgFrame({
         height: '100%',
         display: 'flex',
         flexDirection: 'column',
+        padding: '36px 48px 40px',
         backgroundColor: OG_COLORS.surface,
-        backgroundImage: `radial-gradient(900px 420px at 12% -10%, rgba(139,123,255,0.22), transparent 60%), radial-gradient(800px 380px at 100% -10%, rgba(56,189,248,0.14), transparent 60%)`,
         color: OG_COLORS.ink,
-        fontFamily: 'sans-serif',
+        fontFamily: 'M PLUS 1',
+        fontWeight: 500,
       }}
     >
-      <div style={{ display: 'flex', height: 12 }}>
-        {band.map((color, i) => (
-          <div key={i} style={{ flex: 1, backgroundColor: color }} />
-        ))}
+      <div style={{ display: 'flex', alignItems: 'center', fontSize: 28 }}>
+        <img src={`data:image/svg+xml;base64,${logo.toString('base64')}`} width={48} height={48} />
+        <div style={{ display: 'flex', marginLeft: 16, ...HEAD }}>One Fifteen</div>
+        <div style={{ display: 'flex', flex: 1, marginLeft: 22, color: OG_COLORS.muted }}>{eyebrow ?? ''}</div>
+        {status ? <div style={{ display: 'flex', fontWeight: 700 }}>{status}</div> : null}
       </div>
-
-      <div style={{ display: 'flex', alignItems: 'center', padding: '36px 56px 0', fontSize: 28 }}>
-        <Sabers size={44} />
-        <div style={{ display: 'flex', marginLeft: 16, fontWeight: 700 }}>One Fifteen</div>
-        {eyebrow ? (
-          <div style={{ display: 'flex', marginLeft: 16, color: OG_COLORS.muted }}>· {eyebrow}</div>
-        ) : null}
-      </div>
-
-      <div style={{ display: 'flex', flexDirection: 'column', flex: 1, padding: '24px 56px 44px' }}>
-        {children}
-      </div>
+      <div style={{ display: 'flex', flexDirection: 'column', flex: 1, paddingTop: 26 }}>{children}</div>
     </div>
   );
 }
@@ -124,7 +165,7 @@ export function OgFrame({
 export function OgStat({ label, value }: { label: string; value: string }) {
   return (
     <div style={{ display: 'flex', flexDirection: 'column', marginRight: 48 }}>
-      <div style={{ display: 'flex', fontSize: 44, fontWeight: 700 }}>{value}</div>
+      <div style={{ display: 'flex', fontSize: 44, ...HEAD }}>{value}</div>
       <div style={{ display: 'flex', fontSize: 22, color: OG_COLORS.muted }}>{label}</div>
     </div>
   );

@@ -26,12 +26,14 @@ export async function generateMetadata({
 }: {
   params: Promise<{ slug: string; bracketId: string }>;
 }): Promise<Metadata> {
-  const { bracketId } = await params;
+  const { slug, bracketId } = await params;
   const b = await prisma.bracket.findUnique({
     where: { id: bracketId },
     select: { name: true, tournament: { select: { name: true, isPublic: true } } },
   });
-  return b?.tournament.isPublic ? { title: `${b.name} - ${b.tournament.name}` } : {};
+  if (!b?.tournament.isPublic) return {};
+  const title = `${b.name} - ${b.tournament.name}`;
+  return { title, openGraph: { title, images: `/t/${slug}/opengraph-image` } };
 }
 
 export default async function BracketPage({

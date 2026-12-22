@@ -1,6 +1,6 @@
 import { ImageResponse } from 'next/og';
 import { prisma } from '@bscs/db';
-import { OG_COLORS, OG_SIZE, OgFrame, OgStat } from '@/lib/og';
+import { HEAD, OG_COLORS, OG_SIZE, OgFrame, OgStat, ogOptions } from '@/lib/og';
 
 export const dynamic = 'force-dynamic';
 export const size = OG_SIZE;
@@ -15,22 +15,20 @@ export default async function Image() {
   ]);
 
   return new ImageResponse(
-    (
-      <OgFrame>
-        <div style={{ display: 'flex', flexDirection: 'column', flex: 1, justifyContent: 'center' }}>
-          <div style={{ display: 'flex', fontSize: 76, fontWeight: 800, letterSpacing: -2 }}>
-            Beat Saber tournaments, live
+    await OgFrame({
+      children: [
+        <div key="title" style={{ display: 'flex', flexDirection: 'column', flex: 1, justifyContent: 'center' }}>
+          <div style={{ display: 'flex', fontSize: 72, lineHeight: 1.1, ...HEAD }}>Beat Saber tournaments</div>
+          <div style={{ display: 'flex', marginTop: 20, fontSize: 34, color: OG_COLORS.muted }}>
+            Map pools, live scores, pick and ban, and match results.
           </div>
-          <div style={{ display: 'flex', marginTop: 16, fontSize: 32, color: OG_COLORS.muted }}>
-            Map pools, live scores, pick and ban, and matches scored straight from BeatLeader.
-          </div>
-        </div>
-        <div style={{ display: 'flex' }}>
+        </div>,
+        <div key="facts" style={{ display: 'flex' }}>
           <OgStat label={tournaments === 1 ? 'tournament' : 'tournaments'} value={String(tournaments)} />
           <OgStat label={matches === 1 ? 'match' : 'matches'} value={String(matches)} />
-        </div>
-      </OgFrame>
-    ),
-    size,
+        </div>,
+      ],
+    }),
+    await ogOptions(),
   );
 }

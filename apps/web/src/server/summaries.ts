@@ -30,12 +30,14 @@ export const getTournamentSummary = cache(async (slug: string) => {
       divisions: {
         select: {
           teams: {
-            where: { adHoc: false },
+            where: { adHoc: false, playerPool: false },
             orderBy: { name: 'asc' },
             select: {
               id: true,
               name: true,
               color: true,
+              colorSecondary: true,
+              logo: true,
               members: { orderBy: { order: 'asc' }, select: { role: true, player: { select: { id: true, name: true } } } },
             },
           },
@@ -186,8 +188,8 @@ export const getMatchSummary = cache(async (slug: string, matchId: string) => {
       teamBId: true,
       tournament: { select: { slug: true, name: true, isPublic: true } },
       pool: { select: { name: true } },
-      teamA: { select: { name: true, color: true, members: { where: { available: true }, orderBy: { order: 'asc' }, select: { player: { select: { name: true } } } } } },
-      teamB: { select: { name: true, color: true, members: { where: { available: true }, orderBy: { order: 'asc' }, select: { player: { select: { name: true } } } } } },
+      teamA: { select: { name: true, color: true, colorSecondary: true, logo: true, members: { where: { available: true }, orderBy: { order: 'asc' }, select: { player: { select: { name: true } } } } } },
+      teamB: { select: { name: true, color: true, colorSecondary: true, logo: true, members: { where: { available: true }, orderBy: { order: 'asc' }, select: { player: { select: { name: true } } } } } },
       maps: {
         orderBy: { order: 'asc' },
         select: {
@@ -222,8 +224,8 @@ export const getMatchSummary = cache(async (slug: string, matchId: string) => {
     status,
     tally,
     winnerName: winner?.name ?? null,
-    teamA: { name: m.teamA.name, color: m.teamA.color, players: m.teamA.members.map((x) => x.player.name) },
-    teamB: { name: m.teamB.name, color: m.teamB.color, players: m.teamB.members.map((x) => x.player.name) },
+    teamA: { name: m.teamA.name, color: m.teamA.color, colorSecondary: m.teamA.colorSecondary, logo: m.teamA.logo, players: m.teamA.members.map((x) => x.player.name) },
+    teamB: { name: m.teamB.name, color: m.teamB.color, colorSecondary: m.teamB.colorSecondary, logo: m.teamB.logo, players: m.teamB.members.map((x) => x.player.name) },
     maps: m.maps.map((x) => ({
       name: x.poolMap.leaderboard.map.name,
       cover: x.poolMap.leaderboard.map.coverImage,
@@ -237,6 +239,8 @@ export const getDraftSummary = cache(async (slug: string, draftId: string) => {
   const team = {
     name: true,
     color: true,
+    colorSecondary: true,
+    logo: true,
     members: { orderBy: { order: 'asc' }, select: { role: true, player: { select: { name: true } } } },
   } as const;
   const d = await prisma.draft.findUnique({
@@ -267,7 +271,7 @@ export const getDraftSummary = cache(async (slug: string, draftId: string) => {
       ? `Pick ${made + 1} of ${d.players.length}: ${captain(onTheClock)} to choose`
       : 'Draft complete';
 
-  const side = (s: typeof d.teamA) => ({ name: s.name, color: s.color, players: s.members.map((m) => m.player.name) });
+  const side = (s: typeof d.teamA) => ({ name: s.name, color: s.color, colorSecondary: s.colorSecondary, logo: s.logo, players: s.members.map((m) => m.player.name) });
   return {
     name: d.name,
     tournamentName: d.tournament.name,

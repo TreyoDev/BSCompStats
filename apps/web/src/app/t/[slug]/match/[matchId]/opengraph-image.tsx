@@ -1,5 +1,6 @@
 import { ImageResponse } from 'next/og';
-import { OG_COLORS, OG_SIZE, OgFrame, loadImage, readable } from '@/lib/og';
+import { matchColors, onColor } from '@/components/ui';
+import { HEAD, OG_COLORS, OG_SIZE, OgFrame, OgLogo, OgNote, loadImage, ogLogo, ogOptions } from '@/lib/og';
 import { getMatchSummary } from '@/server/summaries';
 import SiteImage from '../../../../opengraph-image';
 
@@ -16,71 +17,75 @@ export default async function Image({ params }: { params: Promise<Params> | Para
   if (!match) return SiteImage();
 
   const maps = match.maps.slice(0, 7);
-  const covers = await Promise.all(maps.map((m) => loadImage(m.cover)));
+  const [covers, logoA, logoB] = await Promise.all([
+    Promise.all(maps.map((m) => loadImage(m.cover))),
+    ogLogo(match.teamA.logo),
+    ogLogo(match.teamB.logo),
+  ]);
+  const [teamA, teamB] = matchColors(match.teamA, match.teamB);
   const started = match.tally.a + match.tally.b > 0 || match.state === 'COMPLETE';
 
-  const side = (team: typeof match.teamA, won: boolean, align: 'flex-start' | 'flex-end') => (
-    <div style={{ display: 'flex', flexDirection: 'column', flex: 1, alignItems: align }}>
-      <div style={{ display: 'flex', fontSize: 58, fontWeight: 800, letterSpacing: -1, color: readable(team.color) }}>
-        {team.name}
-      </div>
-      <div style={{ display: 'flex', fontSize: 22, color: OG_COLORS.muted, marginTop: 4, textAlign: align === 'flex-end' ? 'right' : 'left' }}>
-        {team.players.slice(0, 5).join(', ')}
-      </div>
-      {won ? (
-        <div style={{ display: 'flex', marginTop: 10, padding: '4px 14px', borderRadius: 999, fontSize: 22, fontWeight: 700, color: '#052e16', backgroundColor: OG_COLORS.win }}>
-          WINNER
-        </div>
-      ) : null}
-    </div>
-  );
-
-  return new ImageResponse(
-    (
-      <OgFrame eyebrow={match.tournamentName} bandColors={[match.teamA.color, match.teamB.color]}>
-        <div style={{ display: 'flex', alignItems: 'flex-start', marginTop: 8 }}>
-          {side(match.teamA, match.winnerName === match.teamA.name, 'flex-start')}
-          <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', padding: '0 28px' }}>
-            <div style={{ display: 'flex', fontSize: started ? 104 : 56, fontWeight: 800, letterSpacing: -2, color: started ? OG_COLORS.ink : OG_COLORS.muted }}>
-              {started ? `${match.tally.a} - ${match.tally.b}` : 'vs'}
+  const side = (team: typeof teamA, logo: string | null, score: number, arrow: 'down' | 'up') => {
+    return (
+      <OgNote color={team.color} arrow={arrow}>
+        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', width: '100%' }}>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: 96 }}>
+            <OgLogo logo={logo} size={64} color={onColor(team.color)} />
+            <div style={{ display: 'flex', maxWidth: logo ? 400 : 470, textAlign: 'center', fontSize: team.name.length > 22 ? 34 : team.name.length > 9 ? 40 : 52, lineHeight: 1.15, ...HEAD }}>
+              {team.name}
             </div>
-            <div style={{ display: 'flex', fontSize: 22, color: OG_COLORS.muted }}>{started ? 'maps won' : match.poolName}</div>
           </div>
-          {side(match.teamB, match.winnerName === match.teamB.name, 'flex-end')}
+          {started ? (
+            <div style={{ display: 'flex', fontSize: 128, lineHeight: 1.1, ...HEAD }}>{score}</div>
+          ) : (
+            <div style={{ display: 'flex', marginTop: 16, fontSize: 26, fontWeight: 700, textAlign: 'center' }}>{team.players.slice(0, 5).join(', ')}</div>
+          )}
         </div>
+      </OgNote>
+    );
+  };
 
-        <div style={{ display: 'flex', flex: 1, alignItems: 'flex-end', justifyContent: 'space-between' }}>
-          <div style={{ display: 'flex' }}>
-            {maps.map((map, i) => (
-              <div
-                key={i}
-                style={{
-                  display: 'flex',
-                  width: 132,
-                  height: 132,
-                  marginRight: 12,
-                  borderRadius: 18,
-                  overflow: 'hidden',
-                  border: `2px solid ${map.isTiebreaker ? '#ffa06b' : OG_COLORS.edge}`,
-                  backgroundColor: OG_COLORS.raised,
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  fontSize: 15,
-                  color: OG_COLORS.muted,
-                  textAlign: 'center',
-                  padding: covers[i] ? 0 : 6,
-                }}
-              >
-                {covers[i] ? <img src={covers[i]!} width={132} height={132} style={{ objectFit: 'cover' }} /> : map.name.slice(0, 20)}
-              </div>
-            ))}
+  const status = match.state === 'COMPLETE' ? (match.winnerName ? 'Final' : 'Drawn') : match.state === 'PLAYING' ? 'In play' : 'Pick and ban';
+  return new ImageResponse(
+    await OgFrame({
+      eyebrow: match.tournamentName,
+      status,
+      children: [
+        <div key="sides" style={{ display: 'flex', flex: 1 }}>
+          {side(teamA, logoA, match.tally.a, 'down')}
+          <div style={{ display: 'flex', width: 20 }} />
+          {side(teamB, logoB, match.tally.b, 'up')}
+        </div>,
+        <div key="maps" style={{ display: 'flex', alignItems: 'center', marginTop: 24, height: 104 }}>
+          {maps.map((map, i) => (
+            <div key={i} style={{ display: 'flex', marginRight: 12 }}>
+            <div
+                            style={{
+                display: 'flex',
+                width: 104,
+                height: 104,
+                borderRadius: 14,
+                overflow: 'hidden',
+                border: `2px solid ${map.isTiebreaker ? '#ffa06b' : OG_COLORS.edge}`,
+                backgroundColor: OG_COLORS.raised,
+                alignItems: 'center',
+                justifyContent: 'center',
+                fontSize: 15,
+                color: OG_COLORS.muted,
+                textAlign: 'center',
+                padding: covers[i] ? 0 : 6,
+              }}
+            >
+              {covers[i] ? <img src={covers[i]!} width={104} height={104} style={{ objectFit: 'cover' }} /> : map.name.slice(0, 20)}
+            </div>
+            </div>
+          ))}
+          <div style={{ display: 'flex', flex: 1, justifyContent: 'flex-end', textAlign: 'right', fontSize: 28, fontWeight: 700 }}>
+            {match.winnerName ? `${match.winnerName} won` : started ? '' : match.poolName}
           </div>
-          <div style={{ display: 'flex', fontSize: 30, fontWeight: 600, color: match.state === 'COMPLETE' ? OG_COLORS.win : OG_COLORS.accent }}>
-            {match.state === 'COMPLETE' ? 'Final' : match.state === 'PLAYING' ? 'In play' : 'Pick / ban'}
-          </div>
-        </div>
-      </OgFrame>
-    ),
-    size,
+        </div>,
+      ],
+    }),
+    await ogOptions(),
   );
 }
