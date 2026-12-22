@@ -9,7 +9,7 @@ export function RunReplay({ run, label = 'Watch', canDelete = false }: { run: Ma
   if (!run.replayUrl && !run.replay) return null;
   const link = 'text-accent underline decoration-accent/40 underline-offset-2 hover:decoration-accent';
   return (
-    <span className="inline-flex flex-wrap items-baseline gap-x-2 text-[11px]">
+    <span className="inline-flex flex-wrap items-baseline gap-x-2 text-xs">
       {run.replayUrl && (
         <a href={run.replayUrl} target="_blank" rel="noreferrer noopener" className={link}>
           ▶ {label}

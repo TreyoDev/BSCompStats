@@ -283,7 +283,7 @@ export default async function TaPage({
                 // eslint-disable-next-line @next/next/no-img-element
                 <img src={`/t/${slug}/ta/image?v=${encodeURIComponent(state.tournament.image.slice(-12))}`} alt="The TA tournament's picture" className="h-16 w-16 rounded-lg border border-edge object-cover" />
               ) : (
-                <div className="grid h-16 w-16 place-items-center rounded-lg border border-dashed border-warn text-center text-[10px] leading-tight text-warn">no picture</div>
+                <div className="grid h-16 w-16 place-items-center rounded-lg border border-dashed border-warn text-center text-xs leading-tight text-warn">no picture</div>
               )}
               <div className="min-w-56 flex-1">
                 <Field
@@ -417,7 +417,7 @@ export default async function TaPage({
                 {hidden}
                 <table className="w-full text-sm">
                   <thead>
-                    <tr className="text-left text-[10px] uppercase tracking-wider text-faint">
+                    <tr className="text-left text-xs text-faint">
                       <th className="px-4 py-2 font-medium">Player in TA</th>
                       <th className="px-2 py-2 font-medium">On the roster as</th>
                       <th className="px-2 py-2 font-medium">Doing</th>
@@ -527,7 +527,7 @@ export default async function TaPage({
                 {people.map((p) => (
                   <li key={p.discordId} className="flex flex-wrap items-center gap-2 py-1.5">
                     <span className="min-w-0 truncate font-medium">{p.name}</span>
-                    <span className="font-mono text-[10px] text-faint">{p.discordId}</span>
+                    <span className="font-mono text-xs text-faint">{p.discordId}</span>
                     {p.discordId === link.tokenUserId && <Badge tone="accent">this site</Badge>}
                     {p.roles.map((r) => (
                       <Badge key={r}>{r.replace('_', ' ')}</Badge>
@@ -597,7 +597,7 @@ export default async function TaPage({
               <>
                 <table className="w-full text-sm">
                   <thead>
-                    <tr className="text-left text-[10px] uppercase tracking-wider text-faint">
+                    <tr className="text-left text-xs text-faint">
                       <th className="px-4 py-2 font-medium">Player</th>
                       <th className="px-2 py-2 font-medium">Map</th>
                       <th className="px-2 py-2 font-medium">Played</th>
@@ -668,7 +668,7 @@ export default async function TaPage({
           <ServerFields host={link.host} port={link.port} />
           <p className="-mt-1 text-xs text-faint">Changing the server signs the site out: a sign-in and a TA tournament belong to one server.</p>
           <fieldset className="space-y-2 border-t border-edge pt-3">
-            <legend className="mb-1 text-xs font-medium uppercase tracking-wider text-faint">When a song is started</legend>
+            <legend className="mb-1 text-xs font-medium text-faint">When a song is started</legend>
             <Check name="disableFail" checked={options.disableFail}>
               Players cannot fail
               <Note>The song plays to the end whatever their energy, and the score is exactly what they hit. Off: a player who runs out of energy stops there with the score they had.</Note>
@@ -682,7 +682,7 @@ export default async function TaPage({
             </Check>
           </fieldset>
           <fieldset className="space-y-2 border-t border-edge pt-3">
-            <legend className="mb-1 text-xs font-medium uppercase tracking-wider text-faint">Modifiers on every song</legend>
+            <legend className="mb-1 text-xs font-medium text-faint">Modifiers on every song</legend>
             <div className="grid gap-x-6 gap-y-1 sm:grid-cols-2 lg:grid-cols-3">
               {TA_MODIFIERS.map((m) => (
                 <label key={m} className="flex items-center gap-2 text-sm">
@@ -704,7 +704,7 @@ export default async function TaPage({
             </Check>
           </fieldset>
           <fieldset className="space-y-2 border-t border-edge pt-3">
-            <legend className="mb-1 text-xs font-medium uppercase tracking-wider text-faint">When a song ends</legend>
+            <legend className="mb-1 text-xs font-medium text-faint">When a song ends</legend>
             <Check name="autoClose" checked={options.autoClose}>
               Close the map by itself
               <Note>When every player&apos;s score came in from TA the map is closed and counted straight away. If someone left the song or dropped off TA it stays open for you to sort out. A closed map can be reopened on the match page.</Note>
@@ -860,7 +860,7 @@ function RoomPanel({ room, hidden }: { room: TaRoom; hidden: React.ReactNode }) 
       ) : null}
       <table className="w-full text-sm">
         <thead>
-          <tr className="text-left text-[10px] uppercase tracking-wider text-faint">
+          <tr className="text-left text-xs text-faint">
             <th className="px-4 py-2 font-medium">Player</th>
             <th className="px-2 py-2 font-medium">Doing</th>
             <th className="px-2 py-2 text-right font-medium">Score</th>
@@ -911,7 +911,7 @@ function PlayerRow({ user, rosterName }: { user: TaUser; rosterName: string | nu
             <Badge tone="accent">patched {user.build}</Badge>
           </span>
         )}
-        <span className="block font-mono text-[10px] text-faint">{user.platformId}</span>
+        <span className="block font-mono text-xs text-faint">{user.platformId}</span>
       </td>
       <td className="px-2 py-1.5">{rosterName ?? <span className="text-warn">not matched to anyone</span>}</td>
       <td className={`px-2 py-1.5 ${user.downloadState === 'error' ? 'text-lose' : 'text-muted'}`}>{doing}</td>

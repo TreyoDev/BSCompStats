@@ -123,10 +123,10 @@ export function RosterBoard({ tournamentId, teams }: { tournamentId: string; tea
                     <Avatar src={m.avatar} name={m.name} size={20} />
                     <span className="min-w-0 flex-1">
                       <span className="block truncate">{m.name}</span>
-                      {isMoved && <span className="block truncate text-[10px] text-warn">from {from.name}</span>}
+                      {isMoved && <span className="block truncate text-xs text-warn">from {from.name}</span>}
                     </span>
                     {!team.pool && team.captainPlaces[i] && (
-                      <span className="shrink-0 rounded bg-edge px-1 text-[10px] font-semibold text-muted" title="This place captains the team">
+                      <span className="shrink-0 rounded bg-edge px-1 text-xs font-semibold text-muted" title="This place captains the team">
                         C
                       </span>
                     )}

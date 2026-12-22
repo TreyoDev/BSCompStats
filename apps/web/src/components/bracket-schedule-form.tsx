@@ -66,7 +66,7 @@ export function BracketScheduleForm({
       ))}
       <p className="text-xs text-faint">
         Type times in your own time zone ({zone.replace(/_/g, ' ')}). Everyone else sees them in theirs. Leave a match empty until its time is
-        claimed.
+        set.
       </p>
       <div className="flex flex-wrap items-center gap-2 text-xs text-muted">
         Move every match not played yet:

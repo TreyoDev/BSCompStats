@@ -159,7 +159,7 @@ export function PlayerPicker({
           onClick={() => search()}
           disabled={searching}
           title={`Find ${initialQuery || 'them'} on ScoreSaber and link the profile, so their ScoreSaber scores and pp count too`}
-          className="inline-flex h-7 items-center rounded-lg px-2 text-[11px] font-medium leading-none text-faint transition hover:bg-raised hover:text-ink disabled:opacity-50"
+          className="inline-flex h-7 items-center rounded-lg px-2 text-xs font-medium leading-none text-faint transition hover:bg-raised hover:text-ink disabled:opacity-50"
         >
           {searching ? '…' : label}
         </button>
@@ -337,7 +337,7 @@ export function MemberControls({
   }
 
   const pill =
-    'inline-flex h-7 items-center rounded-lg px-2 text-[11px] font-medium leading-none transition hover:bg-raised disabled:opacity-50';
+    'inline-flex h-7 items-center rounded-lg px-2 text-xs font-medium leading-none transition hover:bg-raised disabled:opacity-50';
   const glyph =
     'inline-flex h-7 w-7 items-center justify-center rounded-lg text-[13px] leading-none transition disabled:opacity-50';
 

@@ -106,7 +106,7 @@ export function DuoMaker({
       <input type="hidden" name="tournamentId" value={tournamentId} />
       <input type="hidden" name="pairs" value={JSON.stringify(pairs)} />
       <div className="flex flex-wrap items-center gap-1.5">
-        <span className="mr-1 text-xs font-medium uppercase tracking-wider text-faint">Duos that will be made</span>
+        <span className="mr-1 text-xs font-medium text-faint">Duos that will be made</span>
         <button type="button" className={`${small} ${isSeeded ? 'border-accent text-accent' : ''}`} onClick={() => (setSlots(seeded()), setHeld(null))}>
           Seeded
         </button>
@@ -125,7 +125,7 @@ export function DuoMaker({
       <ol className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
         {pairs.map(([a, b], i) => (
           <li key={i} className="space-y-1 rounded-lg border border-edge bg-raised/40 p-2">
-            <p className="flex items-baseline justify-between gap-2 text-[10px] font-semibold uppercase tracking-wider text-faint">
+            <p className="flex items-baseline justify-between gap-2 text-xs font-semibold text-faint">
               <span>Duo {i + 1}</span>
               <span className="tabular normal-case tracking-normal text-muted">{average([a, b])}</span>
             </p>
@@ -135,7 +135,7 @@ export function DuoMaker({
         ))}
         {left && (
           <li className="space-y-1 rounded-lg border border-dashed border-edge p-2">
-            <p className="text-[10px] font-semibold uppercase tracking-wider text-faint">Stays in the pool</p>
+            <p className="text-xs font-semibold text-faint">Stays in the pool</p>
             {chip(left)}
           </li>
         )}

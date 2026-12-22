@@ -24,13 +24,11 @@ export async function SiteHeader() {
       : false;
 
   return (
-    <header className="sticky top-0 z-30 border-b border-edge bg-surface/80 pt-[env(safe-area-inset-top)] backdrop-blur-md">
+    <header className="sticky top-0 z-30 border-b border-edge bg-surface pt-[env(safe-area-inset-top)]">
       <div className="mx-auto flex w-full max-w-7xl items-center [body:has([data-wide])_&]:max-w-[100rem] justify-between gap-2 px-3 py-2.5 sm:gap-4 sm:px-4">
         <Link href="/" className="group flex shrink-0 items-center gap-2.5">
           <Logo />
-          <span className="text-[15px] font-semibold tracking-tight">
-            BSComp<span className="text-muted group-hover:text-ink">Stats</span>
-          </span>
+          <span className="font-head text-base sm:text-lg">One Fifteen</span>
         </Link>
 
         <nav className="flex min-w-0 items-center gap-1 text-sm text-muted">
@@ -80,9 +78,7 @@ export async function SiteHeader() {
           ) : authConfigured ? (
             <Link
               href="/signin"
-              // White on the accent itself is 3.3:1, so the button takes a deeper
-              // shade of the same purple, where white reads at 4.6:1.
-              className="ml-2 inline-flex h-10 shrink-0 items-center whitespace-nowrap rounded-lg bg-[#6f5cf5] px-4 font-semibold text-white shadow-[0_6px_16px_-8px_var(--color-accent)] hover:brightness-110 sm:h-9 sm:px-3"
+              className="ml-2 inline-flex h-10 shrink-0 items-center whitespace-nowrap rounded-lg bg-note-blue px-4 font-semibold text-white hover:brightness-110 sm:h-9 sm:px-3"
             >
               Sign in
             </Link>
@@ -110,7 +106,7 @@ function Logo() {
       alt=""
       width={28}
       height={28}
-      className="h-7 w-7 shrink-0 rounded-lg ring-1 ring-white/10"
+      className="h-7 w-7 shrink-0"
     />
   );
 }

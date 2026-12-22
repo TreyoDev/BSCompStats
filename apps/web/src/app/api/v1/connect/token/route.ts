@@ -5,7 +5,7 @@ import { peopleOf, redeemCode } from '@/server/connect';
 export const dynamic = 'force-dynamic';
 
 /**
- * The app's half of "sign in with BSCompStats": trade the code a visitor came back with for who they are.
+ * The app's half of "sign in with One Fifteen": trade the code a visitor came back with for who they are.
  * The key proves which app is asking; a code made for another key, used before, or older than a minute is refused.
  * Whether the person may still sign in is checked again here, at the moment it matters.
  */

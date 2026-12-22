@@ -86,7 +86,7 @@ export function LineupEditor({
     >
       <div className="mb-2 flex items-center justify-between gap-2 px-1">
         <span
-          className="text-xs font-semibold uppercase tracking-wider"
+          className="text-xs font-semibold"
           style={{ color: teamInk(team.color, team.colorSecondary) }}
         >
           {team.name}
@@ -97,7 +97,7 @@ export function LineupEditor({
       {hidden && reveal && (
         <a
           href={reveal.href}
-          className="block px-1 pb-1 text-[11px] text-amber-300 underline decoration-amber-300/40 underline-offset-2 hover:decoration-amber-300"
+          className="block px-1 pb-1 text-xs text-amber-300 underline decoration-amber-300/40 underline-offset-2 hover:decoration-amber-300"
           title="For correcting a mistake."
         >
           {reveal.label}
@@ -105,7 +105,7 @@ export function LineupEditor({
       )}
       {ruleBreaks && !hidden && (
         <p
-          className="mb-1 rounded-md bg-amber-500/12 px-2 py-1 text-[11px] text-amber-200"
+          className="mb-1 rounded-md bg-amber-500/12 px-2 py-1 text-xs text-amber-200"
           title={ruleBreaks}
         >
           Saved with the rules overridden: {ruleBreaks}
@@ -155,18 +155,18 @@ export function LineupEditor({
                     .join(' · ')}
                 >
                   {goCount > 1 && (
-                    <span className="mr-1.5 rounded bg-edge px-1 text-[10px] font-semibold text-muted">{goName(score.attempt, goCount)}</span>
+                    <span className="mr-1.5 rounded bg-edge px-1 text-xs font-semibold text-muted">{goName(score.attempt, goCount)}</span>
                   )}
                   {score.points != null && <span className="mr-1.5 font-semibold text-ink">{score.points.toFixed(2)}</span>}
                   {num(score.score)} <span className="opacity-70">{pct(score.accuracy)}</span>
                   {score.failed && (
-                    <span className="ml-1 rounded bg-amber-500/15 px-1 text-[10px] font-semibold text-amber-300">
+                    <span className="ml-1 rounded bg-amber-500/15 px-1 text-xs font-semibold text-amber-300">
                       {doubleFails ? 'NF ×2' : 'NF'}
                     </span>
                   )}
                   {score.endType && score.endType !== 'CLEAR' && <span className="ml-1 text-lose">✗</span>}
                   {score.source === 'TA' && (
-                    <span className="ml-1 rounded bg-accent/15 px-1 text-[10px] font-semibold text-violet-200">from TA</span>
+                    <span className="ml-1 rounded bg-accent/15 px-1 text-xs font-semibold text-accent">from TA</span>
                   )}
                 </span>
               )}
@@ -184,7 +184,7 @@ export function LineupEditor({
       )}
 
       {forced && !hidden && (
-        <p className="mt-1.5 px-1 text-[11px] text-faint">
+        <p className="mt-1.5 px-1 text-xs text-faint">
           {team.players.length === 1 ? 'Their only player plays every map.' : `All ${team.players.length} of them play every map.`}
         </p>
       )}
@@ -217,7 +217,7 @@ export function LineupEditor({
           )}
 
           <div className="flex items-center justify-between gap-2">
-            <span className="text-[10px] text-muted">
+            <span className="text-xs text-muted">
               {chosen.length}/{playersPerMap} chosen
             </span>
             <div className="flex items-center gap-2">

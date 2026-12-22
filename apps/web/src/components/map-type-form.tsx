@@ -26,7 +26,7 @@ export function MapTypeForm({ poolMapId, type }: { poolMapId: string; type: stri
       <input type="hidden" name="poolMapId" value={poolMapId} />
       <label
         htmlFor={`type-${poolMapId}`}
-        className="w-[4.25rem] shrink-0 pl-1 text-[10px] font-medium uppercase tracking-wider text-faint"
+        className="w-[4.25rem] shrink-0 pl-1 text-xs font-medium text-faint"
         title="What kind of map this is. Shown beside the map on the site and on the stream overlay."
       >
         Type

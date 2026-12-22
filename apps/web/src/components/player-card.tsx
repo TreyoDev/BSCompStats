@@ -173,9 +173,9 @@ export function PlayerCardProvider({ slug, children }: { slug: string; children:
 function Figure({ label, value, note }: { label: string; value: string; note: string }) {
   return (
     <div className="rounded-lg border border-edge bg-raised/50 px-1 py-2">
-      <dt className="text-[9px] font-medium uppercase tracking-wider text-faint">{label}</dt>
+      <dt className="text-[9px] font-medium text-faint">{label}</dt>
       <dd className="text-base font-semibold tabular">{value}</dd>
-      <dd className="text-[10px] tabular text-faint">{note}</dd>
+      <dd className="text-xs tabular text-faint">{note}</dd>
     </div>
   );
 }
@@ -229,15 +229,15 @@ export function PlayerAvatarStack({
   const shown = people.slice(0, max);
   const extra = people.length - shown.length;
   return (
-    <span className="flex items-center">
-      {shown.map((p, i) => (
-        <span key={p.id} style={{ marginLeft: i === 0 ? 0 : -size * 0.28 }}>
+    <span className="flex flex-wrap items-center gap-y-1">
+      {shown.map((p) => (
+        <span key={p.id} style={{ marginRight: -size * 0.28 }}>
           <PlayerLink playerId={p.id} name={p.name} className="block rounded-full transition hover:-translate-y-0.5">
             <Avatar src={p.avatar} name={p.name} size={size} ring={ring} />
           </PlayerLink>
         </span>
       ))}
-      {extra > 0 && <span className="ml-1.5 text-xs text-muted">+{extra}</span>}
+      {extra > 0 && <span className="ml-3 text-xs text-muted">+{extra}</span>}
     </span>
   );
 }

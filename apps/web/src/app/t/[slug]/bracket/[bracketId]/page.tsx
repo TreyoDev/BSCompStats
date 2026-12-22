@@ -102,7 +102,7 @@ export default async function BracketPage({
           className="rounded-2xl border border-edge px-5 py-4"
           style={{ background: `linear-gradient(90deg, ${teamWash(champion.color)}, transparent 70%)` }}
         >
-          <p className="text-[10px] uppercase tracking-[0.2em] text-faint">Winner</p>
+          <p className="text-xs text-faint">Winner</p>
           <p className="text-2xl font-bold" style={{ color: teamInk(champion.color, champion.colorSecondary) }}>
             {champion.name}
           </p>
@@ -116,7 +116,7 @@ export default async function BracketPage({
           <div className="space-y-4">
             {[...new Set(bracket.slots.map((s) => s.round))].map((round) => (
               <div key={round}>
-                <p className="mb-2 text-[10px] font-semibold uppercase tracking-widest text-faint">Round {round}</p>
+                <p className="mb-2 text-xs font-semibold text-faint">Round {round}</p>
                 <div className="flex flex-wrap gap-3">
                   {bracket.slots
                     .filter((s) => s.round === round)
@@ -275,7 +275,7 @@ function Tree({
         {layout.headings.map((heading, i) => (
           <p
             key={i}
-            className="absolute top-0 text-[10px] font-semibold uppercase tracking-widest text-faint"
+            className="absolute top-0 text-xs font-semibold text-faint"
             style={{ left: x(i), width: CARD_W }}
           >
             {heading}
@@ -346,7 +346,7 @@ function SlotCard({
           <span className="flex min-w-0 items-center gap-1.5">
             {/* Everyone meets everyone in a round robin, so a seed there means nothing. */}
             {bracket.format !== 'ROUND_ROBIN' && (
-              <span className="w-4 shrink-0 text-right text-[10px] tabular text-faint">{team.seed}</span>
+              <span className="w-4 shrink-0 text-right text-xs tabular text-faint">{team.seed}</span>
             )}
             <TeamName team={team} />
           </span>
@@ -365,7 +365,7 @@ function SlotCard({
       className={`relative w-[228px] rounded-lg border bg-raised ${slot.state === 'READY' && !slot.match ? 'border-accent/60' : 'border-edge'}`}
       style={{ height: CARD_H }}
     >
-      <div className="flex h-5 items-center justify-between gap-1 border-b border-edge/70 px-2 text-[10px] text-faint">
+      <div className="flex h-5 items-center justify-between gap-1 border-b border-edge/70 px-2 text-xs text-faint">
         <span className="truncate" title={slot.pool ? `Pool: ${slot.pool.name}` : undefined}>
           {names.slots.get(slot.key) ?? ''}
           {slot.ownPool && slot.pool ? ` · ${slot.pool.name}` : ''}
@@ -391,7 +391,7 @@ function SlotCard({
                     <input type="hidden" name="bracketId" value={bracket.id} />
                     <input type="hidden" name="key" value={slot.key} />
                     <label className="block space-y-1">
-                      <span className="text-[11px] font-medium text-muted">Match name</span>
+                      <span className="text-xs font-medium text-muted">Match name</span>
                       <input
                         name="name"
                         maxLength={80}
@@ -400,7 +400,7 @@ function SlotCard({
                       />
                     </label>
                     <fieldset className="space-y-1">
-                      <legend className="mb-1 text-[11px] font-medium text-muted">Coin flip</legend>
+                      <legend className="mb-1 text-xs font-medium text-muted">Coin flip</legend>
                       {/* The server flips it, so neither side can say the browser was rigged. */}
                       {(
                         [
@@ -422,7 +422,7 @@ function SlotCard({
                       </p>
                     ) : (
                       <label className="block space-y-1">
-                        <span className="text-[11px] font-medium text-muted">Scoring</span>
+                        <span className="text-xs font-medium text-muted">Scoring</span>
                         <select name="scoring" defaultValue={scoring.mode} className={`${inputClass} h-8 px-2 text-xs`}>
                           {Object.entries(SCORING_NAMES).map(([value, label]) => (
                             <option key={value} value={value}>
@@ -472,7 +472,7 @@ function SlotCard({
                   // whole point, so it shows at once.
                   return canStart ? (
                     <details className="group border-t border-edge pt-2">
-                      <summary className="cursor-pointer list-none text-[11px] text-faint underline decoration-faint/50 underline-offset-2 hover:text-ink">
+                      <summary className="cursor-pointer list-none text-xs text-faint underline decoration-faint/50 underline-offset-2 hover:text-ink">
                         <span className="group-open:hidden">Set the result by hand…</span>
                         <span className="hidden group-open:inline">Set the result by hand</span>
                       </summary>
@@ -499,7 +499,7 @@ function StandingsTable({ bracket }: { bracket: BracketView }) {
       <div className="overflow-x-auto">
         <table className="w-full text-sm">
           <thead>
-            <tr className="border-b border-edge text-left text-[10px] uppercase tracking-wider text-faint">
+            <tr className="border-b border-edge text-left text-xs text-faint">
               <th className="px-4 py-2 font-medium">#</th>
               <th className="px-2 py-2 font-medium">Team</th>
               <th className="px-2 py-2 text-right font-medium">Played</th>
@@ -563,7 +563,7 @@ function PoolsByRound({ bracket, pools }: { bracket: BracketView; pools: Array<{
     }).length;
   return (
     <div className="mt-4 space-y-3 border-t border-edge pt-4">
-      <h3 className="text-xs font-medium uppercase tracking-wider text-faint">Pools by round</h3>
+      <h3 className="text-xs font-medium text-faint">Pools by round</h3>
       <p className="text-xs text-faint">
         Each match is played on its own pool if it has one, otherwise the bracket&apos;s. A match already being played keeps
         the pool it started on.

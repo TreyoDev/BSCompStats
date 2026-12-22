@@ -7,6 +7,8 @@ const nextConfig = {
   distDir: process.env.NEXT_DIST_DIR || '.next',
   outputFileTracingRoot: new URL('../../', import.meta.url).pathname,
   transpilePackages: ['@bscs/core', '@bscs/db'],
+  // A local preview opened from another machine (DEV_LOGIN_HOST) is another origin to the dev server.
+  allowedDevOrigins: process.env.DEV_LOGIN_HOST ? [process.env.DEV_LOGIN_HOST] : [],
   images: {
     remotePatterns: [
       { protocol: 'https', hostname: '*.beatleader.com' },

@@ -36,7 +36,7 @@ async function memberOf(formData: FormData) {
   const tournament = member.team.division.tournament;
   const actor = await getActor(tournament.id);
   if (!actor) throw new Error('Sign in first.');
-  return { member, tournament, actor, back: `/t/${tournament.slug}/teams` };
+  return { member, tournament, actor, back: `/t/${tournament.slug}/teams?team=${member.teamId}` };
 }
 
 function done(back: string): never {
@@ -56,7 +56,7 @@ export async function setTeamLogo(formData: FormData): Promise<void> {
   const actor = await getActor(tournament.id);
   if (!actor) throw new Error('Sign in first.');
   if (!can(actor, 'MANAGE_TEAMS')) throw new Error('You cannot change this team.');
-  const back = `/t/${tournament.slug}/teams`;
+  const back = `/t/${tournament.slug}/teams?team=${teamId}`;
 
   const choice = String(formData.get('logo') ?? '');
   const file = chosenFile(formData.get('file'));

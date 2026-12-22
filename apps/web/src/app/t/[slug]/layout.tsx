@@ -38,7 +38,7 @@ export default async function TournamentLayout({
     ...(tournament._count.brackets > 0 || can(actor, 'MANAGE_TOURNAMENT')
       ? [{ href: `/t/${slug}/brackets`, label: 'Brackets', deep: true }]
       : []),
-    ...(can(actor, 'CREATE_MATCH') ? [{ href: `/t/${slug}/custom`, label: 'Custom match' }] : []),
+    ...(can(actor, 'CREATE_MATCH') ? [{ href: `/t/${slug}/custom`, label: 'Custom' }] : []),
     ...(can(actor, 'MANAGE_TOURNAMENT') ? [{ href: `/t/${slug}/ta`, label: 'TA' }] : []),
     ...(can(actor, 'MANAGE_TOURNAMENT') ? [{ href: `/t/${slug}/settings`, label: 'Settings' }] : []),
   ];
@@ -46,7 +46,7 @@ export default async function TournamentLayout({
   return (
     // The player card lives here, once, so any player named on any page beneath can open it.
     <PlayerCardProvider slug={slug}>
-      <TournamentNav before={[{ href: `/t/${slug}`, label: 'Overview' }]} pools={pools} after={after} />
+      <TournamentNav before={[{ href: `/t/${slug}`, label: 'Event' }]} pools={pools} after={after} />
       {children}
     </PlayerCardProvider>
   );

@@ -9,5 +9,5 @@ import { redirect } from 'next/navigation';
  * page can render it with no client code.
  */
 export function failBack(path: string, message: string): never {
-  redirect(`${path}?error=${encodeURIComponent(message)}`);
+  redirect(`${path}${path.includes('?') ? '&' : '?'}error=${encodeURIComponent(message)}`);
 }

@@ -13,8 +13,8 @@ import {
   inputClass,
   Button,
   Badge,
-  CoverStrip,
   DifficultyChip,
+  HEAT_STEPS,
   MapCover,
   Meter,
   Stat,
@@ -97,30 +97,16 @@ export default async function PoolPage({
   const showing = query.show === 'match-only' && matchOnlyCount > 0 ? ('adHoc' as const) : ('entered' as const);
   const boardTeams = board.teams.filter((t) => t.adHoc === (showing === 'adHoc'));
 
-  // Which teams the viewer plays for - they stay open when a big board starts collapsed.
-  const myTeamIds = actor.userId
-    ? (
-        await prisma.teamMember.findMany({
-          where: {
-            player: { userId: actor.userId },
-            team: { division: { tournamentId: pool.tournament.id } },
-          },
-          select: { teamId: true },
-        })
-      ).map((spot) => spot.teamId)
-    : [];
-
   // People, not rows: someone on a match-only side as well as their own team is on the board twice.
   const playerCount = new Set(board.teams.flatMap((t) => t.rows.map((r) => r.playerId))).size;
 
   return (
-    <div className="space-y-6">
+    <div data-wide className="space-y-6">
       <PageHeader
         crumbs={[{ label: pool.tournament.name, href: `/t/${slug}` }]}
         title={board.poolName}
         meta={
           <span className="flex flex-wrap items-center gap-3">
-            <CoverStrip covers={board.maps.map((m) => m.coverImage)} size={28} />
             <span>
               {board.maps.length} maps · {playerCount} players
               {scoreDays && <> · scores {scoreDays}</>}
@@ -167,7 +153,7 @@ export default async function PoolPage({
               />
             </div>
           )}
-          <PoolBoardTable maps={board.maps} teams={boardTeams} myTeamIds={myTeamIds} />
+          <PoolBoardTable maps={board.maps} teams={boardTeams} />
           <Legend />
         </Panel>
       )}
@@ -206,7 +192,7 @@ export default async function PoolPage({
                   {map.fieldMeanAcc != null && (
                     <div className="w-16 shrink-0 text-right">
                       <p className="text-sm font-semibold tabular">{pct(map.fieldMeanAcc, 1)}</p>
-                      <p className="mb-1 text-[10px] uppercase tracking-wider text-faint">field</p>
+                      <p className="mb-1 text-xs text-faint">field</p>
                       <Meter value={(map.fieldMeanAcc - 0.5) / 0.5} />
                     </div>
                   )}
@@ -349,41 +335,28 @@ export default async function PoolPage({
 
 function Legend() {
   return (
-    <div className="flex flex-wrap items-center gap-x-5 gap-y-2 border-t border-edge px-4 py-2.5 text-[11px] text-muted">
+    <div className="flex flex-wrap items-center gap-x-5 gap-y-2 border-t border-edge px-3 py-3 text-xs text-muted sm:px-4">
       <span className="flex items-center gap-1.5">
-        <span
-          className="h-2 w-16 rounded-full"
-          style={{
-            background:
-              'linear-gradient(90deg, hsl(4 52% 30%), hsl(44 52% 30%), hsl(140 52% 30%))',
-          }}
-        />
-        worst to best on that map
+        <span className="flex gap-0.5">
+          {HEAT_STEPS.map((color) => (
+            <span key={color} className="h-3.5 w-3.5 rounded-sm" style={{ background: color }} />
+          ))}
+        </span>
+        weaker to stronger on that map
       </span>
-      <span className="flex items-center gap-1.5">
-        <span className="rounded border border-dashed border-edge px-1.5 text-faint">—</span>
-        not played
-      </span>
-      <span className="text-ink/80">Tap a player&apos;s name for their overview and stats</span>
       <span>★ best on map</span>
       <span>FC full combo</span>
       <span title="No Fail kicked in: they died partway and played the rest of the map on. Matches are played with No Fail on, so this is a real result.">
-        <span className="font-bold text-amber-300">NF</span> died, played on with No Fail
+        NF died, played on with No Fail
       </span>
-      <span title="The modifiers a score was set with: PM Pro Mode, OL One Life, 4L Four Lives, SA Strict Angles, SC Small Cubes, GN Ghost Notes, DA Disappearing Arrows, FS Faster Song, SF Super Fast Song. Hover a score for its own. None of these change what a score is worth; a run made easier (slower song, no bombs...) is not counted at all.">
-        <span className="font-bold text-sky-300">PM OL 4L</span> played with a modifier
+      <span title="The modifiers a score was set with: PM Pro Mode, OL One Life, 4L Four Lives, SA Strict Angles, SC Small Cubes, GN Ghost Notes, DA Disappearing Arrows, FS Faster Song, SF Super Fast Song. None of these change what a score is worth; a run made easier (slower song, no bombs...) is not counted at all.">
+        PM OL 4L played with a modifier
       </span>
-      <span
-        className="flex items-center gap-1.5"
-        title="Never cleared, but BeatLeader saw them try: the accuracy of their longest run of ten notes or more (or the most accurate within a tenth of the song of it) stands as their number here, and in their average, until they clear it. Underneath is how far into the song it ended. Shown only for players who show their stats publicly on BeatLeader."
-      >
-        <span className="relative rounded px-1.5 font-semibold outline outline-1 outline-dashed outline-white/25" style={{ background: 'rgba(127,29,29,0.5)' }}>
-          <span className="absolute left-0.5 top-0 text-[8px] text-red-300">✗</span>85%
-        </span>
-        best run, never cleared
+      <span title="Never cleared, but BeatLeader saw them try: the accuracy of their longest run of ten notes or more stands as their number here until they clear it. Shown only for players who show their stats publicly on BeatLeader.">
+        ✗ best run, never cleared
       </span>
-      <span title="How many runs BeatLeader has recorded on the map, clears and fails together.">↻3 runs recorded</span>
-      <span title="Tried, never cleared, and no run hit ten notes.">✗3 tries, none hit 10 notes</span>
+      <span>SS set on ScoreSaber</span>
+      <span className="text-ink">Tap a score for its replay, a name for the player.</span>
     </div>
   );
 }

@@ -172,7 +172,7 @@ export default async function DraftPage({
       >
         {onTheClock ? (
           <>
-            <p className="text-[10px] font-semibold uppercase tracking-[0.2em] text-muted">
+            <p className="text-xs font-semibold text-muted">
               Pick {picked.length + 1} of {sequence.length}
             </p>
             <p className="mt-1 text-xl font-bold tracking-tight sm:text-2xl">
@@ -265,7 +265,7 @@ export default async function DraftPage({
                       <Avatar src={member.player.avatar} name={member.player.name} size={26} ring={team.color} />
                       <span className="min-w-0 flex-1 truncate font-medium">{member.player.name}</span>
                     </PlayerLink>
-                    <span className="shrink-0 text-[10px] font-semibold uppercase tracking-wider text-faint">
+                    <span className="shrink-0 text-xs font-semibold text-faint">
                       {member.role === 'CAPTAIN'
                         ? 'Capt'
                         : pick?.side === 'BOTH'

@@ -1014,7 +1014,7 @@ export async function updateTeam(formData: FormData): Promise<void> {
     select: { divisionId: true, division: { select: { tournament: { select: { id: true, slug: true } } } } },
   });
   if (!team) return;
-  const back = `/t/${team.division.tournament.slug}/teams`;
+  const back = `/t/${team.division.tournament.slug}/teams?team=${teamId}`;
 
   const name = String(formData.get('name') ?? '').trim();
   if (!name) failBack(back, 'A team needs a name.');
@@ -1055,7 +1055,7 @@ export async function deleteTeam(formData: FormData): Promise<void> {
   const matches = team._count.matchesAsA + team._count.matchesAsB;
   if (matches > 0) {
     failBack(
-      `/t/${team.division.tournament.slug}/teams`,
+      `/t/${team.division.tournament.slug}/teams?team=${teamId}`,
       `${team.name} has ${matches} match${matches === 1 ? '' : 'es'} on record, so it cannot be deleted. Rename it instead.`,
     );
   }

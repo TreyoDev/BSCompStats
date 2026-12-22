@@ -16,7 +16,6 @@ import {
   Badge,
   AvatarStack,
   CoverStrip,
-  teamInk,
   teamWash,
 } from '@/components/ui';
 import { getActorOrAnonymous } from '@/server/session';
@@ -29,6 +28,10 @@ import {
   createTeam,
   triggerRefresh,
 } from '@/server/actions';
+
+import { loadBracket } from '@/server/brackets';
+import { nameSlots } from '@/lib/bracket-layout';
+import { LocalWhen } from '@/components/local-time';
 
 export const dynamic = 'force-dynamic';
 
@@ -189,6 +192,19 @@ export default async function TournamentPage({
     .filter((m) => m.state === 'COMPLETE')
     .sort((x, y) => (y.completedAt?.getTime() ?? 0) - (x.completedAt?.getTime() ?? 0));
 
+  // What is up next in the brackets: both teams known, nothing started. In playing order.
+  const nextUp = (await Promise.all(tournament.brackets.map((b) => loadBracket(b.id))))
+    .flatMap((b) => {
+      if (!b) return [];
+      const names = nameSlots(b.slots).slots;
+      return b.slots
+        .filter((s) => s.teamA && s.teamB && !s.winnerId && !s.match && !s.passThrough)
+        .sort((x, y) => x.playOrder - y.playOrder)
+        .map((s) => ({ key: `${b.id}:${s.key}`, bracketId: b.id, name: names.get(s.key) ?? 'Match', at: s.scheduledAt, teamA: s.teamA!, teamB: s.teamB! }));
+    })
+    .slice(0, 8);
+  const maySetUp = can(actor, 'CREATE_MATCH', { captainsCreateMatches: tournament.captainsCreateMatches });
+
   return (
     <div className="space-y-6">
       <PageHeader
@@ -220,35 +236,43 @@ export default async function TournamentPage({
       <FormError message={error} />
 
       {/* Matches first: on match night this is what everyone came for. */}
-      <Panel
-        title="Matches"
-        subtitle={currentMatches.length > 0 ? 'Under way or still to play' : undefined}
-        actions={
-          can(actor, 'CREATE_MATCH') ? (
-            <Link
-              href={`/t/${tournament.slug}/custom`}
-              title="A match between sides that are not tournament teams: chosen by hand, or drafted by two captains"
-              className="inline-flex h-9 items-center gap-1.5 whitespace-nowrap rounded-lg border border-edge bg-raised/60 px-3 text-sm font-medium text-ink transition hover:border-faint hover:bg-raised"
-            >
-              <span className="text-accent">+</span> Custom match
-            </Link>
-          ) : null
-        }
-      >
-        {currentMatches.length === 0 ? (
-          <Empty>
-            {finishedMatches.length === 0
-              ? 'No matches yet. One needs two teams and a map pool.'
-              : 'Nothing under way. Finished matches are below.'}
-          </Empty>
-        ) : (
+      {currentMatches.length > 0 && (
+        <Panel title="On now">
           <ul className="grid gap-3 md:grid-cols-2">
             {currentMatches.map((match) => (
               <MatchCard key={match.id} slug={tournament.slug} match={match} />
             ))}
           </ul>
-        )}
-      </Panel>
+        </Panel>
+      )}
+
+      {nextUp.length > 0 && (
+        <section>
+          <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
+            <h2 className="font-head text-xl">Next up</h2>
+            <Link href={`/t/${tournament.slug}/bracket/${nextUp[0]!.bracketId}`} className="text-sm text-accent underline underline-offset-4">
+              Whole bracket
+            </Link>
+          </div>
+          <ul className="grid grid-cols-2 gap-x-3 gap-y-5 lg:grid-cols-4 lg:gap-x-5">
+            {nextUp.map((m) => (
+              <li key={m.key}>
+                <Link href={`/t/${tournament.slug}/bracket/${m.bracketId}`} className="group block">
+                  <NotePair a={m.teamA.name} b={m.teamB.name} />
+                  <span className="mt-2.5 block text-sm font-bold group-hover:underline">{m.name}</span>
+                  <span className="block min-h-5 text-sm text-muted">{m.at && <LocalWhen at={m.at} />}</span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
+      {listed.length === 0 && nextUp.length === 0 && (
+        <Panel title="Matches">
+          <Empty>No matches yet.</Empty>
+        </Panel>
+      )}
 
       {tournament.drafts.length > 0 && (
         <Panel title="Captains' drafts" subtitle="Sides being picked for a custom match">
@@ -276,6 +300,44 @@ export default async function TournamentPage({
         </Panel>
       )}
 
+      {maySetUp && (
+        <details className="group">
+          <summary className="inline-flex h-11 cursor-pointer list-none items-center gap-2 rounded-lg border border-edge-strong px-4 text-sm font-bold hover:bg-raised sm:h-10">
+            <span aria-hidden className="transition group-open:rotate-45">+</span> New match
+          </summary>
+          <div className="mt-3 space-y-2">
+            <NewMatchForm
+              tournamentId={tournament.id}
+              teams={teams}
+              pools={tournament.pools}
+              from="tournament"
+              scoring={{ mode: tournament.matchScoring, locked: tournament.scoringLocked }}
+              taModeDefault={tournament.taModeDefault}
+              ownTeamIds={can(actor, 'CREATE_MATCH') ? undefined : [...(actor.captainOfTeamIds ?? [])]}
+            />
+            {can(actor, 'CREATE_MATCH') && (
+              <p className="px-1 text-sm text-muted">
+                Sides that are not tournament teams?{' '}
+                <Link href={`/t/${tournament.slug}/custom`} className="text-accent underline underline-offset-2">
+                  Set up a custom match or a captains&apos; draft
+                </Link>
+                .
+              </p>
+            )}
+          </div>
+        </details>
+      )}
+
+      {finishedMatches.length > 0 && (
+        <Panel title="Finished matches" subtitle="Most recent first">
+          <ul className="grid gap-3 md:grid-cols-2">
+            {finishedMatches.map((match) => (
+              <MatchCard key={match.id} slug={tournament.slug} match={match} />
+            ))}
+          </ul>
+        </Panel>
+      )}
+
       {(tournament.brackets.length > 0 || can(actor, 'MANAGE_TOURNAMENT')) && (
         <Panel
           title="Brackets"
@@ -297,10 +359,10 @@ export default async function TournamentPage({
                 <li key={b.id}>
                   <Link
                     href={`/t/${tournament.slug}/bracket/${b.id}`}
-                    className="flex items-center justify-between gap-3 rounded-lg border border-edge bg-raised/40 px-3 py-2.5 transition hover:border-faint"
+                    className="flex flex-wrap items-center justify-between gap-x-3 rounded-lg bg-raised px-3 py-2.5 hover:bg-edge"
                   >
-                    <span className="min-w-0 truncate font-medium">{b.name}</span>
-                    <span className="shrink-0 text-xs text-muted">
+                    <span className="min-w-0 truncate font-bold">{b.name}</span>
+                    <span className="text-xs text-muted">
                       {BRACKET_FORMAT_NAMES[parseBracketFormat(b.format)]} · {b._count.entries} teams
                       {b.pool ? ` · ${b.pool.name}` : ''}
                     </span>
@@ -312,46 +374,9 @@ export default async function TournamentPage({
         </Panel>
       )}
 
-      {can(actor, 'CREATE_MATCH', { captainsCreateMatches: tournament.captainsCreateMatches }) && (
-        <div className="space-y-2">
-          <NewMatchForm
-            tournamentId={tournament.id}
-            teams={teams}
-            pools={tournament.pools}
-            from="tournament"
-            scoring={{ mode: tournament.matchScoring, locked: tournament.scoringLocked }}
-            taModeDefault={tournament.taModeDefault}
-            ownTeamIds={can(actor, 'CREATE_MATCH') ? undefined : [...(actor.captainOfTeamIds ?? [])]}
-          />
-          {can(actor, 'CREATE_MATCH') && (
-          <p className="px-1 text-sm text-muted">
-            Sides that are not tournament teams?{' '}
-            <Link
-              href={`/t/${tournament.slug}/custom`}
-              className="text-accent underline decoration-accent/40 underline-offset-2 hover:decoration-accent"
-            >
-              Set up a custom match or a captains&apos; draft
-            </Link>
-            .
-          </p>
-          )}
-        </div>
-      )}
-
-      {finishedMatches.length > 0 && (
-        <Panel title="Finished matches" subtitle="Most recent first">
-          <ul className="grid gap-3 md:grid-cols-2">
-            {finishedMatches.map((match) => (
-              <MatchCard key={match.id} slug={tournament.slug} match={match} />
-            ))}
-          </ul>
-        </Panel>
-      )}
-
       <div className="grid gap-6 lg:grid-cols-2">
         <Panel
           title="Map pools"
-          subtitle="Imported from a BeatLeader or ScoreSaber playlist"
         >
           {tournament.pools.length === 0 ? (
             <Empty>No pools yet.</Empty>
@@ -361,15 +386,16 @@ export default async function TournamentPage({
                 <li key={pool.id}>
                   <Link
                     href={`/t/${tournament.slug}/pool/${pool.id}`}
-                    className="flex items-center justify-between gap-3 rounded-lg border border-edge bg-raised/40 px-3 py-2.5 transition hover:border-faint hover:bg-raised"
+                    className="flex items-center justify-between gap-3 rounded-lg bg-raised px-3 py-2.5 hover:bg-edge"
                   >
                     <div className="min-w-0">
-                      <p className="truncate font-medium">{pool.name}</p>
-                      <p className="text-xs text-muted">{pool._count.maps} maps · open the board</p>
+                      <p className="font-bold leading-tight">{pool.name}</p>
+                      <p className="text-xs text-muted">{pool._count.maps} maps</p>
                     </div>
                     <CoverStrip
                       covers={pool.maps.map((m) => m.leaderboard.map.coverImage)}
-                      size={34}
+                      size={30}
+                      max={4}
                     />
                   </Link>
                 </li>
@@ -425,7 +451,7 @@ export default async function TournamentPage({
                   href={`/t/${tournament.slug}/teams`}
                   className="text-xs text-accent underline decoration-accent/40 underline-offset-2 hover:decoration-accent"
                 >
-                  Manage rosters
+                  {canManage ? 'Manage teams' : 'All teams'}
                 </Link>
               </>
             ) : null
@@ -436,26 +462,10 @@ export default async function TournamentPage({
           ) : (
             <ul className="space-y-2">
               {teams.map((team) => (
-                <li
-                  key={team.id}
-                  className="flex items-center justify-between gap-3 rounded-lg border border-edge px-3 py-2.5 transition hover:border-faint"
-                  style={{
-                    background: `linear-gradient(90deg, ${teamWash(team.color, 0.7)}, transparent 60%)`,
-                    borderLeft: `3px solid ${team.color}`,
-                  }}
-                >
-                  <Link href={`/t/${tournament.slug}/teams`} className="group min-w-0 flex-1">
-                    <p
-                      className="truncate font-semibold group-hover:underline"
-                      style={{ color: teamInk(team.color, team.colorSecondary) }}
-                    >
-                      {team.name}
-                    </p>
-                    <p className="truncate text-xs text-muted">
-                      {team.members.length > 0
-                        ? `${team.members.length} players`
-                        : 'No players yet'}
-                    </p>
+                <li key={team.id} className="flex items-center justify-between gap-3 rounded-lg border-l-4 bg-raised px-3 py-2.5" style={{ borderColor: team.color }}>
+                  <Link href={`/t/${tournament.slug}/teams?team=${team.id}`} className="min-w-0 flex-1 hover:underline">
+                    <span className="block break-words font-bold leading-tight">{team.name}</span>
+                    <span className="block truncate text-xs text-muted">{team.members.map((m) => m.player.name).join(', ') || 'No players yet'}</span>
                   </Link>
                   <PlayerAvatarStack people={team.members.map((m) => m.player)} size={28} ring={team.color} />
                 </li>
@@ -537,8 +547,7 @@ function MatchCard({ slug, match }: { slug: string; match: MatchCardData }) {
   const side = (team: MatchCardTeam, won: boolean, align: 'left' | 'right') => (
     <div className={`min-w-0 flex-1 ${align === 'right' ? 'text-right' : ''}`}>
       <p
-        className={`truncate text-base font-semibold ${finished && !won ? 'opacity-70' : ''}`}
-        style={{ color: teamInk(team.color, team.colorSecondary) }}
+        className={`break-words font-head text-base leading-tight ${finished && !won ? 'text-muted' : ''}`}
       >
         {team.name}
         {won && <span className="ml-1.5 text-xs font-medium text-win">won</span>}
@@ -553,22 +562,18 @@ function MatchCard({ slug, match }: { slug: string; match: MatchCardData }) {
     <li>
       <Link
         href={`/t/${slug}/match/${match.id}`}
-        className="group block overflow-hidden rounded-lg border border-edge transition hover:border-faint"
-        style={{
-          background: `linear-gradient(90deg, ${teamWash(match.teamA.color, 0.8)}, transparent 45%, transparent 55%, ${teamWash(match.teamB.color, 0.8)})`,
-        }}
+        className="group block overflow-hidden rounded-lg bg-raised hover:bg-edge"
       >
         <div className="flex items-start justify-between gap-3 px-4 pt-3">
           {side(match.teamA, winner === match.teamA, 'left')}
           <div className="shrink-0 pt-0.5 text-center">
             {started || finished ? (
-              <p className="text-lg font-bold tabular leading-none">
-                {tally.a}
-                <span className="mx-1 text-xs font-medium text-faint">-</span>
-                {tally.b}
+              <p className="flex gap-1 font-head text-xl leading-none text-white">
+                <span className="rounded bg-note-red px-2.5 py-1.5">{tally.a}</span>
+                <span className="rounded bg-note-blue px-2.5 py-1.5">{tally.b}</span>
               </p>
             ) : (
-              <p className="text-xs font-medium uppercase tracking-widest text-faint">vs</p>
+              <p className="text-xs font-medium text-faint">vs</p>
             )}
           </div>
           {side(match.teamB, winner === match.teamB, 'right')}
@@ -582,11 +587,11 @@ function MatchCard({ slug, match }: { slug: string; match: MatchCardData }) {
               max={7}
             />
           ) : (
-            <span className="text-[11px] text-faint">Maps not picked yet</span>
+            <span className="text-xs text-faint">Maps not picked yet</span>
           )}
         </div>
 
-        <div className="flex items-center justify-between gap-2 border-t border-edge/70 bg-panel/60 px-4 py-2 text-xs text-muted">
+        <div className="flex items-center justify-between gap-2 px-4 pb-3 text-xs text-muted">
           <span className="truncate">
             {match.unlisted && <span className="mr-1 text-faint">Unlisted ·</span>}
             {match.name || 'Match'} · {match.pool.name}
@@ -601,6 +606,28 @@ function MatchCard({ slug, match }: { slug: string; match: MatchCardData }) {
         </div>
       </Link>
     </li>
+  );
+}
+
+/** Two teams about to meet: the red note over the blue one. */
+function NotePair({ a, b }: { a: string; b: string }) {
+  const arrow = (d: string) => (
+    <svg viewBox="0 0 100 44" className="h-4 w-9" aria-hidden>
+      <path d={d} fill="#fff" stroke="#fff" strokeWidth="8" strokeLinejoin="round" />
+    </svg>
+  );
+  const name = 'break-words text-center font-head text-sm leading-tight sm:text-base';
+  return (
+    <span className="block space-y-2.5">
+      <span className="note flex min-h-24 flex-col items-center gap-2 px-2 py-3 sm:min-h-28">
+        {arrow('M8 6H92L50 38Z')}
+        <span className={`${name} my-auto`}>{a}</span>
+      </span>
+      <span className="note note-b flex min-h-24 flex-col items-center gap-2 px-2 py-3 sm:min-h-28">
+        <span className={`${name} my-auto`}>{b}</span>
+        {arrow('M8 38H92L50 6Z')}
+      </span>
+    </span>
   );
 }
 

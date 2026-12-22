@@ -48,7 +48,7 @@ export async function RunsVisibilityPanel({
             const list = players.filter((m) => m.player.attemptsPublic === g.key);
             return (
               <div key={String(g.key)}>
-                <p className="text-[10px] font-medium uppercase tracking-wider text-faint">
+                <p className="text-xs font-medium text-faint">
                   {g.title} <span className="text-muted">· {list.length}</span>
                 </p>
                 <p className="mt-0.5 text-xs text-faint">{g.note}</p>

@@ -11,16 +11,16 @@ import type { ReactNode } from 'react';
 export const OG_SIZE = { width: 1200, height: 630 };
 
 export const OG_COLORS = {
-  surface: '#0a0c13',
-  panel: '#12151f',
-  raised: '#191d2b',
-  edge: '#2a3147',
-  ink: '#eceef6',
-  muted: '#9aa3bd',
-  accent: '#8b7bff',
-  win: '#4ade80',
-  saberLeft: '#ff4d5e',
-  saberRight: '#3d9bff',
+  surface: '#161616',
+  panel: '#202020',
+  raised: '#2b2b2b',
+  edge: '#383838',
+  ink: '#f4f4f4',
+  muted: '#bdbdbd',
+  accent: '#6ea8ff',
+  win: '#5fd787',
+  saberLeft: '#e8202f',
+  saberRight: '#2f7dff',
 };
 
 /** A team colour that reads on the dark card: dark ones are lifted toward white. */
@@ -107,7 +107,7 @@ export function OgFrame({
 
       <div style={{ display: 'flex', alignItems: 'center', padding: '36px 56px 0', fontSize: 28 }}>
         <Sabers size={44} />
-        <div style={{ display: 'flex', marginLeft: 16, fontWeight: 700 }}>BSCompStats</div>
+        <div style={{ display: 'flex', marginLeft: 16, fontWeight: 700 }}>One Fifteen</div>
         {eyebrow ? (
           <div style={{ display: 'flex', marginLeft: 16, color: OG_COLORS.muted }}>· {eyebrow}</div>
         ) : null}

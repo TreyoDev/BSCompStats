@@ -61,7 +61,7 @@ export default async function Image({ params }: { params: Promise<Params> | Para
                   marginRight: 12,
                   borderRadius: 18,
                   overflow: 'hidden',
-                  border: `2px solid ${map.isTiebreaker ? '#fbbf24' : OG_COLORS.edge}`,
+                  border: `2px solid ${map.isTiebreaker ? '#ffa06b' : OG_COLORS.edge}`,
                   backgroundColor: OG_COLORS.raised,
                   alignItems: 'center',
                   justifyContent: 'center',

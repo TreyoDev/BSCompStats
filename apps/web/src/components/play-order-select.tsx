@@ -7,7 +7,7 @@ import { PLAY_ORDER_NAMES } from '@/lib/play-order';
 export function PlayOrderSelect({ className, compact = false }: { className: string; compact?: boolean }) {
   return (
     <label className="block space-y-1">
-      <span className={compact ? 'text-[11px] font-medium text-muted' : 'text-sm font-medium'}>Play order</span>
+      <span className={compact ? 'text-xs font-medium text-muted' : 'text-sm font-medium'}>Play order</span>
       <select name="playOrder" defaultValue="" className={className}>
         <option value="">Tournament default</option>
         {Object.entries(PLAY_ORDER_NAMES).map(([value, label]) => (

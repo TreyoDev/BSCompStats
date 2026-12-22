@@ -16,7 +16,7 @@ export function Button({
 }) {
   const variants: Record<string, string> = {
     primary:
-      'bg-accent font-semibold text-surface shadow-[0_6px_16px_-8px_var(--color-accent)] hover:brightness-110',
+      'bg-note-blue font-bold text-white hover:brightness-115',
     ghost: 'border border-edge bg-raised/60 text-ink hover:border-faint hover:bg-raised',
     danger: 'bg-red-600/80 text-white hover:bg-red-600',
   };

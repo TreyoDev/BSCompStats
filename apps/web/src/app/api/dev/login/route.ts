@@ -11,16 +11,16 @@ export const dynamic = 'force-dynamic';
  * otherwise:
  *   - DEV_LOGIN=1 in the environment (scripts/mock.sh sets it; nothing else does)
  *   - the app is not a production build (`next dev`)
- *   - the request comes from this machine
+ *   - the request comes from this machine, or is for the one private address named in DEV_LOGIN_HOST
  *
  *   GET /api/dev/login              pick a user
  *   GET /api/dev/login?as=<userId>  sign in as them (a normal database session)
  */
 function allowed(request: Request) {
   if (process.env.DEV_LOGIN !== '1' || process.env.NODE_ENV === 'production') return false;
-  // scripts/mock.sh binds the app to 127.0.0.1, so nothing else can reach it; this is a second check.
+  // Whoever runs it binds the app to 127.0.0.1 or that private address, so nothing else can reach it; this is a second check.
   const hostOf = (h: string | null) => (h ?? '').replace(/:\d+$/, '');
-  const local = (h: string) => h === '127.0.0.1' || h === 'localhost' || h === '[::1]';
+  const local = (h: string) => h === '127.0.0.1' || h === 'localhost' || h === '[::1]' || h === process.env.DEV_LOGIN_HOST;
   return local(hostOf(request.headers.get('host'))) && local(new URL(request.url).hostname);
 }
 

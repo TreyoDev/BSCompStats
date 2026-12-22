@@ -6,18 +6,15 @@ import { can, isCaptainOf, isStaff } from '@/server/match-helpers';
 import {
   Panel,
   PageHeader,
-  Empty,
   Button,
   Badge,
   FormError,
   inputClass,
-  AvatarStack,
   DifficultyChip,
   MapCover,
+  SIDES,
   teamInk,
-  teamWash,
   pct,
-  num,
 } from '@/components/ui';
 import { LiveBadge } from '@/components/live-badge';
 import { PlayerAvatarStack } from '@/components/player-card';
@@ -88,8 +85,10 @@ export default async function MatchPage({
   // lineups are set and scores pulled. A finished match opens on its summary.
   const viewChosen = viewParam === 'summary' || viewParam === 'detailed' ? viewParam : null;
 
-  const match = await loadMatch(matchId);
-  if (!match || match.tournament.slug !== slug) notFound();
+  const loaded = await loadMatch(matchId);
+  if (!loaded || loaded.tournament.slug !== slug) notFound();
+  // Red against blue on this page, whatever the teams' own colours are.
+  const match = { ...loaded, teamA: { ...loaded.teamA, ...SIDES.a }, teamB: { ...loaded.teamB, ...SIDES.b } };
   const view = viewChosen ?? (match.state === 'COMPLETE' ? 'summary' : 'detailed');
 
   const actor = await getActorOrAnonymous(match.tournament.id);
@@ -300,37 +299,32 @@ export default async function MatchPage({
         </p>
       )}
 
-      {/* Scoreboard */}
-      <section
-        className="relative overflow-hidden rounded-2xl border border-edge"
-        style={{
-          background: `linear-gradient(90deg, ${teamWash(match.teamA.color)}, ${teamWash(match.teamA.color, 0.2)} 35%, var(--color-panel) 50%, ${teamWash(match.teamB.color, 0.2)} 65%, ${teamWash(match.teamB.color)})`,
-        }}
-      >
-        <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2 px-3 py-4 sm:gap-4 sm:px-8 sm:py-6">
-          <TeamScore team={match.teamA} score={match.scoreboard.a} leading={match.scoreboard.a > match.scoreboard.b} />
-          <div className="flex flex-col items-center gap-2">
-            <Badge tone={match.state === 'COMPLETE' ? 'win' : match.state === 'PLAYING' ? 'warn' : 'accent'}>
-              {stateLabel[match.state] ?? match.state}
-            </Badge>
-            <span className="text-[10px] uppercase tracking-[0.2em] text-faint">maps won</span>
-            {match.state === 'COMPLETE' && (
-              <span className="text-sm font-semibold text-win">
-                {match.winnerId === match.teamA.id
-                  ? `${match.teamA.name} won`
-                  : match.winnerId === match.teamB.id
-                    ? `${match.teamB.name} won`
-                    : 'Draw'}
-              </span>
-            )}
+      {/* Scoreboard: maps won, each side on its note. */}
+      <section className="rounded-xl bg-panel px-3 py-5 sm:px-6">
+        <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-3 sm:gap-6">
+          <TeamScore team={match.teamA} />
+          <div className="flex items-center gap-2.5 sm:gap-4">
+            <ScoreNote side="a" score={match.scoreboard.a} />
+            <ScoreNote side="b" score={match.scoreboard.b} />
           </div>
-          <TeamScore
-            team={match.teamB}
-            score={match.scoreboard.b}
-            leading={match.scoreboard.b > match.scoreboard.a}
-            align="right"
-          />
+          <TeamScore team={match.teamB} align="right" />
         </div>
+        <p className="mt-5 text-center text-sm">
+          {match.state === 'COMPLETE' ? (
+            <span className="font-head text-base">
+              {match.winnerId === match.teamA.id
+                ? `${match.teamA.name} won`
+                : match.winnerId === match.teamB.id
+                  ? `${match.teamB.name} won`
+                  : 'Draw'}
+            </span>
+          ) : (
+            <>
+              <span className="font-bold">{stateLabel[match.state] ?? match.state}</span>
+              <span className="text-muted"> · maps won so far</span>
+            </>
+          )}
+        </p>
       </section>
 
       {capacity && (
@@ -364,7 +358,7 @@ export default async function MatchPage({
         </span>
       </nav>
 
-      {view === 'summary' && (
+      {view === 'summary' && !match.pending && (
         <MatchSummaryTable
           match={match}
           visible={new Set([match.teamA.id, match.teamB.id].filter(canSeeLineup))}
@@ -426,7 +420,7 @@ export default async function MatchPage({
                         )}
                       </span>
                       <span className="leading-tight">
-                        <span className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wider">
+                        <span className="flex items-center gap-1.5 text-xs font-semibold">
                           <span className={banned ? 'text-red-300' : 'text-green-300'}>
                             {action.seq + 1}. {action.type}
                           </span>
@@ -454,7 +448,7 @@ export default async function MatchPage({
                   >
                     <MapCover src={tiebreaker.coverImage} size={36} />
                     <span className="leading-tight">
-                      <span className="block text-[10px] font-semibold uppercase tracking-wider text-amber-300">
+                      <span className="block text-xs font-semibold text-amber-300">
                         Tiebreaker
                       </span>
                       <span className="block text-sm font-medium">{tiebreaker.name}</span>
@@ -480,15 +474,9 @@ export default async function MatchPage({
               <div className="mt-4 border-t border-edge pt-4">
                 <p className="mb-3 text-sm">
                   {canAct ? (
-                    <>
-                      <span
-                        className="font-semibold"
-                        style={{ color: teamInk(pendingTeam.color, pendingTeam.colorSecondary) }}
-                      >
-                        {pendingTeam.name}
-                      </span>
-                      , choose a map to {match.pending.type.toLowerCase()}:
-                    </>
+                    <span className={`inline-block rounded-lg px-3 py-2 font-head text-base text-white ${pendingTeam.id === match.teamA.id ? 'bg-note-red' : 'bg-note-blue'}`}>
+                      {pendingTeam.name}: which map do they {match.pending.type.toLowerCase()}?
+                    </span>
                   ) : (
                     <span className="text-muted">
                       {match.taMode
@@ -498,7 +486,7 @@ export default async function MatchPage({
                   )}
                 </p>
 
-                <div className="grid gap-2 sm:grid-cols-2">
+                <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
                   {match.pool.maps
                     .filter((m) => match.pending!.availableMapIds.includes(m.poolMapId))
                     .map((map) => {
@@ -510,7 +498,7 @@ export default async function MatchPage({
                           <button
                             type="submit"
                             disabled={!canAct}
-                            className="flex items-center gap-3 rounded-lg border border-edge bg-raised/40 p-2 text-left text-sm transition enabled:hover:border-accent enabled:hover:bg-raised disabled:cursor-not-allowed disabled:opacity-60"
+                            className="flex items-center gap-3 rounded-lg border border-edge bg-raised/40 p-2 text-left text-sm transition enabled:hover:border-ink enabled:hover:bg-raised disabled:cursor-default disabled:border-transparent"
                           >
                             <MapCover src={map.coverImage} size={48} />
                             <span className="min-w-0 flex-1">
@@ -532,6 +520,14 @@ export default async function MatchPage({
             )}
           </Panel>
 
+          {view === 'summary' && match.pending && (
+            <MatchSummaryTable
+              match={match}
+              visible={new Set([match.teamA.id, match.teamB.id].filter(canSeeLineup))}
+              detailHref={viewHref('detailed')}
+            />
+          )}
+
           {/* Maps and lineups */}
           {view === 'detailed' && match.plannedMaps.length > 0 && (
             <Panel
@@ -550,7 +546,7 @@ export default async function MatchPage({
                         <ConfirmButton
                           question={`Complete ${match.name} now, at ${match.scoreboard.a} : ${match.scoreboard.b}?\n\nThe result is final and the bracket moves on. A map being loaded or played in TournamentAssistant is stopped, and maps not played yet are closed.`}
                           title="Freeze the result - later practice on these maps will not change it"
-                          className="inline-flex h-9 shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-lg bg-accent px-3 text-sm font-semibold text-surface shadow-[0_6px_16px_-8px_var(--color-accent)] transition hover:brightness-110"
+                          className="inline-flex h-9 shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-lg bg-note-blue px-3 text-sm font-semibold text-white transition hover:brightness-110"
                         >
                           Complete match
                         </ConfirmButton>
@@ -561,7 +557,7 @@ export default async function MatchPage({
               }
             >
               {/* Two to a row on a wide screen, so a whole match fits with less scrolling. */}
-              <div className="grid gap-4 xl:grid-cols-2">
+              <div className="grid gap-4 2xl:grid-cols-2">
                 {match.plannedMaps.map((planned) => {
                   const result = planned.result;
                   const winner =
@@ -580,18 +576,8 @@ export default async function MatchPage({
                       id={`map-${planned.poolMapId}`}
                       className="scroll-mt-20 self-start overflow-hidden rounded-xl border border-edge"
                     >
-                      {/* Cover art as the banner, blurred out so text stays readable. */}
                       <div className="relative">
-                        {planned.map.coverImage && (
-                          // eslint-disable-next-line @next/next/no-img-element
-                          <img
-                            src={planned.map.coverImage}
-                            alt=""
-                            referrerPolicy="no-referrer"
-                            className="absolute inset-0 h-full w-full scale-110 object-cover opacity-30 blur-xl"
-                          />
-                        )}
-                        <div className="relative flex flex-wrap items-center justify-between gap-3 bg-gradient-to-r from-panel/90 via-panel/60 to-panel/90 p-3">
+                        <div className="relative flex flex-wrap items-center justify-between gap-3 bg-raised p-3">
                           <div className="flex min-w-0 items-center gap-3">
                             <MapCover
                               src={planned.map.coverImage}
@@ -600,7 +586,7 @@ export default async function MatchPage({
                               className="shadow-lg shadow-black/50"
                             />
                             <div className="min-w-0">
-                              <p className="text-[10px] font-semibold uppercase tracking-widest text-muted">
+                              <p className="text-xs font-semibold text-muted">
                                 {planned.isTiebreaker ? 'Tiebreaker' : `Map ${planned.order}`}
                                 {picker && (
                                   <>
@@ -611,7 +597,7 @@ export default async function MatchPage({
                                   </>
                                 )}
                               </p>
-                              <h3 className="truncate text-base font-semibold">{planned.map.name}</h3>
+                              <h3 className="truncate font-head text-lg leading-tight">{planned.map.name}</h3>
                               <div className="mt-0.5 flex flex-wrap items-center gap-1.5">
                                 <DifficultyChip
                                   value={planned.map.difficultyValue}
@@ -850,7 +836,7 @@ export default async function MatchPage({
                                         <input type="hidden" name="matchId" value={match.id} />
                                         <input type="hidden" name="matchMapId" value={planned.matchMapId!} />
                                         <input type="hidden" name="teamId" value={team.id} />
-                                        <div className="flex items-center gap-2 text-[10px] font-medium uppercase tracking-wider text-faint">
+                                        <div className="flex items-center gap-2 text-xs font-medium text-faint">
                                           <span className="w-20 shrink-0 truncate sm:w-24">{team.name}</span>
                                           {runLabels.map((label) => (
                                             <span key={label} className="min-w-0 flex-1">
@@ -875,7 +861,7 @@ export default async function MatchPage({
                                                     className={`${inputClass} h-8 min-w-0 flex-1 tabular`}
                                                   />
                                                   <label
-                                                    className="flex shrink-0 cursor-pointer items-center gap-1 rounded-md px-1 text-[10px] font-medium text-muted has-[:checked]:text-amber-300"
+                                                    className="flex shrink-0 cursor-pointer items-center gap-1 rounded-md px-1 text-xs font-medium text-muted has-[:checked]:text-amber-300"
                                                     title={
                                                       match.scoring.doubleFails
                                                         ? 'They failed: No Fail halved the score on the results screen, so it counts double'
@@ -895,7 +881,7 @@ export default async function MatchPage({
                                             </div>
                                           );
                                         })}
-                                        <p className="text-[11px] text-faint">
+                                        <p className="text-xs text-faint">
                                           Type the score from the results screen. Tick Failed if they died
                                           {match.scoring.doubleFails ? ': No Fail halved it, so it counts double.' : '.'}
                                         </p>
@@ -938,46 +924,40 @@ export default async function MatchPage({
   );
 }
 
+/** Maps won, on the side's note: red points down, blue points up. */
+function ScoreNote({ side, score }: { side: 'a' | 'b'; score: number }) {
+  const arrow = (
+    <svg viewBox="0 0 100 44" className="h-4 w-9 sm:h-6 sm:w-14" aria-hidden>
+      <path d={side === 'a' ? 'M8 6H92L50 38Z' : 'M8 38H92L50 6Z'} fill="#fff" stroke="#fff" strokeWidth="8" strokeLinejoin="round" />
+    </svg>
+  );
+  return (
+    <span className={`note ${side === 'b' ? 'note-b' : ''} flex h-20 w-16 flex-col items-center justify-center gap-1.5 sm:h-32 sm:w-28 sm:gap-2`}>
+      {side === 'a' && arrow}
+      <span className="font-head text-4xl leading-none sm:text-6xl">{score}</span>
+      {side === 'b' && arrow}
+    </span>
+  );
+}
+
 function TeamScore({
   team,
-  score,
-  leading,
   align = 'left',
 }: {
   team: {
     name: string;
     color: string;
-    colorSecondary: string | null;
     players: Array<{ id: string; name: string; avatar: string | null }>;
   };
-  score: number;
-  leading: boolean;
   align?: 'left' | 'right';
 }) {
   const right = align === 'right';
   return (
-    // Stacked on a phone: a name and a 60px numeral do not fit side by side in a third of the width.
-    <div
-      className={`flex min-w-0 flex-col gap-2 sm:items-center sm:gap-6 ${
-        right ? 'items-end text-right sm:flex-row-reverse' : 'items-start sm:flex-row'
-      }`}
-    >
-      <div className="min-w-0 max-w-full sm:flex-1">
-        <p
-          className="truncate text-base font-bold tracking-tight sm:text-2xl"
-          style={{ color: teamInk(team.color, team.colorSecondary) }}
-        >
-          {team.name}
-        </p>
-        <div className={`mt-2 flex ${right ? 'justify-end' : ''}`}>
-          <PlayerAvatarStack people={team.players} size={26} ring={team.color} />
-        </div>
+    <div className={`min-w-0 ${right ? 'text-right' : ''}`}>
+      <p className="break-words font-head text-base leading-tight sm:text-2xl lg:text-3xl">{team.name}</p>
+      <div className={`mt-2 flex pr-2 ${right ? 'justify-end [&>span]:justify-end' : ''}`}>
+        <PlayerAvatarStack people={team.players} size={28} ring={team.color} />
       </div>
-      <span
-        className={`text-4xl font-bold leading-none tabular sm:text-6xl ${leading ? 'text-ink' : 'text-muted'}`}
-      >
-        {score}
-      </span>
     </div>
   );
 }
@@ -1050,7 +1030,7 @@ function MapScore({
         {side(match.teamB)}
       </p>
       {points && (
-        <p className="text-[11px] tabular text-faint" title="The accuracy each team's average points come to">
+        <p className="text-xs tabular text-faint" title="The accuracy each team's average points come to">
           ≈ {pct(planned.result.teams[match.teamA.id]!.accEquivalent)} vs {pct(planned.result.teams[match.teamB.id]!.accEquivalent)}
         </p>
       )}
@@ -1067,7 +1047,7 @@ function MapScore({
       </p>
       {winner && loser && alone.length > 1 && (
         <p
-          className="text-[11px] tabular text-faint"
+          className="text-xs tabular text-faint"
           title={`What each player on ${loser.name} would have needed to add on their own, the other${alone.length > 2 ? 's' : ''}' runs as they were.`}
         >
           Alone:{' '}
@@ -1110,7 +1090,7 @@ function RunsBreakdown({
   const counted = new Map((Object.values(planned.scores).flat()).map((s) => [`${s.playerId}:${s.attempt}`, true]));
   return (
     <div className="border-t border-edge p-3">
-      <p className="mb-2 text-[10px] font-medium uppercase tracking-wider text-faint">
+      <p className="mb-2 text-xs font-medium text-faint">
         Every run · {match.scoring.replays === 'BEST_EACH' ? 'each player’s best counts' : 'the best pair run counts'}
       </p>
       <div className="grid gap-3 sm:grid-cols-2">
@@ -1131,8 +1111,8 @@ function RunsBreakdown({
                     <div className="flex items-baseline justify-between gap-2">
                       <span className="font-medium">
                         {goName(go.attempt, goCount)}
-                        {go.counted && <span className="ml-1.5 text-[10px] font-semibold uppercase text-accent">Counted</span>}
-                        {!go.complete && <span className="ml-1.5 text-[10px] text-faint">not everyone yet</span>}
+                        {go.counted && <span className="ml-1.5 text-xs font-semibold text-accent">Counted</span>}
+                        {!go.complete && <span className="ml-1.5 text-xs text-faint">not everyone yet</span>}
                       </span>
                       <span className="tabular font-semibold" title={points ? 'Mean match points for this run' : 'Mean accuracy for this run'}>
                         {points && go.points != null ? go.points.toFixed(2) : pct(go.accEquivalent)}
@@ -1146,7 +1126,7 @@ function RunsBreakdown({
                           <li key={r.playerId} className="flex items-baseline justify-between gap-2">
                             <span className={`min-w-0 truncate ${isCounted ? 'text-ink' : ''}`}>
                               {r.playerName}
-                              {isCounted && <span className="ml-1 text-[10px] font-semibold uppercase text-accent">counted</span>}
+                              {isCounted && <span className="ml-1 text-xs font-semibold text-accent">counted</span>}
                             </span>
                             <span className="ml-auto">
                               <RunReplay run={r} canDelete={canDeleteReplays} />
@@ -1155,7 +1135,7 @@ function RunsBreakdown({
                               {r.points != null && <span className="mr-1.5">{r.points.toFixed(2)}</span>}
                               {pct(r.accuracy)}
                               {r.failed && (
-                                <span className="ml-1 rounded bg-amber-500/15 px-1 text-[10px] font-semibold text-amber-300">
+                                <span className="ml-1 rounded bg-amber-500/15 px-1 text-xs font-semibold text-amber-300">
                                   {match.scoring.doubleFails ? 'NF ×2' : 'NF'}
                                 </span>
                               )}

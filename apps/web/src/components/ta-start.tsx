@@ -19,7 +19,7 @@ const PHASE: Record<TaPhase, { label: string; tone: 'neutral' | 'win' | 'lose' |
 const PLAYER: Record<TaPlayerState, { label: string; className: string }> = {
   loading: { label: 'loading', className: 'text-amber-300' },
   ready: { label: 'ready', className: 'text-green-300' },
-  playing: { label: 'playing', className: 'text-violet-200' },
+  playing: { label: 'playing', className: 'text-accent' },
   finished: { label: 'finished', className: 'text-ink' },
   failed: { label: 'failed', className: 'text-lose' },
   quit: { label: 'left the song', className: 'text-lose' },

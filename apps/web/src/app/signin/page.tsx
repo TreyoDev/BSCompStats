@@ -91,6 +91,12 @@ export default async function SignInPage({ searchParams }: { searchParams: Promi
                 </button>
               </form>
             )}
+            {process.env.DEV_LOGIN === '1' && process.env.NODE_ENV !== 'production' && (
+              <p className="border-t border-edge pt-3 text-sm">
+                This is a private preview, so the buttons above cannot work here.{' '}
+                <a href="/api/dev/login" className="text-accent underline underline-offset-2">Sign in as anyone instead</a>.
+              </p>
+            )}
             {hasBeatLeaderAuth && (
               <p className="pt-1 text-xs text-muted">
                 Signing in with BeatLeader also links your player profile, so your scores are

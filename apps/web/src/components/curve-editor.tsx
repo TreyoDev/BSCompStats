@@ -447,7 +447,7 @@ function PointsTable({
       <div className="mt-2 overflow-x-auto">
         <table className="w-full tabular">
           <thead>
-            <tr className="text-left text-[10px] uppercase tracking-wider text-faint">
+            <tr className="text-left text-xs text-faint">
               <th className="py-1 pr-3 font-medium">Accuracy</th>
               {series.map((s) => (
                 <th key={s.map.id} className="py-1 pl-3 text-right font-medium normal-case tracking-normal">

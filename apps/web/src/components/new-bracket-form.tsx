@@ -114,7 +114,7 @@ export function NewBracketForm({
       </div>
 
       <fieldset className="space-y-3 rounded-lg border border-edge p-3">
-        <legend className="px-1 text-xs font-medium uppercase tracking-wider text-faint">Who plays</legend>
+        <legend className="px-1 text-xs font-medium text-faint">Who plays</legend>
         <input type="hidden" name="entrants" value={entrants} />
         {brackets.length > 0 && (
           <div className="flex flex-wrap gap-1.5">
@@ -247,7 +247,7 @@ export function NewBracketForm({
       </fieldset>
 
       <div className="rounded-lg border border-edge">
-        <p className="border-b border-edge px-3 py-2 text-xs font-medium uppercase tracking-wider text-faint">
+        <p className="border-b border-edge px-3 py-2 text-xs font-medium text-faint">
           What Create will make · {BRACKET_FORMAT_NAMES[format]} · {seeds.length} teams
         </p>
         {seeds.length < 2 ? (
@@ -303,7 +303,7 @@ export function BracketPreview({ format, seeds }: { format: BracketFormat; seeds
     <div className="flex h-[22px] items-center gap-1.5 px-2 text-xs">
       {team ? (
         <>
-          {seeded && <span className="w-4 shrink-0 text-right text-[10px] tabular text-faint">{team.seed}</span>}
+          {seeded && <span className="w-4 shrink-0 text-right text-xs tabular text-faint">{team.seed}</span>}
           <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: team.color }} />
           <span className="truncate font-medium" style={{ color: teamInk(team.color, team.colorSecondary) }}>
             {team.name}
@@ -321,7 +321,7 @@ export function BracketPreview({ format, seeds }: { format: BracketFormat; seeds
       <div className="grid gap-3 p-3 sm:grid-cols-2 lg:grid-cols-3">
         {rounds.map((round) => (
           <div key={round} className="space-y-1.5">
-            <p className="text-[10px] font-semibold uppercase tracking-widest text-faint">Round {round}</p>
+            <p className="text-xs font-semibold text-faint">Round {round}</p>
             {slots
               .filter((s) => s.round === round)
               .map((s) => (
@@ -351,7 +351,7 @@ export function BracketPreview({ format, seeds }: { format: BracketFormat; seeds
           <div key={sections.join()} className="overflow-x-auto">
             <div className="relative" style={{ width, height }}>
               {layout.headings.map((heading, i) => (
-                <p key={i} className="absolute top-0 text-[10px] font-semibold uppercase tracking-widest text-faint" style={{ left: x(i), width: CARD_W }}>
+                <p key={i} className="absolute top-0 text-xs font-semibold text-faint" style={{ left: x(i), width: CARD_W }}>
                   {heading}
                 </p>
               ))}

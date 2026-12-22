@@ -37,7 +37,7 @@ export function CalculatorButton({
         type="button"
         onClick={() => setOpen(true)}
         title="Score, accuracy and points on this map, each from the others"
-        className={`inline-flex h-7 items-center gap-1 rounded-lg border border-edge bg-raised/60 px-2 text-[11px] font-medium text-muted transition hover:border-faint hover:text-ink ${className}`}
+        className={`inline-flex h-7 items-center gap-1 rounded-lg border border-edge bg-raised/60 px-2 text-xs font-medium text-muted transition hover:border-faint hover:text-ink ${className}`}
       >
         <span aria-hidden>±</span> Calculator
       </button>

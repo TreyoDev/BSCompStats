@@ -21,12 +21,12 @@ export function Panel({
 }) {
   return (
     <section
-      className={`overflow-hidden rounded-xl border border-edge bg-panel/90 shadow-[0_1px_0_0_rgb(255_255_255/0.03)_inset,0_12px_32px_-16px_rgb(0_0_0/0.6)] ${className}`}
+      className={`overflow-hidden rounded-xl bg-panel ${className}`}
     >
       {(title || actions) && (
         <header className="flex flex-wrap items-center justify-between gap-2 border-b border-edge px-3 py-3 sm:px-4">
           <div className="min-w-0">
-            {title && <h2 className="text-sm font-semibold tracking-tight">{title}</h2>}
+            {title && <h2 className="font-head text-base">{title}</h2>}
             {subtitle && <p className="text-xs text-muted">{subtitle}</p>}
           </div>
           {actions && <div className="flex items-center gap-2">{actions}</div>}
@@ -69,7 +69,7 @@ export function PageHeader({
             </nav>
           )}
           {/* A phone has the height to wrap a long name and not the width to show it. */}
-          <h1 className="break-words text-xl font-semibold tracking-tight sm:truncate sm:text-3xl">{title}</h1>
+          <h1 className={`break-words font-head text-2xl leading-tight ${typeof title === 'string' && title.length > 40 ? 'sm:text-3xl' : 'sm:text-4xl'}`}>{title}</h1>
           {meta && <p className="mt-1 text-sm text-muted">{meta}</p>}
         </div>
       </div>
@@ -105,16 +105,16 @@ export function Badge({
   title?: string;
 }) {
   const tones: Record<string, string> = {
-    neutral: 'bg-edge/70 text-muted ring-white/5',
+    neutral: 'bg-edge text-muted ring-white/5',
     win: 'bg-green-500/12 text-green-300 ring-green-400/20',
     lose: 'bg-red-500/12 text-red-300 ring-red-400/20',
     warn: 'bg-amber-500/12 text-amber-300 ring-amber-400/20',
-    accent: 'bg-accent/15 text-violet-200 ring-accent/25',
+    accent: 'bg-accent/15 text-accent ring-accent/25',
   };
   return (
     <span
       title={title}
-      className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-medium leading-4 ring-1 ring-inset ${tones[tone]}`}
+      className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-medium leading-4 ring-1 ring-inset ${tones[tone]}`}
     >
       {children}
     </span>
@@ -220,7 +220,7 @@ export function Avatar({
 }) {
   return (
     <span
-      className="relative inline-flex shrink-0 items-center justify-center overflow-hidden rounded-full bg-raised font-semibold uppercase text-muted"
+      className="relative inline-flex shrink-0 items-center justify-center overflow-hidden rounded-full bg-raised font-semibold text-muted"
       style={{
         width: size,
         height: size,
@@ -298,14 +298,14 @@ const DIFFICULTY_COLORS: Record<number, string> = {
 };
 
 export function difficultyColor(value: number): string {
-  return DIFFICULTY_COLORS[value] ?? '#8f98b3';
+  return DIFFICULTY_COLORS[value] ?? '#bdbdbd';
 }
 
 export function DifficultyChip({ value, label }: { value: number; label: string }) {
   const color = difficultyColor(value);
   return (
     <span
-      className="inline-flex max-w-full items-center gap-1 rounded px-1.5 py-px text-[10px] font-semibold leading-4"
+      className="inline-flex max-w-full items-center gap-1 rounded px-1.5 py-px text-xs font-semibold leading-4"
       style={{ background: `${color}22`, color }}
       title={label}
     >
@@ -314,6 +314,15 @@ export function DifficultyChip({ value, label }: { value: number; label: string 
     </span>
   );
 }
+
+/**
+ * The two sides of a match: the first team is the red note, the second the blue one,
+ * whatever colours the teams have elsewhere, so who is who reads the same in every match.
+ */
+export const SIDES = {
+  a: { color: '#d91a2a', colorSecondary: '#ff858d' },
+  b: { color: '#0f5bdc', colorSecondary: '#7db0ff' },
+} as const;
 
 /**
  * A team colour that can be read as text on a dark page. MSU's maroon is
@@ -343,8 +352,8 @@ export function teamInk(color: string, secondary?: string | null): string {
   return mixWithWhite(color, 0.85);
 }
 
-/** --color-panel at 90% over --color-surface: what a Panel actually paints. */
-const PANEL_RGB: [number, number, number] = [17, 20, 30];
+/** --color-panel: what a Panel paints. */
+const PANEL_RGB: [number, number, number] = [32, 32, 32];
 
 /** Luminance of the panel once `teamWash(color)` has been laid over it. */
 function washedPanelLuminance(color: string): number {
@@ -412,16 +421,14 @@ export function Meter({
   );
 }
 
-/** Red through amber to green, tuned to sit on the dark panel. */
+/**
+ * Weaker to stronger, 0..1, in four plain steps from dark grey to white. Steps, not a
+ * gradient: the text on every one of them reads, and the strongest scores stand out.
+ */
+export const HEAT_STEPS = ['#2a2a2a', '#3c3c3c', '#585858', '#f1f1f1'] as const;
 export function heat(t: number): CSSProperties {
-  const clamped = Math.min(1, Math.max(0, t));
-  // Ease toward the ends so the middle of a tight column does not all look amber.
-  const hue = clamped < 0.5 ? 4 + clamped * 2 * 40 : 44 + (clamped - 0.5) * 2 * 96;
-  return {
-    background: `hsl(${hue} 52% 17%)`,
-    color: `hsl(${hue} 85% 84%)`,
-    boxShadow: `inset 0 0 0 1px hsl(${hue} 60% 30% / 0.55)`,
-  };
+  const step = t >= 0.8 ? 3 : t >= 0.5 ? 2 : t >= 0.25 ? 1 : 0;
+  return { background: HEAT_STEPS[step], color: step === 3 ? '#141414' : '#f4f4f4' };
 }
 
 export function Stat({
@@ -435,7 +442,7 @@ export function Stat({
 }) {
   return (
     <div className="rounded-lg border border-edge bg-raised/50 px-3 py-2" title={hint}>
-      <dt className="text-[10px] font-medium uppercase tracking-wider text-faint">{label}</dt>
+      <dt className="text-xs font-medium text-faint">{label}</dt>
       <dd className="mt-0.5 text-sm font-medium">{children}</dd>
     </div>
   );

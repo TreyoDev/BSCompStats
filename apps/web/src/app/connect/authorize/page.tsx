@@ -8,7 +8,7 @@ import { realUser } from '@/server/session';
 export const dynamic = 'force-dynamic';
 
 /**
- * "Sign in with BSCompStats", the site's half (see server/connect.ts). An app sends its visitor here with its key's
+ * "Sign in with One Fifteen", the site's half (see server/connect.ts). An app sends its visitor here with its key's
  * id, where to come back to, and a `state` of its own. Someone who may use the app goes straight back with a code;
  * anyone else is told why not, and can ask the key's user to let them in.
  */
@@ -26,7 +26,7 @@ export default async function AuthorizePage({
     return (
       <Notice title="This sign-in link does not work">
         <p>
-          The app that sent you here is not set up for signing in with BSCompStats, or its key was revoked or has
+          The app that sent you here is not set up for signing in with One Fifteen, or its key was revoked or has
           expired. Whoever runs the app can fix that on their API keys page (the key needs the app&apos;s address as its
           sign-in address).
         </p>

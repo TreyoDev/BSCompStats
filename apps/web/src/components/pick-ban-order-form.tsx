@@ -17,7 +17,7 @@ export function StepChip({ step, n }: { step: PickBanStep; n: number }) {
         ban ? 'border-red-400/30 bg-red-500/10 text-red-200' : 'border-green-400/30 bg-green-500/10 text-green-200'
       }`}
     >
-      <span className="tabular text-[10px] text-faint">{n}</span>
+      <span className="tabular text-xs text-faint">{n}</span>
       {step.actor === 'COIN_WINNER' ? 'Winner' : 'Loser'} {ban ? 'bans' : 'picks'}
     </span>
   );
@@ -81,7 +81,7 @@ export function PickBanOrderForm({
       <ol className="flex flex-wrap gap-1.5">
         {steps.map((s, i) => (
           <li key={i} className="flex h-8 items-center overflow-hidden rounded-md border border-edge bg-raised/40 text-xs">
-            <span className="w-6 text-center tabular text-[10px] text-faint">{i + 1}</span>
+            <span className="w-6 text-center tabular text-xs text-faint">{i + 1}</span>
             <button
               type="button"
               title="Switch between the coin flip's winner and loser"

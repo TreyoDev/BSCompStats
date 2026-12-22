@@ -23,7 +23,7 @@ export function PerfectAccForm({
       <input type="hidden" name="poolMapId" value={poolMapId} />
       <label
         htmlFor={`perfect-${poolMapId}`}
-        className="shrink-0 pl-1 text-[10px] font-medium uppercase tracking-wider text-faint"
+        className="shrink-0 pl-1 text-xs font-medium text-faint"
         title="The accuracy that counts as a perfect score here, for match points. A score at it is worth the curve's full points. It sets how big the points are, never who wins the map."
       >
         Perfect %

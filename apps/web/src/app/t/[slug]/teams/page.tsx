@@ -14,8 +14,6 @@ import {
   inputClass,
   Avatar,
   Badge,
-  teamInk,
-  teamWash,
   TeamScopeTabs,
 } from '@/components/ui';
 import { getActorOrAnonymous } from '@/server/session';
@@ -60,10 +58,10 @@ export default async function TeamsPage({
   searchParams,
 }: {
   params: Promise<{ slug: string }>;
-  searchParams: Promise<{ error?: string; show?: string; seedBy?: string }>;
+  searchParams: Promise<{ error?: string; show?: string; seedBy?: string; team?: string }>;
 }) {
   const { slug } = await params;
-  const { error, show, seedBy } = await searchParams;
+  const { error, show, seedBy, team: teamId } = await searchParams;
 
   const tournament = await prisma.tournament.findUnique({
     where: { slug },
@@ -137,6 +135,12 @@ export default async function TeamsPage({
   // Match-only sides have a tab of their own, and only when there are any.
   const showing = show === 'match-only' && matchOnly.length > 0 ? 'adHoc' : 'entered';
   const listed = showing === 'adHoc' ? matchOnly : entered;
+  // One team's own page when it was picked from the list; the list, in name order, otherwise.
+  const open = teams.find((t) => t.id === teamId && !t.playerPool) ?? null;
+  const siblings = open?.adHoc ? matchOnly : entered;
+  const at = open ? siblings.indexOf(open) : -1;
+  const beside = (step: number) => siblings[(at + step + siblings.length) % siblings.length]!;
+  const teamHref = (id: string) => `/t/${slug}/teams?team=${id}`;
 
   // The pool's seeds start in BeatLeader pp order, or in order of accuracy on
   // one of the map pools: each player's mean over the maps they have played
@@ -165,26 +169,80 @@ export default async function TeamsPage({
   return (
     <div className="space-y-6">
       <PageHeader
-        crumbs={[{ label: tournament.name, href: `/t/${slug}` }]}
-        title="Teams and rosters"
-        meta={`${entered.length} teams · ${new Set(entered.flatMap((t) => t.members.map((m) => m.player.id))).size} players · tap a player for their overview and stats`}
+        crumbs={[{ label: tournament.name, href: `/t/${slug}` }, ...(open ? [{ label: 'All teams', href: `/t/${slug}/teams` }] : [])]}
+        title={open ? open.name : 'Teams'}
+        media={open ? <TeamLogo logo={open.logo} size={44} /> : undefined}
+        meta={
+          open
+            ? 'Tap a player for their scores and stats.'
+            : `${entered.length} teams · ${new Set(entered.flatMap((t) => t.members.map((m) => m.player.id))).size} players`
+        }
+        actions={
+          open && siblings.length > 1 ? (
+            <nav aria-label="Other teams" className="flex flex-wrap gap-2 text-sm">
+              <Link href={teamHref(beside(-1).id)} className="inline-flex h-11 max-w-[11rem] items-center gap-2 rounded-lg border border-edge-strong px-3 hover:bg-raised sm:h-9 sm:max-w-[16rem]">
+                <span aria-hidden>←</span> <span className="truncate">{beside(-1).name}</span>
+              </Link>
+              <Link href={teamHref(beside(1).id)} className="inline-flex h-11 max-w-[11rem] items-center gap-2 rounded-lg border border-edge-strong px-3 hover:bg-raised sm:h-9 sm:max-w-[16rem]">
+                <span className="truncate">{beside(1).name}</span> <span aria-hidden>→</span>
+              </Link>
+            </nav>
+          ) : null
+        }
       />
 
       <FormError message={error} />
 
-      <TeamScopeTabs
+      {!open && <TeamScopeTabs
         hrefs={{ entered: `/t/${slug}/teams`, adHoc: `/t/${slug}/teams?show=match-only` }}
         showing={showing}
         counts={{ entered: entered.length, adHoc: matchOnly.length }}
-      />
-      {showing === 'adHoc' && (
+      />}
+      {!open && showing === 'adHoc' && (
         <p className="text-sm text-muted">
           Sides put together for a custom match or a captains&apos; draft. They are not entered in the tournament,
           and each is removed when its last match is deleted.
         </p>
       )}
 
-      {showing === 'entered' && (playerPool || canManage) && (
+      {!open &&
+        (listed.length === 0 ? (
+          <Empty>No teams yet.</Empty>
+        ) : (
+          <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+            {listed.map((team) => (
+              <li key={team.id}>
+                <Link
+                  href={teamHref(team.id)}
+                  className="flex h-full flex-col gap-3 rounded-xl border-l-4 bg-panel p-4 hover:bg-raised"
+                  style={{ borderColor: team.color }}
+                >
+                  <span className="flex items-center gap-2.5">
+                    <TeamLogo logo={team.logo} size={26} />
+                    <span className="min-w-0 flex-1 break-words font-head text-base leading-tight">{team.name}</span>
+                    <span aria-hidden className="text-muted">→</span>
+                  </span>
+                  <span className="space-y-1.5">
+                    {team.members.length === 0 && <span className="text-sm text-muted">No players yet</span>}
+                    {team.members.map((m) => {
+                      const alias = aliases.get(m.player.id);
+                      const name = alias?.nickname || m.player.name;
+                      return (
+                        <span key={m.id} className={`flex items-center gap-2 text-sm ${m.available ? '' : 'text-muted'}`}>
+                          <Avatar src={alias?.avatar || m.player.avatar} name={name} size={24} />
+                          <span className="min-w-0 truncate">{name}</span>
+                          {!m.available && <span className="text-xs text-faint">{m.isSub ? 'sub' : 'absent'}</span>}
+                        </span>
+                      );
+                    })}
+                  </span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        ))}
+
+      {!open && showing === 'entered' && ((playerPool && playerPool.members.length > 0) || canManage) && (
         <Panel
           title="Player pool"
           subtitle="Players signed up but not in a team yet"
@@ -306,7 +364,7 @@ export default async function TeamsPage({
         </Panel>
       )}
 
-      {showing === 'entered' && canManage && entered.length + (playerPool ? 1 : 0) >= 2 && (
+      {!open && showing === 'entered' && canManage && entered.length + (playerPool ? 1 : 0) >= 2 && (
         <Panel title="Arrange rosters" subtitle="Swap two players, or move one to another team">
           <RosterBoard
             // drawn afresh once a change is saved
@@ -325,22 +383,15 @@ export default async function TeamsPage({
         </Panel>
       )}
 
-      <div className="grid gap-6 md:grid-cols-2">
-        {listed.map((team) => (
+      <div className="max-w-4xl">
+        {(open ? [open] : []).map((team) => (
           <Panel key={team.id} flush>
             <div
               className="flex items-center justify-between gap-3 border-b border-edge px-4 py-3"
-              style={{
-                background: `linear-gradient(90deg, ${teamWash(team.color)}, transparent 70%)`,
-                borderLeft: `3px solid ${team.color}`,
-              }}
+              style={{ borderTop: `4px solid ${team.color}` }}
             >
-              <h2
-                className="flex min-w-0 items-center gap-2 truncate text-base font-semibold tracking-tight"
-                style={{ color: teamInk(team.color, team.colorSecondary) }}
-              >
-                <TeamLogo logo={team.logo} size={22} />
-                <span className="truncate">{team.name}</span>
+              <h2 className="flex min-w-0 items-center gap-2 font-head text-base">
+                Players
                 {team.adHoc && (
                   <Badge title="Put together for a particular match. It is removed when its last match is deleted.">
                     Match-only
@@ -362,7 +413,6 @@ export default async function TeamsPage({
                   {team.members.map((member) => {
                     const alias = aliases.get(member.player.id);
                     const shownName = alias?.nickname || member.player.name;
-                    const replays = alias?.replays ?? [];
                     return (
                     // On a phone the controls drop to their own line rather than squeezing the name out.
                     <li key={member.id} className="flex flex-wrap items-center justify-end gap-x-1">
@@ -440,10 +490,8 @@ export default async function TeamsPage({
               {canManage && <AddPlayerForm teamId={team.id} teamName={team.name} />}
 
               {canManage && (
-                <details className="mt-3 border-t border-edge pt-3 text-sm">
-                  <summary className="cursor-pointer text-xs font-medium text-muted hover:text-ink">
-                    Edit team
-                  </summary>
+                <section className="mt-5 border-t border-edge pt-4 text-sm">
+                  <h3 className="font-head text-base">Edit team</h3>
                   <form action={updateTeam} className="mt-3 flex flex-wrap items-start gap-3">
                     <input type="hidden" name="teamId" value={team.id} />
                     <div className="min-w-[10rem] flex-1">
@@ -543,14 +591,14 @@ export default async function TeamsPage({
                       </ConfirmSubmit>
                     </form>
                   )}
-                </details>
+                </section>
               )}
             </div>
           </Panel>
         ))}
       </div>
 
-      {canManage && showing === 'entered' && (
+      {!open && canManage && showing === 'entered' && (
         <div className="grid gap-6 md:grid-cols-2">
           <Panel title="New team">
             <form action={createTeam} className="flex flex-wrap items-start gap-3">
@@ -589,7 +637,7 @@ export default async function TeamsPage({
         </div>
       )}
 
-      <RunsVisibilityPanel
+      {!open && <RunsVisibilityPanel
         tournamentId={tournament.id}
         canCheck={canManage}
         myPlayerIds={
@@ -597,7 +645,7 @@ export default async function TeamsPage({
             ? teams.flatMap((t) => t.members.filter((m) => m.player.userId === actor.userId).map((m) => m.player.id))
             : []
         }
-      />
+      />}
     </div>
   );
 }
@@ -696,7 +744,8 @@ function PlayerSettings({
     {(canManage || replays.length > 0) && (
       <details className={`basis-full pb-1 text-xs ${indent}`}>
         <summary className="cursor-pointer text-faint hover:text-ink">
-          On stream: {replays.length === 0 ? 'no replays yet' : `${replays.length} replay${replays.length === 1 ? '' : 's'}`}
+          {canManage ? 'Nickname, picture and stream replays: ' : 'On stream: '}
+          {replays.length === 0 ? 'no replays yet' : `${replays.length} replay${replays.length === 1 ? '' : 's'}`}
           {alias?.nickname ? ` · shown as ${alias.nickname}` : ''}
           {alias?.avatar ? ' · own picture' : ''}
         </summary>

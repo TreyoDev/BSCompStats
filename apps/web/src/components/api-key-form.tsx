@@ -91,7 +91,7 @@ export function KeyScopeFields({
       </fieldset>
       <Field
         label="Sign-in address (optional)"
-        hint="The app's own address, e.g. https://overlay.example. With it, you and the people you approve below can sign in to that app with a BSCompStats account. Empty: the key signs nobody in."
+        hint="The app's own address, e.g. https://overlay.example. With it, you and the people you approve below can sign in to that app with a One Fifteen account. Empty: the key signs nobody in."
       >
         <input name="signInUrl" className={inputClass} defaultValue={signInUrl} placeholder="https://overlay.example" inputMode="url" maxLength={200} />
       </Field>

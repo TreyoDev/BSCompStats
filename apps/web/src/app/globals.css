@@ -1,44 +1,55 @@
 @import "tailwindcss";
 
 /*
- * Dark by default. This gets used next to Beat Saber running full-screen and
- * on a stream overlay, so a white page is actively unhelpful.
+ * One Fifteen. Dark by default: it is used next to Beat Saber running full-screen
+ * and on stream. Plain near-black and greys, so the only colours on a page are the
+ * game's own two, red and blue, and the teams'. No yellow or purple: those are
+ * other sites' looks.
  */
 @theme {
-  --color-ink: #eceef6;
-  --color-muted: #8f98b3;
-  /* Was #5d6580, which sat near 3:1 on every surface it was used on. */
-  --color-faint: #7d86a3;
-  --color-surface: #0a0c13;
-  --color-panel: #12151f;
-  --color-raised: #191d2b;
-  --color-edge: #242a3c;
+  --color-ink: #f4f4f4;
+  --color-muted: #bdbdbd;
+  --color-faint: #9c9c9c;
+  --color-surface: #161616;
+  --color-panel: #202020;
+  --color-raised: #2b2b2b;
+  --color-edge: #383838;
   /* For things whose outline is the only sign of where they are: inputs, meters. */
-  --color-edge-strong: #454e6b;
-  --color-accent: #8b7bff;
-  --color-accent-2: #38bdf8;
-  --color-win: #4ade80;
-  --color-lose: #f87171;
-  --color-warn: #fbbf24;
+  --color-edge-strong: #626262;
+  /* Links and what is selected: the blue note, light enough to read as text. */
+  --color-accent: #6ea8ff;
+  --color-accent-2: #ff7b84;
+  --color-win: #5fd787;
+  --color-lose: #ff8088;
+  --color-warn: #ffa06b;
 
-  /* The two sabers. Used sparingly - the logo and nothing else. */
-  --color-saber-left: #ff4d5e;
-  --color-saber-right: #3d9bff;
+  /* The two notes: left hand, right hand. White reads on both. */
+  --color-note-red: #d91a2a;
+  --color-note-red-deep: #8f0c18;
+  --color-note-blue: #0f5bdc;
+  --color-note-blue-deep: #083384;
+
+  /* Warnings are orange here, not yellow. */
+  --color-amber-100: #ffe3d1;
+  --color-amber-200: #ffcfb3;
+  --color-amber-300: #ffb287;
+  --color-amber-400: #ff9152;
+  --color-amber-500: #f97331;
+
+  --font-sans: var(--font-body), ui-sans-serif, system-ui, "Segoe UI", Roboto, sans-serif;
+  --font-head: var(--font-display), var(--font-body), system-ui, sans-serif;
 }
 
 :root {
   color-scheme: dark;
+  accent-color: #0f5bdc;
 }
 
 body {
-  background:
-    radial-gradient(60rem 28rem at 12% -8%, rgb(139 123 255 / 0.10), transparent 60%),
-    radial-gradient(50rem 24rem at 95% -10%, rgb(56 189 248 / 0.07), transparent 60%),
-    var(--color-surface);
-  background-attachment: fixed;
+  background: var(--color-surface);
   color: var(--color-ink);
-  font-family: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-  font-feature-settings: "cv11", "ss01";
+  font-family: var(--font-sans);
+  font-weight: 500;
   font-variant-numeric: tabular-nums;
   -webkit-font-smoothing: antialiased;
   /* iOS inflates text in landscape and flashes grey on every tap otherwise. */
@@ -46,6 +57,13 @@ body {
   text-size-adjust: 100%;
   -webkit-tap-highlight-color: transparent;
 }
+
+/* The display face has one weight; asking for bold would smear it. */
+.font-head { font-weight: 400; font-synthesis: none; letter-spacing: 0; }
+
+/* A note: what a team is drawn as in a match. Red points down, blue points up, as they meet. */
+.note { --face: var(--color-note-red); --deep: var(--color-note-red-deep); border-radius: 0.75rem; background: var(--face); box-shadow: 0 0.3rem 0 var(--deep); color: #fff; }
+.note-b { --face: var(--color-note-blue); --deep: var(--color-note-blue-deep); }
 
 /* Score grids are read by scanning columns, so numbers must line up. */
 .tabular { font-variant-numeric: tabular-nums; }
@@ -66,7 +84,7 @@ body {
   outline-offset: 2px;
 }
 
-::selection { background: rgb(139 123 255 / 0.35); }
+::selection { background: rgb(15 91 220 / 0.6); }
 
 /* Thin, quiet scrollbars - the board scrolls sideways on small screens. */
 * { scrollbar-width: thin; scrollbar-color: var(--color-edge) transparent; }

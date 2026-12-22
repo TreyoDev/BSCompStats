@@ -5,7 +5,7 @@ import { OG_COLORS, OG_SIZE, OgFrame, OgStat } from '@/lib/og';
 export const dynamic = 'force-dynamic';
 export const size = OG_SIZE;
 export const contentType = 'image/png';
-export const alt = 'BSCompStats - Beat Saber tournaments, map pools and live matches';
+export const alt = 'One Fifteen - Beat Saber tournaments, map pools and live matches';
 
 /** The site's own card. Also what any private or missing page falls back to. */
 export default async function Image() {

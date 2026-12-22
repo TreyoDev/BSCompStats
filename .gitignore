@@ -2,6 +2,7 @@ node_modules/
 dist/
 .next/
 .next-mock/
+.next-redesign/
 out/
 *.tsbuildinfo
 .env

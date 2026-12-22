@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { Avatar, DifficultyChip, MapCover, heat, pct, num, teamInk, teamWash } from './ui';
+import { Avatar, MapCover, heat, pct, num, teamInk, teamWash } from './ui';
 import type { PoolBoard, BoardCell, BoardMap } from '@/server/board';
 import { ReplayLink, ReplayModal } from './replay-modal';
 import { PlayerLink } from './player-card';
@@ -19,31 +19,25 @@ import { rankTiers } from '@bscs/core/stats';
  * has not played is left empty: nothing here is estimated.
  */
 
-/** Above this many teams the board opens collapsed, so a big field is scannable. */
-const COLLAPSE_ABOVE = 5;
-
 export function PoolBoardTable({
   maps,
   teams,
-  myTeamIds = [],
 }: {
   maps: PoolBoard['maps'];
   teams: PoolBoard['teams'];
-  /** Teams the viewer is on; these stay open when the rest start collapsed. */
-  myTeamIds?: string[];
 }) {
   const board = { maps, teams };
   const keyOf = (teamId: string | null) => teamId ?? 'unassigned';
-  const [collapsed, setCollapsed] = useState<Set<string>>(
-    () =>
-      new Set(
-        teams.length > COLLAPSE_ABOVE
-          ? teams.filter((t) => !t.teamId || !myTeamIds.includes(t.teamId)).map((t) => keyOf(t.teamId))
-          : [],
-      ),
-  );
-  // "teams": the spreadsheet's layout. "rank": everyone in one list, best average first.
-  const [view, setView] = useState<'teams' | 'rank'>('teams');
+  const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
+  // "rank": everyone in one list, best average first. "teams": the spreadsheet's layout.
+  const [view, setView] = useState<'teams' | 'rank'>('rank');
+  // A map the list is sorted by instead. Tapping it again, or "By average", goes back.
+  const [sortMap, setSortMap] = useState<string | null>(null);
+  const sorted = sortMap == null ? null : (board.maps.find((m) => m.leaderboardId === sortMap) ?? null);
+  const sortBy = (id: string) => {
+    setSortMap((current) => (current === id ? null : id));
+    setView('rank');
+  };
   const toggle = (key: string) =>
     setCollapsed((current) => {
       const next = new Set(current);
@@ -51,35 +45,29 @@ export function PoolBoardTable({
       return next;
     });
 
-  // Shade each column against its own range: comparing a 98% on an easy map
-  // with a 91% on a hard one is exactly the mistake the colours should prevent.
-  const columnRange = new Map<string, { min: number; max: number }>();
-  for (const map of board.maps) {
-    const accs = board.teams
-      .flatMap((t) => t.rows)
-      .map((r) => r.cells.find((c) => c.leaderboardId === map.leaderboardId))
-      .filter((c) => c != null)
-      .map((c) => c?.acc)
-      .filter((a): a is number => a != null);
-    if (accs.length >= 2) {
-      columnRange.set(map.leaderboardId, {
-        min: Math.min(...accs),
-        max: Math.max(...accs),
-      });
-    }
-  }
+  // Shade each column by how many of the field's scores a run beats: comparing a 98% on
+  // an easy map with a 91% on a hard one is exactly the mistake the shading should prevent.
+  const fields = new Map(
+    board.maps.map((map) => [
+      map.leaderboardId,
+      board.teams
+        .flatMap((t) => t.rows)
+        .map((r) => r.cells.find((c) => c.leaderboardId === map.leaderboardId)?.acc)
+        .filter((a): a is number => a != null),
+    ]),
+  );
+  const strength = (id: string, acc: number) => {
+    const field = fields.get(id) ?? [];
+    return field.length > 1 ? field.filter((a) => a < acc).length / (field.length - 1) : 0.5;
+  };
 
   const allRows = board.teams.flatMap((t) => t.rows);
-  const averages = allRows.map((r) => r.meanAcc).filter((a): a is number => a != null);
-  const avgRange =
-    averages.length >= 2 ? { min: Math.min(...averages), max: Math.max(...averages) } : undefined;
-
   const playerRow = (row: PoolBoard['teams'][number]['rows'][number], color: string, showTeam = false) => (
                 <tr key={row.playerId} className="group">
                   <th
                     scope="row"
                     // Narrow on a phone, with a hairline so scores sliding under it read as "more that way".
-                    className="sticky left-0 z-10 max-w-28 border-r border-edge/70 bg-panel px-2 py-1 text-left font-medium group-hover:bg-raised sm:max-w-none sm:border-r-0 sm:px-4"
+                    className="sticky left-0 z-10 max-w-28 border-r border-edge/70 bg-panel px-2 py-0 text-left font-medium group-hover:bg-raised sm:max-w-none sm:border-r-0 sm:px-4"
                   >
                     <PlayerLink
                       playerId={row.playerId}
@@ -87,17 +75,17 @@ export function PoolBoardTable({
                       className="flex w-full items-center gap-1.5 hover:underline sm:gap-2.5"
                     >
                       <span className="hidden sm:inline-flex">
-                        <Avatar src={row.avatar} name={row.playerName} size={26} ring={color} />
+                        <Avatar src={row.avatar} name={row.playerName} size={24} ring={color} />
                       </span>
                       <span className="min-w-0">
                         <span
-                          className={`block truncate ${row.available ? '' : 'text-muted line-through decoration-faint'}`}
+                          className={`block truncate leading-tight ${row.available ? '' : 'text-muted line-through decoration-faint'}`}
                           title={row.available ? undefined : 'Not available - left out of lineups'}
                         >
                           {row.playerName}
                         </span>
                         {showTeam && row.teamName && (
-                          <span className="block truncate text-[10px] font-normal text-faint">{row.teamName}</span>
+                          <span className="block truncate text-[11px] font-normal leading-tight text-faint">{row.teamName}</span>
                         )}
                       </span>
                     </PlayerLink>
@@ -107,71 +95,91 @@ export function PoolBoardTable({
                     <Cell
                       key={cell.leaderboardId}
                       cell={cell}
-                      range={columnRange.get(cell.leaderboardId)}
+                      strength={cell.acc != null ? strength(cell.leaderboardId, cell.acc) : 0}
                       replayTitle={`${row.playerName} · ${board.maps.find((m) => m.leaderboardId === cell.leaderboardId)?.name ?? ''}`}
                     />
                   ))}
 
-                  <td className="px-4 py-1 text-right">
-                    {row.meanAcc != null ? (
-                      <span
-                        className="inline-block rounded-md px-2 py-1 text-sm font-semibold tabular"
-                        style={
-                          avgRange && avgRange.max > avgRange.min
-                            ? heat((row.meanAcc - avgRange.min) / (avgRange.max - avgRange.min))
-                            : undefined
-                        }
-                        title={`${row.played} of ${board.maps.length} maps played`}
-                      >
-                        {pct(row.meanAcc)}
-                      </span>
-                    ) : (
-                      <span className="text-faint">—</span>
-                    )}
+                  <td className="px-3 text-right font-head text-[15px]" title={`${row.played} of ${board.maps.length} maps played`}>
+                    {row.meanAcc != null ? pct(row.meanAcc) : <span className="text-faint">—</span>}
                   </td>
                 </tr>
   );
 
-  const tiers = rankTiers(allRows, board.maps.length);
+  const onMap = (row: (typeof allRows)[number]) => row.cells.find((c) => c.leaderboardId === sortMap)?.acc ?? -1;
+  const tiers = sorted
+    ? [{ played: -1, label: '', rows: [...allRows].sort((a, b) => onMap(b) - onMap(a)).map((row) => ({ row })) }]
+    : rankTiers(allRows, board.maps.length);
+  // One list with nobody missing a map needs no heading over it.
+  const tierHeads = !sorted && tiers.length > 1;
   const teamColor = new Map(board.teams.flatMap((t) => t.rows.map((r) => [r.playerId, t.color] as const)));
 
   return (
     <div>
       <ReplayModal />
-      <div className="flex flex-wrap items-center gap-2 px-4 pt-3 text-xs">
-        <span className="text-faint">Order</span>
-        <div className="inline-flex overflow-hidden rounded-md border border-edge" role="group" aria-label="Order of the board">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 px-3 pt-3 text-sm sm:px-4">
+        <div className="inline-flex overflow-hidden rounded-lg border border-edge-strong" role="group" aria-label="Order of the board">
           {(
             [
-              ['teams', 'By team'],
               ['rank', 'By average'],
+              ['teams', 'By team'],
             ] as const
-          ).map(([value, label]) => (
-            <button
-              key={value}
-              type="button"
-              aria-pressed={view === value}
-              onClick={() => setView(value)}
-              className={`px-2.5 py-1 font-medium ${view === value ? 'bg-accent/20 text-ink' : 'text-muted hover:bg-raised hover:text-ink'}`}
-            >
-              {label}
-            </button>
-          ))}
+          ).map(([value, label]) => {
+            const active = view === value && !sorted;
+            return (
+              <button
+                key={value}
+                type="button"
+                aria-pressed={active}
+                onClick={() => {
+                  setView(value);
+                  setSortMap(null);
+                }}
+                className={`h-9 px-3 font-bold ${active ? 'bg-ink text-surface' : 'text-muted hover:bg-raised hover:text-ink'}`}
+              >
+                {label}
+              </button>
+            );
+          })}
         </div>
+        {sorted ? (
+          <button
+            type="button"
+            onClick={() => setSortMap(null)}
+            className="inline-flex h-9 min-w-0 max-w-full items-center gap-2 rounded-lg bg-note-blue px-3 font-bold text-white"
+          >
+            <span className="truncate">Sorted by {sorted.name}</span>
+            <span aria-hidden>✕</span>
+            <span className="sr-only">Go back to the average</span>
+          </button>
+        ) : (
+          <span className="text-xs text-muted">Tap a map to sort by it.</span>
+        )}
       </div>
-    <div className="overflow-x-auto">
-      <table className="w-full min-w-[640px] border-separate border-spacing-0 text-sm sm:min-w-[760px]">
+
+      <PhoneBoard
+        maps={board.maps}
+        groups={
+          view === 'teams' && !sorted
+            ? board.teams.map((t) => ({ key: keyOf(t.teamId), label: t.teamName, color: t.color, rows: t.rows }))
+            : tiers.map((t) => ({ key: String(t.played), label: tierHeads ? t.label : '', color: null, rows: t.rows.map((r) => r.row) }))
+        }
+        strength={strength}
+        sortMap={sortMap}
+        sortBy={sortBy}
+      />
+
+    <div className="hidden overflow-x-auto md:block">
+      <table className="w-full table-fixed border-separate border-spacing-0 text-sm" style={{ minWidth: 300 + board.maps.length * 92 }}>
         <thead>
           <tr>
-            <th className="sticky left-0 z-20 w-28 bg-panel px-2 pb-3 pt-4 text-left align-bottom text-[10px] font-medium uppercase tracking-wider text-faint sm:w-44 sm:px-4">
+            <th className="sticky left-0 z-20 w-52 bg-panel px-4 pb-2 pt-3 text-left align-bottom text-xs font-medium text-muted">
               Player
             </th>
             {board.maps.map((map) => (
-              <MapHeader key={map.leaderboardId} map={map} />
+              <MapHeader key={map.leaderboardId} map={map} active={sortMap === map.leaderboardId} onSort={() => sortBy(map.leaderboardId)} />
             ))}
-            <th className="px-4 pb-3 pt-4 text-right align-bottom text-[10px] font-medium uppercase tracking-wider text-faint">
-              Average
-            </th>
+            <th className="w-24 px-3 pb-2 pt-3 text-right align-bottom text-xs font-medium text-muted">Average</th>
           </tr>
         </thead>
 
@@ -195,7 +203,7 @@ export function PoolBoardTable({
                     onClick={() => toggle(key)}
                     aria-expanded={!isCollapsed}
                     title={isCollapsed ? `Show ${team.teamName}'s players` : `Hide ${team.teamName}'s players`}
-                    className="sticky left-0 inline-flex items-center gap-2 px-4 py-1.5 text-[11px] font-semibold uppercase tracking-widest"
+                    className="sticky left-0 inline-flex items-center gap-2 px-4 py-1.5 text-xs font-bold"
                     style={{ color: ink, borderLeft: `3px solid ${team.color}` }}
                   >
                     <span
@@ -222,23 +230,23 @@ export function PoolBoardTable({
         {view === 'rank' &&
           tiers.map((tier) => (
             <tbody key={tier.played}>
-              <tr>
+              {tierHeads && <tr>
                 <td colSpan={board.maps.length + 2} className="border-y border-edge bg-raised/40 p-0">
-                  <span className="sticky left-0 inline-flex items-center gap-2 px-4 py-1.5 text-[11px] font-semibold uppercase tracking-widest text-muted">
+                  <span className="sticky left-0 inline-flex items-center gap-2 px-4 py-1.5 text-xs font-bold text-muted">
                     {tier.label}
                     <span className="font-normal normal-case tracking-normal text-faint">
                       {tier.rows.length} {tier.rows.length === 1 ? 'player' : 'players'}
                     </span>
                   </span>
                 </td>
-              </tr>
+              </tr>}
               {tier.rows.map(({ row }) => playerRow(row, teamColor.get(row.playerId) ?? '#888', true))}
             </tbody>
           ))}
 
         <tfoot>
           <tr>
-            <th className="sticky left-0 z-10 border-t border-edge bg-panel px-2 py-2.5 text-left text-[10px] font-medium uppercase tracking-wider text-faint sm:px-4">
+            <th className="sticky left-0 z-10 border-t border-edge bg-panel px-2 py-2.5 text-left text-xs font-medium text-muted sm:px-4">
               Field average
             </th>
             {board.maps.map((map) => (
@@ -258,47 +266,130 @@ export function PoolBoardTable({
   );
 }
 
-function MapHeader({ map }: { map: BoardMap }) {
+/** A map at the top of its column: tap it to sort by it, tap again to stop. */
+function MapHeader({ map, active, onSort }: { map: BoardMap; active: boolean; onSort: () => void }) {
   return (
-    <th className="px-1 pb-3 pt-4 align-bottom font-normal">
-      <a
-        href={`https://beatleader.com/leaderboard/global/${map.leaderboardId}`}
-        target="_blank"
-        rel="noreferrer noopener"
-        className="group/map mx-auto flex w-[5.5rem] flex-col items-center gap-1.5 text-center sm:w-[7.25rem]"
-        title={[map.name, map.mapper ? `mapped by ${map.mapper}` : null, `max ${num(map.maxScore)}`]
-          .filter(Boolean)
-          .join(' · ')}
+    <th className="px-[3px] pb-2 pt-3 align-bottom font-normal" aria-sort={active ? 'descending' : undefined}>
+      <button
+        type="button"
+        onClick={onSort}
+        aria-pressed={active}
+        title={`${active ? 'Stop sorting by' : 'Sort by'} ${map.name} (${map.difficultyLabel}${map.mapper ? `, mapped by ${map.mapper}` : ''}, max ${num(map.maxScore)})`}
+        className={`mx-auto flex w-full min-w-[4.5rem] flex-col items-center gap-1 rounded-lg px-1 py-1.5 text-center ${
+          active ? 'bg-note-blue text-white' : 'text-ink hover:bg-raised'
+        }`}
       >
         <span className="relative">
-          <MapCover
-            src={map.coverImage}
-            size={56}
-            rounded="rounded-xl"
-            className="shadow-lg shadow-black/50 transition group-hover/map:scale-105"
-          />
+          <MapCover src={map.coverImage} size={40} rounded="rounded-md" />
           {map.isTiebreaker && (
-            <span className="absolute -right-1.5 -top-1.5 rounded-full bg-warn px-1.5 text-[9px] font-bold leading-4 text-black">
+            <span className="absolute -right-3 -top-1 rounded bg-warn px-1 text-[10px] font-bold leading-4 text-black" title="Always the tiebreaker">
               TB
             </span>
           )}
         </span>
-        <span className="line-clamp-2 h-[1.875rem] text-xs font-medium leading-tight text-ink group-hover/map:underline">
-          {map.name}
-        </span>
-        <DifficultyChip value={map.difficultyValue} label={map.difficultyLabel} />
-      </a>
+        <span className="line-clamp-2 h-[1.9rem] overflow-hidden text-xs font-bold leading-tight">{map.name}</span>
+      </button>
     </th>
+  );
+}
+
+/**
+ * The same board on a phone: every player with all their maps in one row, no scrolling
+ * sideways. Accuracy only, until the list is sorted by a map: then that map's raw score
+ * is shown beside the name.
+ */
+function PhoneBoard({
+  maps,
+  groups,
+  strength,
+  sortMap,
+  sortBy,
+}: {
+  maps: PoolBoard['maps'];
+  groups: Array<{ key: string; label: string; color: string | null; rows: PoolBoard['teams'][number]['rows'] }>;
+  strength: (id: string, acc: number) => number;
+  sortMap: string | null;
+  sortBy: (id: string) => void;
+}) {
+  const columns = { gridTemplateColumns: `repeat(${maps.length}, minmax(0, 1fr))` };
+  return (
+    <div className="md:hidden">
+      {/* Stays under the site header while the list scrolls, so a column always has its map. */}
+      <div className="sticky top-[3.7rem] z-10 mt-2 grid gap-0.5 border-b border-edge bg-panel px-3 py-2" style={columns}>
+        {maps.map((map) => (
+          <button
+            key={map.leaderboardId}
+            type="button"
+            onClick={() => sortBy(map.leaderboardId)}
+            aria-pressed={sortMap === map.leaderboardId}
+            aria-label={`Sort by ${map.name}`}
+            className={`flex justify-center rounded-md p-1 ${sortMap === map.leaderboardId ? 'bg-note-blue' : ''}`}
+          >
+            <MapCover src={map.coverImage} size={maps.length > 8 ? 24 : 34} rounded="rounded" />
+          </button>
+        ))}
+      </div>
+      {groups.map((group) => (
+        <section key={group.key}>
+          {group.label && (
+            <h3 className="border-b border-edge bg-raised/50 px-3 py-1.5 text-sm font-bold" style={group.color ? { borderLeft: `4px solid ${group.color}` } : undefined}>
+              {group.label}
+            </h3>
+          )}
+          <ul className="divide-y divide-edge">
+            {group.rows.map((row) => {
+              const picked = sortMap ? row.cells.find((c) => c.leaderboardId === sortMap) : null;
+              return (
+                <li key={row.playerId} className="px-3 py-2">
+                  <div className="mb-1 flex items-center justify-between gap-3">
+                    <PlayerLink playerId={row.playerId} name={row.playerName} className="flex min-w-0 flex-1 items-center gap-2 py-0.5 text-left">
+                      <Avatar src={row.avatar} name={row.playerName} size={24} />
+                      <span className={`truncate font-bold ${row.available ? '' : 'text-muted line-through'}`}>{row.playerName}</span>
+                      {!group.color && <span className="min-w-0 truncate text-xs text-faint">{row.teamName}</span>}
+                    </PlayerLink>
+                    <span className="shrink-0 text-right font-head text-sm">
+                      {picked ? (picked.score != null ? num(picked.score) : '—') : row.meanAcc != null ? pct(row.meanAcc) : '—'}
+                    </span>
+                  </div>
+                  <div className="grid gap-0.5" style={columns}>
+                    {maps.map((map) => {
+                      const cell = row.cells.find((c) => c.leaderboardId === map.leaderboardId);
+                      if (cell?.acc == null) return <span key={map.leaderboardId} className="flex h-9 items-center justify-center rounded border border-dashed border-edge text-faint">—</span>;
+                      const inner = (
+                        <span className="flex h-9 flex-col items-center justify-center rounded text-[13px] font-bold leading-none" style={heat(strength(map.leaderboardId, cell.acc))}>
+                          {(cell.acc * 100).toFixed(1)}
+                          {(cell.isRun || cell.noFail || cell.fullCombo) && (
+                            <span className="mt-0.5 text-[10px] font-medium">{cell.isRun ? '✗' : cell.noFail ? 'NF' : 'FC'}</span>
+                          )}
+                        </span>
+                      );
+                      return cell.replayUrl ? (
+                        <ReplayLink key={map.leaderboardId} href={cell.replayUrl} title={`${row.playerName} · ${map.name}`} className="block">
+                          {inner}
+                        </ReplayLink>
+                      ) : (
+                        <span key={map.leaderboardId}>{inner}</span>
+                      );
+                    })}
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+      ))}
+    </div>
   );
 }
 
 function Cell({
   cell,
-  range,
+  strength,
   replayTitle,
 }: {
   cell: BoardCell;
-  range?: { min: number; max: number };
+  /** 0..1: how much of the field this run beats on the map. */
+  strength: number;
   /** Whose replay of what, for the window it plays in. */
   replayTitle?: string;
 }) {
@@ -317,8 +408,8 @@ function Cell({
       ? ` They have tried it ${tries} ${tries === 1 ? 'time' : 'times'} without hitting ten notes: ${cell.runs!.fails} ${cell.runs!.fails === 1 ? 'fail' : 'fails'}, ${cell.runs!.falseStarts} ${cell.runs!.falseStarts === 1 ? 'false start' : 'false starts'}.`
       : '';
     return (
-      <td className="p-[3px] text-center align-middle" title={triesOnly ? triesNote.trim() : 'Not played'}>
-        <div className="relative flex h-[42px] items-center justify-center rounded-md border border-dashed border-edge">
+      <td className="p-[2px] text-center align-middle" title={triesOnly ? triesNote.trim() : 'Not played'}>
+        <div className="relative flex h-8 items-center justify-center rounded border border-dashed border-edge">
           {triesOnly && (
             <span className="absolute left-1 top-0.5 text-[9px] font-bold text-red-300/90" aria-label={unfinished ? `${tries} tries, none finished` : `${tries} tries, none hit ten notes`}>
               ✗{tries}
@@ -330,69 +421,35 @@ function Cell({
     );
   }
 
-  const t =
-    range && range.max > range.min ? (cell.acc - range.min) / (range.max - range.min) : 0.5;
-
-  // marks in the top left corner: two fit beside the number, and FC or NF takes one of the places
+  // Marks beside the number: two fit beside the number, and FC or NF takes one of the places
   const modifierRoom = cell.fullCombo || cell.noFail || cell.modifiers.length > 2 ? 1 : 2;
 
+  const marks = [
+    cell.isRun ? '✗' : null,
+    cell.rank === 1 ? '★' : null,
+    cell.fullCombo ? 'FC' : null,
+    cell.noFail ? 'NF' : null,
+    ...cell.modifiers.slice(0, modifierRoom).map((m) => m.mark),
+    cell.modifiers.length > modifierRoom ? `+${cell.modifiers.length - modifierRoom}` : null,
+    cell.platform === 'SS' ? 'SS' : null,
+  ].filter(Boolean);
+
+  // Accuracy and marks over the raw score. Everything else about the score is in the title.
   const inner = (
-    <span className="relative flex h-[42px] flex-col items-center justify-center leading-tight">
-      <span className="text-[13px] font-semibold tabular">{pct(cell.acc)}</span>
-      <span className="text-[10px] tabular opacity-75">
-        {cell.isRun && cell.runs?.bestTry ? `✗ at ${clock(cell.runs.bestTry.seconds)}` : num(cell.score ?? 0)}
+    <span className="flex h-8 flex-col items-center justify-center leading-none">
+      <span className="flex items-baseline gap-1 whitespace-nowrap">
+        <span className="text-[13px] font-bold">{pct(cell.acc)}</span>
+        {marks.length > 0 && <span className="text-[10px] font-bold">{marks.join(' ')}</span>}
       </span>
-      {cell.isRun && (
-        <span className="absolute left-1 top-0.5 text-[9px] font-bold text-red-300" aria-label="Best run, never cleared">
-          ✗
-        </span>
-      )}
-      {cell.rank === 1 && (
-        <span className="absolute right-1 top-0.5 text-[9px] opacity-80" aria-label="Best on this map">
-          ★
-        </span>
-      )}
-      {cell.platform === 'SS' && (
-        <span className="absolute bottom-0.5 right-1 text-[8px] font-bold tracking-wide opacity-70" aria-label="Set on ScoreSaber">
-          SS
-        </span>
-      )}
-      {(cell.fullCombo || cell.noFail || cell.modifiers.length > 0) && (
-        // one line in the corner: full combo or No Fail kicking in, then the modifiers the run was played with
-        <span className="absolute left-1 top-0.5 flex gap-1 text-[8px] font-bold tracking-wide">
-          {cell.fullCombo && <span className="opacity-70">FC</span>}
-          {cell.noFail && (
-            <span className="text-amber-300" aria-label="No Fail kicked in">
-              NF
-            </span>
-          )}
-          {/* two marks fit beside the number: the rest are counted, and named when the score is hovered */}
-          {cell.modifiers.slice(0, modifierRoom).map((m) => (
-            <span key={m.mark} className="text-sky-300" aria-label={m.name}>
-              {m.mark}
-            </span>
-          ))}
-          {cell.modifiers.length > modifierRoom && (
-            <span className="text-sky-300" aria-label={`and ${cell.modifiers.length - modifierRoom} more`}>
-              +{cell.modifiers.length - modifierRoom}
-            </span>
-          )}
-        </span>
-      )}
-      {cell.runs && cell.runs.total > 1 && (
-        <span
-          className="absolute bottom-0.5 left-1 text-[8px] font-bold tracking-wide opacity-70"
-          aria-label={`${cell.runs.total} runs recorded`}
-        >
-          ↻{cell.runs.total}
-        </span>
-      )}
+      <span className="mt-[3px] text-[11px] font-medium">
+        {cell.isRun && cell.runs?.bestTry ? `ended ${clock(cell.runs.bestTry.seconds)}` : num(cell.score ?? 0)}
+      </span>
     </span>
   );
 
   return (
     <td
-      className="p-[3px] text-center align-middle"
+      className="p-[2px] text-center align-middle"
       title={
         [
           cell.isRun && cell.runs?.bestTry
@@ -414,8 +471,8 @@ function Cell({
       }
     >
       <div
-        className={`rounded-md transition hover:brightness-125 ${cell.isRun ? 'outline outline-1 outline-dashed outline-white/25' : ''}`}
-        style={heat(t)}
+        className={`rounded hover:outline hover:outline-2 hover:outline-accent ${cell.isRun ? 'outline outline-1 outline-dashed outline-faint' : ''}`}
+        style={heat(strength)}
       >
         {cell.replayUrl ? (
           <ReplayLink href={cell.replayUrl} title={replayTitle} className="block">

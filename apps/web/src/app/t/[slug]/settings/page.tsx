@@ -208,7 +208,7 @@ export default async function SettingsPage({
         >
           <input type="hidden" name="tournamentId" value={tournament.id} />
           <fieldset className="space-y-2">
-            <legend className="mb-1 text-xs font-medium uppercase tracking-wider text-faint">Captains may</legend>
+            <legend className="mb-1 text-xs font-medium text-faint">Captains may</legend>
             <RuleBox name="captainsCreateMatches" checked={tournament.captainsCreateMatches}>
               Set up matches for their own team
               <Note>Otherwise only tournament admins can.</Note>
@@ -223,7 +223,7 @@ export default async function SettingsPage({
             </RuleBox>
           </fieldset>
           <fieldset className="space-y-2 border-t border-edge pt-3">
-            <legend className="mb-1 text-xs font-medium uppercase tracking-wider text-faint">Pick and ban</legend>
+            <legend className="mb-1 text-xs font-medium text-faint">Pick and ban</legend>
             <Field label="New matches are played">
               <select name="playOrder" className={inputClass} defaultValue={parseFormat(tournament.defaultFormat).playOrder}>
                 {Object.entries(PLAY_ORDER_NAMES).map(([value, label]) => (
@@ -239,7 +239,7 @@ export default async function SettingsPage({
             </Note>
           </fieldset>
           <fieldset className="space-y-2 border-t border-edge pt-3">
-            <legend className="mb-1 text-xs font-medium uppercase tracking-wider text-faint">Scoring</legend>
+            <legend className="mb-1 text-xs font-medium text-faint">Scoring</legend>
             <Field label="New matches are scored on">
               <select name="matchScoring" className={inputClass} defaultValue={tournament.matchScoring}>
                 <option value="ACCURACY">Average accuracy</option>
@@ -270,7 +270,7 @@ export default async function SettingsPage({
             </RuleBox>
           </fieldset>
           <fieldset className="space-y-2 border-t border-edge pt-3">
-            <legend className="mb-1 text-xs font-medium uppercase tracking-wider text-faint">TournamentAssistant</legend>
+            <legend className="mb-1 text-xs font-medium text-faint">TournamentAssistant</legend>
             <RuleBox name="taModeDefault" checked={tournament.taModeDefault}>
               Run matches through TournamentAssistant
               <Note>
