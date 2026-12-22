@@ -1,0 +1,210 @@
+using System;
+using System.Collections.Concurrent;
+using System.IO;
+using System.Net.WebSockets;
+using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
+
+namespace OneFifteen.Core
+{
+    /// <summary>
+    /// The line to the server. Runs by itself on other threads, comes back by itself, and hands over what it heard when asked.
+    /// </summary>
+    public sealed class Connection
+    {
+        public struct Heard { public ServerMessage message; public State state; public bool opened, closed; }
+
+        readonly Uri uri;
+        readonly Func<string> key;
+        readonly Func<object> hello;
+        readonly Clock clock;
+        readonly ConcurrentQueue<Heard> heard = new ConcurrentQueue<Heard>();
+        readonly object gate = new object();
+        readonly Random random = new Random();
+        CancellationTokenSource stop;
+        Line line;
+
+        /// <summary>Waits between tries, in milliseconds.</summary>
+        public int[] Waits = { 1000, 2000, 4000, 5000 };
+        const int SilentMs = 10000, PingMs = 2000;
+
+        public Connection(Uri uri, Func<string> key, Func<object> hello, Clock clock)
+        {
+            this.uri = uri;
+            this.key = key;
+            this.hello = hello;
+            this.clock = clock;
+        }
+
+        public bool Open { get { var l = line; return l != null && l.ready; } }
+
+        public void Start()
+        {
+            lock (gate)
+            {
+                if (stop != null) return;
+                stop = new CancellationTokenSource();
+                var token = stop.Token;
+                Task.Run(() => Run(token));
+            }
+        }
+
+        public void Stop()
+        {
+            lock (gate)
+            {
+                stop?.Cancel();
+                stop = null;
+                line?.Break();
+            }
+        }
+
+        /// <summary>Lets go of this connection and makes another: with a new key, say.</summary>
+        public void Again() => line?.Break();
+
+        public bool TryHear(out Heard h) => heard.TryDequeue(out h);
+
+        /// <summary>False when there is no connection. Nothing is kept for later: whatever matters is said again after a reconnect.</summary>
+        public bool Say(object message)
+        {
+            var l = line;
+            if (l == null || !l.ready) return false;
+            l.Queue(message);
+            return true;
+        }
+
+        async Task Run(CancellationToken token)
+        {
+            var failures = 0;
+            while (!token.IsCancellationRequested)
+            {
+                var began = Clock.Local;
+                var l = new Line();
+                line = l;
+                try { await Talk(l, token).ConfigureAwait(false); }
+                catch (Exception e) { if (!token.IsCancellationRequested && failures == 0) Log.Info("Not connected: " + Reason(e)); }
+                var was = l.ready;
+                l.Break();
+                line = null;
+                if (was) heard.Enqueue(new Heard { closed = true });
+                // a connection that held for a while starts the waiting over
+                failures = was && Clock.Local - began > 5000 ? 0 : failures + 1;
+                var wait = Waits[Math.Min(Math.Max(failures - 1, 0), Waits.Length - 1)];
+                lock (random) wait = (int)(wait * (0.75 + random.NextDouble() / 2));
+                try { await Task.Delay(wait, token).ConfigureAwait(false); } catch (OperationCanceledException) { }
+            }
+        }
+
+        static string Reason(Exception e)
+        {
+            while (e.InnerException != null) e = e.InnerException;
+            return e.Message;
+        }
+
+        async Task Talk(Line l, CancellationToken token)
+        {
+            var k = key();
+            if (k != null) l.socket.Options.SetRequestHeader("Authorization", "Bearer " + k);
+            var connecting = l.socket.ConnectAsync(uri, l.token);
+            await OrGiveUp(connecting, SilentMs).ConfigureAwait(false);
+            if (token.IsCancellationRequested) return;
+
+            l.heardAt = Clock.Local;
+            l.Queue(hello());
+            l.ready = true;
+            heard.Enqueue(new Heard { opened = true });
+            var ends = await Task.WhenAny(Receive(l), Send(l), Watch(l)).ConfigureAwait(false);
+            await ends.ConfigureAwait(false);
+        }
+
+        static async Task OrGiveUp(Task work, int ms)
+        {
+            if (await Task.WhenAny(work, Task.Delay(ms)).ConfigureAwait(false) != work)
+            {
+                _ = work.ContinueWith(t => t.Exception, TaskContinuationOptions.OnlyOnFaulted);
+                throw new TimeoutException("no answer");
+            }
+            await work.ConfigureAwait(false);
+        }
+
+        async Task Receive(Line l)
+        {
+            var buffer = new byte[16 * 1024];
+            var whole = new MemoryStream();
+            while (true)
+            {
+                var r = await l.socket.ReceiveAsync(new ArraySegment<byte>(buffer), l.token).ConfigureAwait(false);
+                if (r.MessageType == WebSocketMessageType.Close) return;
+                l.heardAt = Clock.Local;
+                whole.Write(buffer, 0, r.Count);
+                if (!r.EndOfMessage) continue;
+                var text = Encoding.UTF8.GetString(whole.GetBuffer(), 0, (int)whole.Length);
+                whole.SetLength(0);
+                try { Read(text); }
+                catch (Exception e) { Log.Warn("A message from the server could not be read: " + e.Message); }
+            }
+        }
+
+        void Read(string text)
+        {
+            var m = Json.Read<ServerMessage>(text);
+            if (m.type == "pong") { clock.Pong(m.t, m.time); return; }
+            if (m.type == "welcome") clock.Welcome(m.time);
+            // read here, so the game's thread gets it ready made
+            heard.Enqueue(new Heard { message = m, state = m.type == "state" ? Json.Read<State>(text) : null });
+        }
+
+        async Task Send(Line l)
+        {
+            while (true)
+            {
+                var message = await l.Next().ConfigureAwait(false);
+                var bytes = Encoding.UTF8.GetBytes(Json.Write(message));
+                await OrGiveUp(l.socket.SendAsync(new ArraySegment<byte>(bytes), WebSocketMessageType.Text, true, l.token), SilentMs).ConfigureAwait(false);
+            }
+        }
+
+        async Task Watch(Line l)
+        {
+            // a few quick ones first, for a good idea of the server's clock
+            for (var i = 0; ; i++)
+            {
+                l.Queue(new Ping());
+                await Task.Delay(i < 5 ? 200 : PingMs, l.token).ConfigureAwait(false);
+                if (Clock.Local - l.heardAt > SilentMs) throw new TimeoutException("nothing heard for 10 seconds");
+            }
+        }
+
+        sealed class Ping { public string type = "ping"; public double t; }
+
+        sealed class Line
+        {
+            public readonly ClientWebSocket socket = new ClientWebSocket();
+            public volatile bool ready;
+            public double heardAt;
+            readonly CancellationTokenSource end = new CancellationTokenSource();
+            readonly ConcurrentQueue<object> queue = new ConcurrentQueue<object>();
+            readonly SemaphoreSlim waiting = new SemaphoreSlim(0);
+            public CancellationToken token => end.Token;
+
+            public void Queue(object m) { queue.Enqueue(m); waiting.Release(); }
+
+            public async Task<object> Next()
+            {
+                await waiting.WaitAsync(end.Token).ConfigureAwait(false);
+                queue.TryDequeue(out var m);
+                // timed as it leaves, not as it was queued
+                if (m is Ping p) p.t = Clock.Local;
+                return m;
+            }
+
+            public void Break()
+            {
+                ready = false;
+                try { end.Cancel(); } catch (Exception) { }
+                try { socket.Abort(); } catch (Exception) { }
+            }
+        }
+    }
+}
