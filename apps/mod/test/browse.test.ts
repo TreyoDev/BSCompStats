@@ -36,13 +36,27 @@ describe('what is listed', () => {
     const teams = hidden.divisions[0]!.teams;
     const m = await match({ tournamentId: hidden.id, teamAId: teams[0]!.id, teamBId: teams[1]!.id, coinFlipWinnerId: null });
     try {
-      const hers = await linkedGame(erin), his = await linkedGame(kaiden);
+      const { userId } = await prisma.player.findUniqueOrThrow({ where: { id: erin } });
+      const own = await device(erin);
+      await prisma.modDevice.update({ where: { id: own.id }, data: { linkedById: userId } });
+      const hers = game(own.key).connect(), his = await linkedGame(kaiden);
       expect((await open<Home>(hers, HOME)).tournaments.map((t) => t.name).sort()).toEqual(['MSU Winter Test Cup', 'hidden', 'quiet']);
       expect((await open<Match>(hers, pageOf(m.id))).match.id).toBe(m.id);
       const seen = await open<Home>(his, HOME);
       expect(seen.tournaments.map((t) => t.name)).toEqual(['MSU Winter Test Cup']);
       expect(seen.live.map((x) => x.id)).toEqual([matchId]);
       for (const at of [{ page: 'tournament', id: hidden.id }, { page: 'tournament', id: quiet.id }, { page: 'tournament', id: 'nothing' }, pageOf(m.id), pageOf('nothing')] as const) expect(await open(his, at)).toMatchObject({ page: 'gone' });
+      // a game somebody else linked to her: her private tournaments are not theirs to see, but where the mod is allowed it is hers
+      const byOther = await device(erin);
+      await prisma.modDevice.update({ where: { id: byOther.id }, data: { linkedById: organiser } });
+      const theirs2 = game(byOther.key).connect();
+      expect((await open<Home>(theirs2, HOME)).tournaments.map((t) => t.name)).toEqual(['MSU Winter Test Cup']);
+      expect(await open(theirs2, pageOf(m.id))).toMatchObject({ page: 'gone' });
+      expect(await open(theirs2, { page: 'tournament', id: quiet.id })).toMatchObject({ page: 'gone' });
+      expect((await open<Match>(theirs2, pageOf())).match.id).toBe(matchId);
+      await prisma.tournament.update({ where: { id: hidden.id }, data: { modAllowed: true } });
+      expect((await open<Match>(theirs2, pageOf(m.id))).match.id).toBe(m.id);
+      await prisma.tournament.update({ where: { id: hidden.id }, data: { modAllowed: false } });
       // the organiser's own game, allowed to run matches, sees the site as they do; linked only, it does not
       await prisma.tournamentMember.create({ data: { tournamentId: hidden.id, userId: organiser, role: 'ORGANIZER' } });
       const { game: theirs } = await managingGame(mia, organiser);
@@ -147,6 +161,16 @@ describe('when a page comes', () => {
     g.drop();
     g.page = null;
     await until('the page again', () => g.page?.page === 'home');
+  });
+
+  it.skipIf(process.env.SIM)('an id the database does not take is gone too, and keeps nobody else from their page', async () => {
+    const rude = (await linkedGame(kadence)) as FakeGame, other = await linkedGame(mia);
+    await open(other, pageOf());
+    for (const id of ['\0', 'a\0b', '\ud800', "' or 1=1", '%']) expect(await open(rude, pageOf(id))).toMatchObject({ page: 'gone' });
+    rude.say({ type: 'look', at: pageOf('\0') });
+    await prisma.match.update({ where: { id: matchId }, data: { name: 'Still told' } });
+    await poke();
+    await until('the other is told', () => other.page?.page === 'match' && other.page.match.name === 'Still told');
   });
 
   // a game that does not keep to the rules: no real mod's code will do

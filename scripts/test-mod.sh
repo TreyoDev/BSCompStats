@@ -3,11 +3,12 @@
 # apps/mod/test. Every test file gets its own copy of the database, so they run side by side.
 #   scripts/test-mod.sh [who|playing|drops|leaving|crash|mistakes|live|replays|pictures|chaos|browse|manage|watch3 ...]     who_2, who_3... are the same file again, at the same time
 # With a real mod's code instead of the pretend game: SIM="mono ../onefifteen-mod/build/sim/sim.exe" scripts/test-mod.sh
+# Two at once: give the second TEST_PG_PORT, TEST_REDIS_PORT and COMPOSE_PROJECT_NAME of its own.
 # With real games: REAL=1 scripts/test-mod.sh real (see the test for what it needs)
 set -euo pipefail
 cd "$(dirname "$0")/.."
 [ -z "${SIM:-}" ] || { SIM="${SIM/..\//$PWD/../}"; export SIM; }
-db() { echo "postgresql://bscs_test:bscs_test@127.0.0.1:55432/$1?schema=public&connection_limit=8"; }
+db() { echo "postgresql://bscs_test:bscs_test@127.0.0.1:${TEST_PG_PORT:-55432}/$1?schema=public&connection_limit=8"; }
 export DATABASE_URL="$(db bscs_test)" MOD_FILES_OFFLINE=1
 FIXTURE_FILE="$(mktemp)"; export FIXTURE_FILE
 logs="$(mktemp -d)"
@@ -28,7 +29,7 @@ for name in "$@"; do
 done
 for name in "$@"; do
   n=$((n + 1))
-  (cd apps/mod && DATABASE_URL="$(db "mod_$name")" REDIS_URL="redis://127.0.0.1:56379/$n" npx vitest run "test/${name%%_*}.test.ts") > "$logs/$name.log" 2>&1 &
+  (cd apps/mod && DATABASE_URL="$(db "mod_$name")" REDIS_URL="redis://127.0.0.1:${TEST_REDIS_PORT:-56379}/$n" npx vitest run "test/${name%%_*}.test.ts") > "$logs/$name.log" 2>&1 &
   pids+=($!)
 done
 bad=0

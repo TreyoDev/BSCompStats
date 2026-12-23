@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { prisma } from '@bscs/db';
 import { claimLink, loadMap, setManaging, startRun, stopRun, unlinkDevice, type Act, type Page } from '@bscs/mod';
 import { FakeGame, pause, until } from './fake-game.js';
@@ -292,5 +292,25 @@ describe('a press', () => {
     await pause(200);
     expect(g.seen.some((m) => m.type === 'done')).toBe(false);
     expect(await live()).toHaveLength(3);
+  });
+});
+
+describe('a game that does not keep to the rules', () => {
+  it.skipIf(process.env.SIM)('says one press a hundred times: answered, and no work for anybody else', async () => {
+    const { game: g } = await managingGame(mia, organiser);
+    await open(g);
+    const bad = act({ action: 'undo', after: 99 });
+    expect((await g.press(bad)).ok).toBe(false);
+    await pause(300);
+    const work = vi.spyOn(prisma, '$transaction');
+    const had = g.seen.filter((m) => m.type === 'done').length;
+    try {
+      for (let i = 0; i < 100; i++) (g as FakeGame).say(bad);
+      await until('all answered', () => g.seen.filter((m) => m.type === 'done').length === had + 100);
+      // (the server's own look around, once a second)
+      expect(work.mock.calls.length).toBeLessThan(5);
+    } finally {
+      work.mockRestore();
+    }
   });
 });

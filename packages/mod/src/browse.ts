@@ -22,26 +22,36 @@ export interface Looker {
   account: { id: string; role: string; roles: Map<string, string> } | null;
 }
 
-/** These games' players, by device. One that was unlinked is left out. */
+/**
+ * These games' players, by device. One that was unlinked is left out.
+ *
+ * Any organiser can put any player on a team of theirs and link a game of their own to them. So a game its player's account
+ * neither linked itself nor allowed to run matches is theirs only where a site admin has allowed the mod, as in `state`: it does
+ * not open their other private tournaments to whoever linked it.
+ */
 export async function lookersOf(deviceIds: string[]): Promise<Map<string, Looker>> {
   const rows = await prisma.modDevice.findMany({
     where: { id: { in: deviceIds }, unlinkedAt: null },
     select: {
-      id: true, playerId: true, managedByUserId: true,
+      id: true, playerId: true, managedByUserId: true, linkedById: true,
       player: {
         select: {
           userId: true, user: { select: { id: true, role: true, tournamentMembers: { select: { tournamentId: true, role: true } } } },
-          teamMembers: { where: { team: { playerPool: false } }, select: { teamId: true, team: { select: { division: { select: { tournamentId: true } } } } } },
+          teamMembers: { where: { team: { playerPool: false } }, select: { teamId: true, team: { select: { division: { select: { tournamentId: true, tournament: { select: { modAllowed: true } } } } } } } },
         },
       },
     },
   });
-  return new Map(rows.map(({ id, playerId, player, ...device }) => [id, {
-    playerId,
-    teams: new Set(player.teamMembers.map((m) => m.teamId)),
-    tournaments: new Set(player.teamMembers.map((m) => m.team.division.tournamentId)),
-    account: managed(device, player) ? { id: player.user!.id, role: player.user!.role, roles: new Map(player.user!.tournamentMembers.map((m) => [m.tournamentId, m.role])) } : null,
-  }]));
+  return new Map(rows.map(({ id, playerId, player, linkedById, ...device }) => {
+    const own = managed(device, player) || (player.userId !== null && linkedById === player.userId);
+    const on = player.teamMembers.filter((m) => own || m.team.division.tournament.modAllowed);
+    return [id, {
+      playerId,
+      teams: new Set(on.map((m) => m.teamId)),
+      tournaments: new Set(on.map((m) => m.team.division.tournamentId)),
+      account: managed(device, player) ? { id: player.user!.id, role: player.user!.role, roles: new Map(player.user!.tournamentMembers.map((m) => [m.tournamentId, m.role])) } : null,
+    }];
+  }));
 }
 
 // ---------------------------------------------------------------- who may see what
@@ -56,8 +66,12 @@ const plays = (who: Looker, m: { teamAId: string; teamBId: string }): boolean =>
 /** One in a tournament they see. */
 const seesMatch = (who: Looker, m: { tournamentId: string; unlisted: boolean; teamAId: string; teamBId: string }): boolean => !m.unlisted || plays(who, m) || runs(who, m.tournamentId);
 
+/** What a game sends as an id may be anything, also what the database does not take at all. */
+const isId = (id: string): boolean => /^[\w-]+$/.test(id);
+
 /** Whether this game may watch this match: when it could open its page. */
 export async function maySee(who: Looker, matchId: string): Promise<boolean> {
+  if (!isId(matchId)) return false;
   const m = await prisma.match.findUnique({ where: { id: matchId }, select: { tournamentId: true, unlisted: true, teamAId: true, teamBId: true, tournament: { select: { id: true, isPublic: true, unlisted: true } } } });
   return m !== null && seesTournament(who, m.tournament) && seesMatch(who, m);
 }
@@ -113,11 +127,12 @@ export async function buildPage(who: Looker, at: LookAt, presence: Presence, cac
     return id;
   };
   const gone: BuiltPage = { page: { page: 'gone' }, pictures };
+  if (at.page !== 'home' && !isId(at.id)) return gone;
 
   if (at.page === 'match') {
     const match = await loadMatch(at.id, cache.matches);
     if (!match || !seesTournament(who, match.tournament) || !seesMatch(who, match)) return gone;
-    const { match: shown, run } = viewOf(match, who.playerId, presence, true);
+    const { match: shown, run } = viewOf(match, plays(who, match) ? who.playerId : '', presence, true);
     for (const t of shown.teams) {
       pictured('team', t.logo);
       for (const p of t.players) pictured('player', p.avatar);

@@ -218,6 +218,7 @@ export async function startServer(options: Options): Promise<{ port: number; sto
     try {
       const cache = new PageCache();
       const who = await lookersOf(due.map((c) => c.device!.id));
+      // each by itself: what fails for one is tried again for that one
       await Promise.all(looks.map(async ({ c, look }) => {
         const looker = c.device && who.get(c.device.id);
         if (!looker) return;
@@ -234,7 +235,10 @@ export async function startServer(options: Options): Promise<{ port: number; sto
         }
         for (const id of c.pictures.keys()) if (c.pictures.size > PAGE_PICTURES) c.pictures.delete(id);
         send(c, { type: 'page', at: look.at, page });
-      }));
+      }).map((p, i) => p.catch((err) => {
+        log.error(`could not send the page of player ${looks[i]!.c.device?.playerId}`, err);
+        looks[i]!.look.stale = true;
+      })));
     } catch (err) {
       log.error('could not send the open pages', err);
       for (const { look } of looks) look.stale = true;
@@ -261,6 +265,7 @@ export async function startServer(options: Options): Promise<{ port: number; sto
     const now = Date.now();
     for (const [k, p] of presses) if (now - p.at > PRESS_MS) presses.delete(k);
     let pressed = presses.get(key);
+    const first = !pressed;
     if (!pressed) {
       const refuse = (error: string) => send(c, { type: 'done', id: act.id, ok: false, error });
       if (c.held || c.playing) return refuse('Not during a song.');
@@ -275,7 +280,13 @@ export async function startServer(options: Options): Promise<{ port: number; sto
       done.catch(() => presses.delete(key));
       if ((await done).ok) tell(SITE_MATCH_CHANNEL, { matchId: act.matchId, at: Date.now() });
     }
-    send(c, { type: 'done', id: act.id, ...(await pressed.done) });
+    const done = await pressed.done;
+    send(c, { type: 'done', id: act.id, ...done });
+    // said again it changes nothing, so there is nothing to look up for everyone either. Refused: what was on that screen is old
+    if (!first || !done.ok) {
+      if (first && c.look) { c.look.stale = true; showPages(); }
+      return;
+    }
     await step();
     await refresh();
   }
