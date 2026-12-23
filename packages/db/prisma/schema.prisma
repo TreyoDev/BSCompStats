@@ -187,6 +187,7 @@ model Player {
   tournamentEntries TournamentPlayer[]
   replayFiles       ReplayFile[]
   modDevices        ModDevice[]
+  modLogs           ModLog[]
   modLinks          ModLink[]
   modRuns           ModRunPlayer[]
 
@@ -1355,6 +1356,27 @@ model ApiKeyPerson {
 
 /// A game that has been linked to a player. The key it was given proves who it
 /// is; nothing else about it (its ids, its names) is ever used to match anyone.
+/// What a player sent from the mod with "Send log". Read by site admins, gone after 30 days.
+model ModLog {
+  id        String   @id @default(cuid())
+  /// What the game shows afterwards, for the player to say.
+  code      String   @unique
+  createdAt DateTime @default(now())
+  /// By the key it came with. Null: a game that was not linked.
+  playerId  String?
+  player    Player?  @relation(fields: [playerId], references: [id], onDelete: Cascade)
+  /// "pc 0.3.0 1.40.8", as the game says.
+  game      String
+  /// A hash of the sender's address, for the limit on games that are not linked.
+  sender    String
+  /// Its length as text, and the text itself, gzipped.
+  size      Int
+  text      Bytes
+
+  @@index([createdAt])
+  @@index([playerId])
+}
+
 model ModDevice {
   id       String @id @default(cuid())
   playerId String

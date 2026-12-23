@@ -14,6 +14,7 @@ export async function SiteFooter() {
       {user && <Link href="/account/api-keys" className={link}>API keys</Link>}
       {isAdmin && <Link href="/admin/users" className={link}>Users</Link>}
       {user?.role === 'ADMIN' && <Link href="/admin/replays" className={link}>Replays</Link>}
+      {user?.role === 'ADMIN' && <Link href="/admin/logs" className={link}>Logs</Link>}
       {original && <OriginalSiteLink base={original} />}
     </footer>
   );

@@ -10,6 +10,7 @@ import {
   advance, buildPage, buildState, createLink, deviceInSong, deviceOf, deviceSeen, fromGame, hasRunOn, keepModReplay, linkStatus, lookersOf, looksLikeDeviceKey, matchOf, MAX_REPLAY_BYTES,
   MOD_CHANNEL, MOD_LIVE_CHANNEL, MOD_ONLINE_KEY, OLDEST_PROTOCOL, PageCache, pictureFor, pictureRun, playFor, press, PROTOCOL, reconcile, recordProgress, recordResult, replayWanted, tryAgain,
   unlinkDevice, useDevice, type Act, type Answer, type FromGame, type FromServer, type Game, type Hello, type Live, type LookAt, type MatchCache, type PictureSource, type State,
+  dropOldLogs, keepLog, MAX_LOG_BYTES,
 } from '@bscs/mod';
 import { serveFile } from './files.js';
 import { servePicture } from './images.js';
@@ -39,6 +40,8 @@ const VIEWERS_EACH = 5;
 const WATCHING_GAMES = 100;
 /** Finished maps being asked for or sent: to one player, and in all. A game shows four at a time. */
 const PLAYS_EACH = 6, PLAYS = 32;
+/** Logs on their way in, of everybody. */
+const LOGS_AT_ONCE = 8;
 /** A page that changes is sent again this often at most; opening one after another is answered this fast. */
 const PAGE_MS = 1000, PAGE_BEAT = 250, OPEN_MS = 200;
 /** An organiser's press is answered the same for this long, should it come again. */
@@ -514,6 +517,7 @@ export async function startServer(options: Options): Promise<{ port: number; sto
     if (replay && (req.method === 'GET' || req.method === 'PUT')) return onReplay(req, replay[1]!, ({ http, body }) => reply(http, body));
     const play = /^\/mod\/plays\/([\w-]{1,64})\/([\w-]{1,64})$/.exec(path);
     if (play && req.method === 'GET') return onPlay(req, res, play[1]!, play[2]!, reply);
+    if (path === '/mod/logs' && req.method === 'POST') return onLog(req, reply);
     const file = /^\/mod\/(?:(maps|covers)\/([0-9a-f]{40})(?:\.zip)?|pictures\/([0-9a-f]{32}))$/.exec(path);
     if (!file || req.method !== 'GET') return reply(404, { error: 'Not found.' });
     const key = keyFrom(req);
@@ -561,6 +565,36 @@ export async function startServer(options: Options): Promise<{ port: number; sto
     res.once('finish', () => req.socket.setTimeout(0));
     res.writeHead(200, { 'content-type': 'application/octet-stream', 'content-length': body.length, 'cache-control': 'no-store' });
     res.end(body);
+  }
+
+  let logsComing = 0;
+  /** A log somebody sends of their own accord, also from a game that is not linked. PROTOCOL.md, "Logs". */
+  async function onLog(req: IncomingMessage, reply: (status: number, body: unknown) => void): Promise<void> {
+    const refuse = (status: number, error: string) => { req.resume(); reply(status, { error }); };
+    const length = Number(req.headers['content-length'] ?? NaN);
+    if (!Number.isInteger(length) || length < 1) return refuse(411, 'Say how long it is.');
+    if (length > MAX_LOG_BYTES) return refuse(413, 'It is too long.');
+    if (logsComing >= LOGS_AT_ONCE) return refuse(503, 'The server is busy. Try again in a moment.');
+    logsComing++;
+    try {
+      const key = keyFrom(req);
+      const device = key && looksLikeDeviceKey(key) ? await deviceOf(key) : null;
+      req.socket.setTimeout(20_000, () => req.destroy());
+      const parts: Buffer[] = [];
+      try {
+        for await (const part of req) parts.push(part as Buffer);
+      } catch {
+        return; // the game went away half way
+      } finally {
+        req.socket.setTimeout(0);
+      }
+      const code = await keepLog(device?.playerId ?? null, ipOf(req), String(req.headers['x-game'] ?? ''), Buffer.concat(parts));
+      if (!code) return reply(429, { error: 'That is enough for today.' });
+      log.info(`log ${code} of ${device ? `player ${device.playerId}` : 'a game that is not linked'}, ${length} bytes`);
+      reply(200, { code });
+    } finally {
+      logsComing--;
+    }
   }
 
   /** By player, not by game: with several games linked, one player could take all the room. */
@@ -760,6 +794,9 @@ export async function startServer(options: Options): Promise<{ port: number; sto
       .finally(() => { busy = false; });
   }, 1000);
 
+  const everyHour = setInterval(() => void dropOldLogs().catch((err) => log.error('could not drop old logs', err)), 60 * 60_000);
+  void dropOldLogs().catch(() => {});
+
   const everyQuarter = setInterval(() => {
     viewers.tellNumbers();
     if (!lives.size) return;
@@ -781,6 +818,7 @@ export async function startServer(options: Options): Promise<{ port: number; sto
       stopping = true;
       clearInterval(everySecond);
       clearInterval(everyQuarter);
+      clearInterval(everyHour);
       clearTimeout(pageTimer);
       for (const c of conns) c.ws.close(1012, 'restarting');
       viewers.close();

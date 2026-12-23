@@ -380,3 +380,15 @@ A batch is what "The bytes" says. What a file does not have, or has differently:
   the last thing that happened if it never does.
 - A wall's `duration` and `height` are 0, not known; its `energy` is 0 where the file has none that can be right.
 - `end` is `clear`, `fail` or `quit`.
+
+## Logs
+
+`POST /mod/logs`: what the mod has written down, sent only when the player presses "Send log" and says yes. Never by itself.
+
+- The body is `text/plain`, UTF-8, with `Content-Length`, at most 512 KB (524288 bytes): the newest part of the log, cut at the start of a line.
+- `X-Game: <platform> <mod version> <game version>`, such as `pc 0.3.0 1.40.8`. The key in the header as always where the game is linked;
+  a game that is not may send one without, for linking may be what goes wrong.
+- 200 with `{"code":"7K2FQX"}`: the player sees the code, to tell whoever looks into it. Otherwise `{"error":"..."}`, one sentence to show:
+  411 without a length, 413 too long, 429 enough for today, 503 busy. It is not tried again by itself.
+- Not in it, ever: the key, the secret of a link, or a folder's name above the game's own (it may be a person's). The mod takes them out before sending.
+- Only site admins read it. It is deleted after 30 days.

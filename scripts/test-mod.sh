@@ -21,7 +21,7 @@ npm run build --workspace @bscs/core >/dev/null
 npx tsc -b packages/db/tsconfig.json packages/mod/tsconfig.json
 node --experimental-strip-types --no-warnings apps/web/test/fixture.ts "$FIXTURE_FILE"
 if [ $# -eq 0 ]; then
-  set -- who playing drops leaving crash chaos mistakes live replays pictures browse manage watch3 plays
+  set -- who playing drops leaving crash chaos mistakes live replays pictures browse manage watch3 plays logs
 fi
 n=0; pids=()
 for name in "$@"; do

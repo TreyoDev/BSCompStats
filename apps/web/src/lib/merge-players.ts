@@ -19,7 +19,7 @@ const TABLES: Array<[table: string, once: string[] | null]> = [
   ['Score', ['leaderboardId']], ['Attempt', null], ['ScoreEvent', ['leaderboardId', 'beatLeaderScoreId']],
   ['TeamMember', ['teamId']], ['TournamentPlayer', ['tournamentId']], ['DraftPlayer', ['draftId']],
   ['LineupSlot', ['lineupId']], ['MatchMapAttempt', ['matchMapId', 'teamId', 'attempt']],
-  ['ReplayFile', null], ['ModDevice', null], ['ModLink', null], ['ModRunPlayer', ['runId']], ['PlayerProfile', []],
+  ['ReplayFile', null], ['ModDevice', null], ['ModLog', null], ['ModLink', null], ['ModRunPlayer', ['runId']], ['PlayerProfile', []],
 ];
 
 /**
