@@ -1,8 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Threading;
-using System.Threading.Tasks;
 
 namespace OneFifteen.Core
 {
@@ -50,7 +48,6 @@ namespace OneFifteen.Core
         /// <summary>Back to the player's own match, whatever was open. Also when the room is left.</summary>
         public void Close()
         {
-            StopSending();
             Now = new Open();
             // each by itself: one that fails does not keep the other
             try { unwatch(); } finally { session.Look(null); }
@@ -144,46 +141,20 @@ namespace OneFifteen.Core
             if (same != null) session.Act(page, same);
         }
 
-        // ---- the player's own log
+        // ---- whether the player's logs are sent
 
-        /// <summary>Sends it to this site. Null: there is none.</summary>
-        public Func<Session, CancellationToken, Task<LogPost.Said>> PostLog;
-        Task<LogPost.Said> posting;
-        CancellationTokenSource stopPosting;
-
-        void StopSending()
+        /// <summary>The button among the sites: off at once, on only after the question.</summary>
+        public void AskLogs()
         {
-            var s = stopPosting;
-            posting = null;
-            stopPosting = null;
-            if (s != null) Task.Run(() => s.Cancel());
+            if (session.Logs == null) return;
+            if (session.Logs.Choice == "on") Logs(false);
+            else if (!session.Busy) Set(o => { o.log = true; o.remove = null; o.note = null; });
         }
 
-        public void AskLog(bool on)
+        public void Logs(bool on)
         {
-            if (on && (session.Busy || PostLog == null)) return;
-            StopSending();
-            Set(o => { o.log = on ? "ask" : null; o.said = null; o.remove = null; o.note = null; });
-        }
-
-        public void SendLog()
-        {
-            if (session.Busy || PostLog == null || (Now.log != "ask" && Now.log != "failed")) return;
-            StopSending();
-            stopPosting = new CancellationTokenSource();
-            posting = PostLog(session, stopPosting.Token);
-            Set(o => { o.log = "sending"; o.said = null; });
-        }
-
-        /// <summary>Every frame: whether what is being sent has got there.</summary>
-        public void Tick()
-        {
-            if (posting == null || !posting.IsCompleted) return;
-            var said = posting.Status == TaskStatus.RanToCompletion ? posting.Result : new LogPost.Said { error = "Not possible now" };
-            posting = null;
-            stopPosting = null;
-            Log.Info(said.code != null ? "The log was sent" : "The log was not sent: " + said.error);
-            Set(o => { o.log = said.code != null ? "sent" : "failed"; o.said = said.code ?? said.error; });
+            session.Logs?.Set(on);
+            Set(o => o.log = false);
         }
 
         // ---- sites
@@ -191,8 +162,7 @@ namespace OneFifteen.Core
         public void ShowSites(bool on)
         {
             if (on && session.Busy) return;
-            StopSending();
-            Set(o => { o.sites = on; o.remove = o.trust = o.typed = o.note = o.log = o.said = null; o.firstSite = 0; });
+            Set(o => { o.sites = on; o.remove = o.trust = o.typed = o.note = null; o.log = false; o.firstSite = 0; });
         }
         public void ScrollSites(int first) => Set(o => o.firstSite = Math.Max(0, first));
         public void Use(string host)

@@ -9,7 +9,7 @@ using OneFifteen.Core;
 /// <summary>The log: what is in the file, what leaves it, and that a match of the player's own comes before all of it.</summary>
 static class LogTests
 {
-    public static void Everything() { File_(); Full(); Broken(); Taken(); Posting(); Around_(); Frames(); InTheLog(); }
+    public static void Everything() { File_(); Full(); Broken(); Taken(); Sending(); AfterACrash(); Asking(); Frames(); InTheLog(); }
 
     static string Text(string dir, string name = "log.txt") => File.Exists(Path.Combine(dir, name)) ? File.ReadAllText(Path.Combine(dir, name)) : null;
     static LogFile New(string dir) { var l = new LogFile(dir); l.Start(); return l; }
@@ -24,7 +24,7 @@ static class LogTests
         l.Write("WARN", "two\r\nlines\r\n\0\0\0");
         // on the disk by itself, without the game having closed: that is what a crash leaves
         Tests.Is(Soon(() => Text(dir)?.Contains("lines") == true), "written at once");
-        Tests.Is(Regex.IsMatch(Text(dir), @"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z INFO  first\n\S+Z WARN  two\n    lines\n\z"), "how a line looks: " + Text(dir));
+        Tests.Is(Regex.IsMatch(Text(dir), @"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z INFO  Start [0-9a-f-]{36}\n\S+Z INFO  first\n\S+Z WARN  two\n    lines\n\z"), "how a line looks: " + Text(dir));
         var next = New(dir);
         next.Write("INFO", "second start");
         Tests.Is(Soon(() => Text(dir)?.Contains("second") == true) && Text(dir).Contains("ended without closing") && Text(dir, "log.1.txt").Contains("first"), "after a crash it says so, and keeps the one before");
@@ -39,7 +39,7 @@ static class LogTests
         foreach (var t in all) t.Start();
         foreach (var t in all) t.Join();
         many.Close();
-        Tests.Is(Text(dir).Split('\n').Length == 4002, "4000 lines from four threads: " + Text(dir).Split('\n').Length);
+        Tests.Is(Text(dir).Split('\n').Length == 4003, "4000 lines from four threads: " + Text(dir).Split('\n').Length);
     }
 
     static void Full()
@@ -55,7 +55,7 @@ static class LogTests
         l = New(dir);
         l.Write("INFO", new string('x', 100000));
         l.Close();
-        Tests.Is(Text(dir).Length < 4200, "one line is not endless");
+        Tests.Is(Text(dir).Length < 4400, "one line is not endless");
     }
 
     static void Broken()
@@ -67,7 +67,7 @@ static class LogTests
         var from = Clock.Local;
         l.Close();
         Tests.Is(Clock.Local - from < 900, "without a place to write nothing waits and nothing fails");
-        Tests.Is(l.Newest(1000, None).Length == 0, "and there is nothing to send");
+        Tests.Is(l.Starts((a, b) => true).Count == 0, "and there is nothing to send");
     }
 
     static void Taken()
@@ -81,95 +81,169 @@ static class LogTests
 
         var dir = Tests.Dir();
         var a = New(dir); a.Write("INFO", "the start before"); a.Close();
-        var b = New(dir);
-        for (var i = 0; i < 500; i++) b.Write("INFO", "línea " + i);
-        b.Close();
-        var whole = Encoding.UTF8.GetString(b.Newest(1 << 20, None));
-        Tests.Is(whole.IndexOf("the start before") is int at && at > 0 && at < whole.IndexOf("línea 0\n"), "the start before comes first");
-        for (var most = 990; most < 1040; most++)
-        {
-            var cut = b.Newest(most, None);
-            Tests.Is(cut.Length <= most && cut.Length > most - 60 && cut[0] == '2' && whole.EndsWith(Encoding.UTF8.GetString(cut)), "cut at the start of a line, " + most);
-        }
+        var b = New(dir); b.Write("INFO", "línea"); b.Close();
+        var all = b.Starts((id, length) => id == b.Id);
+        Tests.Is(all.Count == 2 && all[0].id == a.Id && all[0].text == null && all[1].id == b.Id && Encoding.UTF8.GetString(all[1].text) == Text(dir), "each start by its own id, oldest first, and only what is wanted is read");
+        File.WriteAllText(Path.Combine(dir, "log.2.txt"), "no log of ours"); File.WriteAllText(Path.Combine(dir, "log.3.txt"), "");
+        Tests.Is(b.Starts((x, y) => true).Count == 2, "what is not a log is left alone");
     }
 
     static readonly Mod mod = new Mod { version = "0.4.0", platform = "pc", gameVersion = "1.40.8" };
 
-    static void Posting()
+    sealed class Got { public string id, text; }
+    static LogSender Sender(LogFile l, string dir, Server server, string key = "of15_test") =>
+        new LogSender(l, dir, new Uri("ws://127.0.0.1:" + server.Port + "/mod/ws"), () => key, mod, "/somewhere/games/Beat Saber") { Every = 0.3, Least = 0.02, Answer = 1, Waits = new[] { 0.05 } };
+    static System.Collections.Generic.List<Got> Take(Server server)
+    {
+        var got = new System.Collections.Generic.List<Got>();
+        server.Replay = (method, what, body) => { lock (got) got.Add(new Got { id = method + " " + what, text = Encoding.UTF8.GetString(body) }); return "{\"kept\":true}"; };
+        return got;
+    }
+    static int Count(System.Collections.Generic.List<Got> g) { lock (g) return g.Count; }
+
+    static void Sending()
     {
         var server = new Server();
-        var at = new Uri("ws://127.0.0.1:" + server.Port + "/mod/ws");
+        var got = Take(server);
         var dir = Tests.Dir();
-        var l = New(dir);
+        var l = New(Path.Combine(dir, "logs"));
         l.Write("INFO", "hello of15_test at /somewhere/games/Beat Saber/x");
-        var post = new LogPost(l, "/somewhere/games/Beat Saber") { Seconds = 1 };
-        Soon(() => Text(dir)?.Contains("hello") == true);
-        string got = null;
-        server.Replay = (method, what, body) => { got = method + " " + what + " " + Encoding.UTF8.GetString(body); return "{\"code\":\"7K3FQX\"}"; };
-        var said = post.Send(at, "of15_test", mod, default).Result;
-        Tests.Is(said.code == "7K3FQX" && said.error == null, "sent: " + said.error);
-        Tests.Is(got.StartsWith("POST logs 2") && got.EndsWith("hello ... at .../Beat Saber/x\n"), got);
-        Tests.Is(server.Asked[0].Contains("POST /mod/logs ") && server.Asked[0].Contains("X-Game=pc 0.4.0 1.40.8") && server.Asked[0].Contains("Authorization=Bearer of15_test"), server.Asked[0]);
-        post.Send(at, null, mod, default).Wait();
-        Tests.Is(!server.Asked[1].Contains("Authorization"), "without a key there is none");
-        string says(string status, string answer) { server.Status = status; server.Replay = (a, b, c) => answer; var s = post.Send(at, null, mod, default).Result; return s.code + s.error; }
-        Tests.Is(says("429 Too Many Requests", "{\"error\":\"That is enough for today.\"}") == "That is enough for today.", "its own words");
-        Tests.Is(says("502 Bad Gateway", "<html>") == "The site did not take it", "no words of its own");
-        Tests.Is(says("404 Not Found", "{}") == "This site takes no logs", "an older site");
-        Tests.Is(says("200 OK", "{\"code\":\"<b>x</b>\"}") == "The site did not take it", "a code that is none");
-        server.Replay = (a, b, c) => { Thread.Sleep(3000); return "{}"; };
-        Tests.Is(post.Send(at, null, mod, default).Result.error == "No answer", "no answer");
-        server.Away = true;
-        Tests.Is(post.Send(at, null, mod, default).Result.error == "No connection", "no connection");
-        Tests.Is(new LogPost(new LogFile(Tests.Dir()), null).Send(at, null, mod, default).Result.error == "There is no log", "nothing there");
+        var s = Sender(l, dir, server);
+        s.Start(); s.Quiet(true); s.Sooner();
+        Thread.Sleep(500);
+        Tests.Is(s.Choice == null && Count(got) == 0 && !File.Exists(Path.Combine(dir, "send-logs.txt")), "nobody was asked: nothing is sent");
+        s.Set(false);
+        Thread.Sleep(400);
+        Tests.Is(Count(got) == 0 && Soon(() => Text(dir, "send-logs.txt") == "off\n"), "no is no");
+        s.Set(true);
+        Tests.Is(Soon(() => Count(got) == 1), "yes: at once");
+        Tests.Is(got[0].id == "PUT " + l.Id && got[0].text.Contains(" INFO  Start " + l.Id + "\n") && got[0].text.EndsWith("hello ... at .../Beat Saber/x\n"), got[0].id + got[0].text);
+        Tests.Is(server.Asked[0].Contains("PUT /mod/logs/" + l.Id + " ") && server.Asked[0].Contains("X-Game=pc 0.4.0 1.40.8") && server.Asked[0].Contains("Authorization=Bearer of15_test"), server.Asked[0]);
+        Tests.Is(Soon(() => Text(dir, "send-logs.txt") == "on\n" + l.Id + " " + new FileInfo(Path.Combine(dir, "logs", "log.txt")).Length + "\n"), "written down how much is there");
+        Thread.Sleep(900);
+        Tests.Is(Count(got) == 1, "nothing new: not again");
+        l.Write("INFO", "more");
+        Tests.Is(Soon(() => Count(got) == 2) && got[1].id == got[0].id && got[1].text.EndsWith("more\n"), "it grew: the whole of it again, by the same name");
+
+        // in a song nothing is sent
+        s.Quiet(false);
+        l.Write("INFO", "in the song"); s.Sooner();
+        Thread.Sleep(700);
+        Tests.Is(Count(got) == 2, "not in a song");
+        s.Quiet(true);
+        Tests.Is(Soon(() => Count(got) == 3) && got[2].text.Contains("in the song"), "but after it");
+
+        // what goes wrong is tried again, and does not fill the log by itself
+        var was = Log.Info; var said = 0; Log.Info = t => { said++; l.Write("INFO", t); };
+        try
+        {
+            server.Status = "503 Service Unavailable"; got = Take(server);
+            l.Write("INFO", "bad times");
+            Tests.Is(Soon(() => Count(got) >= 4) && said == 1, "tried again, said once: " + said);
+            server.Status = "200 OK"; got = Take(server);
+            Tests.Is(Soon(() => said == 2 && Count(got) > 0 && got.Last().text.EndsWith("Logs are sent again\n")), "and when it works again");
+            var n = Count(got);
+            Thread.Sleep(900);
+            Tests.Is(Count(got) == n && said == 2, "then it is quiet");
+        }
+        finally { Log.Info = was; }
+
+        // off in the middle of it
+        var held = new ManualResetEventSlim();
+        var began = false;
+        server.Replay = (a, b, c) => { began = true; held.Wait(3000); return "{}"; };
+        l.Write("INFO", "on its way");
+        Soon(() => began);
+        s.Set(false);
+        held.Set();
+        got = Take(server);
+        l.Write("INFO", "nobody's business");
+        Thread.Sleep(700);
+        Tests.Is(Count(got) == 0 && Text(dir, "send-logs.txt") == "off\n", "off is off at once");
+        s.Forget();
+        Tests.Is(s.Choice == null && Soon(() => !File.Exists(Path.Combine(dir, "send-logs.txt"))), "forgotten: to be asked again");
+
+        // a site that takes none, and one that finds it too long
+        server.Status = "404 Not Found"; got = Take(server);
+        s.Set(true);
+        Soon(() => Count(got) == 1); l.Write("INFO", "x"); Thread.Sleep(700);
+        Tests.Is(Count(got) == 1, "a site without logs is not asked again");
+        s.Stop();
+        server.Status = "413 Payload Too Large"; got = Take(server);
+        s = Sender(l, dir, server, null); s.Start(); s.Quiet(true);
+        Soon(() => Count(got) == 1); l.Write("INFO", "x"); Thread.Sleep(700);
+        Tests.Is(Count(got) == 1 && !server.Asked.Last().Contains("Authorization"), "too long: not again; and without a key there is none");
+        s.Stop();
         l.Close();
     }
 
-    static void Around_()
+    /// <summary>The start that ended badly gets there with the next one, whole, also when nothing of it had been sent.</summary>
+    static void AfterACrash()
+    {
+        var server = new Server();
+        var got = Take(server);
+        var dir = Tests.Dir();
+        var logs = Path.Combine(dir, "logs");
+        File.WriteAllText(Path.Combine(dir, "send-logs.txt"), "on\n" + Guid.NewGuid() + " 17\nrubbish\n");
+        var one = New(logs);
+        // the game crashed before it ever came to the menu: Start was never called
+        Sender(one, dir, server);
+        Tests.Is(Soon(() => Text(dir, "send-logs.txt").Contains(one.Id + " 0\n")), "on the list before anything else");
+        one.Write("ERROR", "the last words");
+        Soon(() => Text(logs)?.Contains("last words") == true);
+        var two = New(logs);
+        two.Write("INFO", "back again");
+        Soon(() => Text(logs).Contains("back again"));
+        var s = Sender(two, dir, server);
+        s.Start(); s.Quiet(true);
+        Tests.Is(Soon(() => Count(got) == 2) && got[0].id == "PUT " + one.Id && got[0].text.Contains("the last words") && got[1].id == "PUT " + two.Id && got[1].text.Contains("ended without closing"), "the crashed one first, then this one");
+        Tests.Is(Soon(() => Text(dir, "send-logs.txt").Split('\n').Length == 4), "a start whose log is gone is forgotten: " + Text(dir, "send-logs.txt"));
+        s.Stop();
+        // a start without leave in between stays at home
+        File.WriteAllText(Path.Combine(dir, "send-logs.txt"), "off\n");
+        var three = New(logs); three.Write("INFO", "not for you"); three.Close();
+        var four = New(logs); four.Write("INFO", "later"); Soon(() => Text(logs).Contains("later"));
+        got = Take(server);
+        s = Sender(four, dir, server); s.Start(); s.Quiet(true); s.Set(true);
+        Tests.Is(Soon(() => Count(got) == 1), "yes again");
+        Thread.Sleep(500);
+        Tests.Is(Count(got) == 1 && got[0].id == "PUT " + four.Id, "only from then on");
+        s.Stop();
+    }
+
+    static void Asking()
     {
         var server = new Server { Site = Tests.All3 };
         var game = new Tests.Pretend();
-        var sites = Tests.Local(Tests.Dir(), game, server);
+        var dir = Tests.Dir();
+        var sites = Tests.Local(dir, game, server);
         var s = sites.Session;
         var around = new Around(sites, (m, p) => { }, () => { });
-        around.ShowSites(true); around.AskLog(true);
-        Tests.Is(around.Now.log == null, "without anybody to send it there is no question");
-        var next = new System.Threading.Tasks.TaskCompletionSource<LogPost.Said>();
-        var asked = 0;
-        CancellationToken stop = default;
-        around.PostLog = (to, token) => { Tests.Is(to == sites.Session, "to the site in use"); asked++; stop = token; return next.Task; };
-        around.SendLog();
-        Tests.Is(asked == 0 && around.Now.log == null, "never without the question");
-        around.AskLog(true);
-        Tests.Is(around.Now.log == "ask" && asked == 0, "asks first");
-        around.AskLog(false);
-        Tests.Is(around.Now.log == null && around.Now.sites && asked == 0, "no: back to the list, nothing sent");
-        around.AskLog(true); around.SendLog(); around.SendLog();
-        Tests.Is(asked == 1 && around.Now.log == "sending", "once, however often it is pressed");
-        around.Tick();
-        Tests.Is(around.Now.log == "sending", "on its way");
-        next.SetResult(new LogPost.Said { error = "No answer" });
-        around.Tick();
-        Tests.Is(around.Now.log == "failed" && around.Now.said == "No answer", "says why not");
-        next = new System.Threading.Tasks.TaskCompletionSource<LogPost.Said>();
-        around.SendLog();
-        next.SetResult(new LogPost.Said { code = "7K3FQX" });
-        around.Tick();
-        Tests.Is(asked == 2 && around.Now.log == "sent" && around.Now.said == "7K3FQX", "again, and there");
-        around.AskLog(false);
-        // a match of the player's own comes while it is being sent
+        around.ShowSites(true); around.AskLogs();
+        Tests.Is(!around.Now.log, "no logs, no question");
+        var l = New(Path.Combine(dir, "logs"));
+        s.Logs = Sender(l, dir, server);
+        around.AskLogs();
+        Tests.Is(around.Now.log && s.Logs.Choice == null, "asks first");
+        around.Logs(false);
+        Tests.Is(!around.Now.log && around.Now.sites && s.Logs.Choice == "off", "no, and back to the list");
+        around.AskLogs(); around.Logs(true);
+        Tests.Is(s.Logs.Choice == "on" && !around.Now.log, "yes");
+        around.AskLogs();
+        Tests.Is(s.Logs.Choice == "off" && !around.Now.log, "off again needs no question");
+        around.AskLogs();
         s.Start();
         Tests.Until(() => s.Site != null, sites.Tick);
-        next = new System.Threading.Tasks.TaskCompletionSource<LogPost.Said>();
-        around.AskLog(true); around.SendLog();
         server.Say(Tests.StateOf("loading"));
-        Tests.Is(Tests.Until(() => game.loads == 1, sites.Tick) && around.Now.log == null && !around.Now.sites, "it is let go of for the match");
-        Tests.Is(Soon(() => stop.IsCancellationRequested), "and broken off");
-        next.SetResult(new LogPost.Said { code = "7K3FQX" });
-        around.Tick();
-        around.AskLog(true);
-        Tests.Is(around.Now.log == null, "nothing of it comes back, nor can it be asked for");
+        Tests.Is(Tests.Until(() => game.loads == 1, sites.Tick) && !around.Now.log && !around.Now.sites, "a match of the player's own closes it");
+        around.AskLogs();
+        Tests.Is(!around.Now.log, "nor does it open meanwhile");
+        around.Logs(true);
+        // from here on it is the server that says the game is not linked any more
+        server.Say(new { type = "unlinked" });
+        Tests.Is(Tests.Until(() => s.Logs.Choice == null, sites.Tick), "unlinked: whoever is next is asked");
         sites.Stop();
+        l.Close();
     }
 
     static void Frames()

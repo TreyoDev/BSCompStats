@@ -32,10 +32,8 @@ namespace OneFifteen.Core
         /// <summary>What was wrong with it.</summary>
         public string note;
 
-        /// <summary>The player's own log: null, "ask", "sending", "sent" or "failed".</summary>
-        public string log;
-        /// <summary>The code it is called by there, or why it was not sent.</summary>
-        public string said;
+        /// <summary>The question whether the player's logs may be sent is open.</summary>
+        public bool log;
 
         /// <summary>For mapFor.</summary>
         public static string For(Page p) => p?.manage == null ? null : p.manage.after + " " + p.run?.id;
@@ -55,6 +53,6 @@ namespace OneFifteen.Core
         void Choose(string map); void Press(Can what); void Yes(); void No();
         void ShowSites(bool on); void ScrollSites(int first); void Use(string host); void AskRemove(string host); void Remove();
         void StartTyping(); void Type(string what); void Erase(); void Typed(); void Trust();
-        void AskLog(bool on); void SendLog();
+        void AskLogs(); void Logs(bool on);
     }
 }

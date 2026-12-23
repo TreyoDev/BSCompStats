@@ -33,12 +33,15 @@ namespace OneFifteen
         {
             Instance = this;
             var version = UnityGame.GameVersion.ToString();
-            Sites = new Sites(dir, (folder, server) => new Session(this, folder, server, Plugin.Version, "pc", version), instead);
+            Sites = new Sites(dir, (folder, server) =>
+            {
+                var s = new Session(this, folder, server, Plugin.Version, "pc", version);
+                s.Logs = new LogSender(Plugin.File_, folder, server, () => s.Store.Key, s.Mod, UnityGame.InstallPath);
+                return s;
+            }, instead);
             Watcher = new Watcher(() => Session.Server, () => Session.Store.Key, () => Session.Page?.match);
             Around = new Around(Sites, Watcher.Begin, Watcher.End);
             Watcher.Finished += Around.Watched;
-            var post = new LogPost(Plugin.File_, UnityGame.InstallPath);
-            Around.PostLog = (s, stop) => post.Send(s.Server, s.Store.Key, s.Mod, stop);
             Sites.Moved += Moved;
             Moved();
             SceneManager.activeSceneChanged += (from, to) => { inGameCore = to.name == "GameCore"; if (inGameCore) visit = Theatre.On; };
@@ -96,7 +99,6 @@ namespace OneFifteen
             {
                 Sites.Tick();
                 song?.Tick();
-                Around.Tick();
             }
             catch (Exception e) { Plugin.Log.Error(e); }
         }

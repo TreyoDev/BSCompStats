@@ -473,11 +473,12 @@ namespace OneFifteen
     sealed class SiteList
     {
         sealed class Row { public Group g; public Label host, use; public Push remove; public Touch touch; public string shown; }
-        readonly Group g, normal, ask, log, asks, sent, failed;
+        readonly Group g, normal, ask, log;
         readonly Row[] rows = new Row[3];
         readonly Label note, question, place;
         readonly Push up, down, add;
-        readonly Label host, sending, code, why;
+        readonly Label host;
+        readonly Push sends, sendsNot;
         int first;
         public SiteList(Group on, IRoom room)
         {
@@ -495,7 +496,8 @@ namespace OneFifteen
                 r.touch = new Touch(r.g, 1.6f, () => room.Use(r.shown));
                 r.remove = new Push(r.g, "Remove", 50.6f, 1.2f, 18, 8.6f, false, () => room.AskRemove(r.shown));
             }
-            new Push(normal, "Send log", 4, 53, 34, 10, false, () => room.AskLog(true));
+            sends = new Push(normal, "Send logs: on", 4, 53, 34, 10, true, room.AskLogs);
+            sendsNot = new Push(normal, "Send logs: off", 4, 53, 34, 10, false, room.AskLogs);
             new Push(normal, "Back", 4, 66, 16.4f, 10, false, () => room.ShowSites(false));
             add = new Push(normal, "Add", 21.9f, 66, 16.4f, 10, false, room.StartTyping);
             up = new Push(normal, "Up", 39.8f, 66, 16.4f, 10, false, () => room.ScrollSites(first - rows.Length));
@@ -505,42 +507,24 @@ namespace OneFifteen
             new Label(ask, 5, 37, 68, 6, 5.4f, Align.Center, Look.Muted).Text = "Unlinks this game there";
             new Push(ask, "Remove", 9, 51, 28, 11, false, room.Remove);
             new Push(ask, "No", 41, 51, 28, 11, false, room.No);
-            // the player's own log: asked about, on its way, and what became of it
+            // whether their logs may be sent
             log = new Group(on);
             new Box(log, 0, 0, 78, 80, Look.Panel, 4);
-            asks = new Group(log);
-            new Label(asks, 5, 14, 68, 9, 8, Align.Center).Text = "Send your log?";
-            host = new Label(asks, 5, 25, 68, 5.4f, 5, Align.Center, min: 3.6f);
-            var what = new[] { "for its admins: what this mod did,", "errors of the game, your mods,", "headset and hardware." };
-            for (var i = 0; i < what.Length; i++) new Label(asks, 5, 30.4f + i * 5.4f, 68, 5.4f, 5, Align.Center, Look.Muted).Text = what[i];
-            new Push(asks, "Send", 9, 51, 28, 11, true, room.SendLog);
-            new Push(asks, "No", 41, 51, 28, 11, false, () => room.AskLog(false));
-            sending = new Label(log, 5, 34, 68, 9, 8, Align.Center);
-            sending.Text = "Sending";
-            sent = new Group(log);
-            new Label(sent, 5, 14, 68, 7, 6, Align.Center, Look.Good).Text = "Sent";
-            code = new Label(sent, 5, 25, 68, 14, 13, Align.Center, min: 6);
-            new Label(sent, 5, 42, 68, 6, 5, Align.Center, Look.Muted).Text = "Say this code to an organiser";
-            new Push(sent, "Back", 25, 56, 28, 11, false, () => room.AskLog(false));
-            failed = new Group(log);
-            new Label(failed, 5, 20, 68, 9, 8, Align.Center).Text = "Not sent";
-            why = new Label(failed, 5, 32, 68, 7, 5, Align.Center, Look.Warn, 3.6f);
-            new Push(failed, "Again", 9, 51, 28, 11, true, room.SendLog);
-            new Push(failed, "Back", 41, 51, 28, 11, false, () => room.AskLog(false));
+            new Label(log, 5, 14, 68, 9, 8, Align.Center).Text = "Send your logs?";
+            host = new Label(log, 5, 25, 68, 5.4f, 5, Align.Center, min: 3.6f);
+            var what = new[] { "by itself, while you are not in a song:", "what this mod did, errors of the game,", "your mods, headset and hardware.", "You can change this under Site." };
+            for (var i = 0; i < what.Length; i++) new Label(log, 5, 30.4f + i * 5.4f, 68, 5.4f, 5, Align.Center, Look.Muted).Text = what[i];
+            new Push(log, "Yes", 9, 57, 28, 11, true, () => room.Logs(true));
+            new Push(log, "No", 41, 57, 28, 11, false, () => room.Logs(false));
         }
         public bool On { get => g.On || log.On; set { g.On = value; if (!value) log.On = false; } }
 
         public void Show(View v)
         {
-            log.On = v.open.log != null;
+            log.On = v.AskLogs;
             g.On = !log.On;
-            if (log.On)
-            {
-                asks.On = v.open.log == "ask"; sending.On = v.open.log == "sending"; sent.On = v.open.log == "sent"; failed.On = v.open.log == "failed";
-                host.Text = "To " + v.host;
-                code.Text = v.open.said ?? ""; why.Text = v.open.said ?? "";
-                return;
-            }
+            if (log.On) { host.Text = "To " + v.host; return; }
+            sends.On = v.logs == "on"; sendsNot.On = v.logs != null && v.logs != "on";
             normal.On = v.open.remove == null;
             ask.On = !normal.On;
             if (ask.On) question.Text = "Remove " + v.open.remove + "?";

@@ -156,8 +156,8 @@ namespace OneFifteen
         public void Erase() => Around.Erase();
         public void Typed() => Around.Typed();
         public void Trust() => Around.Trust();
-        public void AskLog(bool on) => Around.AskLog(on);
-        public void SendLog() => Around.SendLog();
+        public void AskLogs() => Around.AskLogs();
+        public void Logs(bool on) => Around.Logs(on);
 
         /// <summary>The game looks at showBackButton only before it makes the screens, so its arrow is there by now and has to be taken away.</summary>
         void NoBackArrow()
@@ -208,6 +208,7 @@ namespace OneFifteen
                 {
                     linked = s.Linked, connected = s.Connected, steppedOut = s.SteppedOut, tooOld = s.TooOld, code = s.Code, askedBy = s.AskedBy, state = s.State, news = latest,
                     site = s.Site, host = host.Sites.Host, sites = host.Sites.All, removing = host.Sites.Removing, busy = s.Busy, open = open, page = s.Page, acting = s.Acting, actError = s.ActError,
+                    logs = s.Logs == null || !s.Can("logs") ? null : s.Logs.Choice ?? "ask",
                     watch = open.watching ? host.Watcher.Now : null, sound = host.Watcher.Sound,
                 };
                 if (v.Same(shown)) return;

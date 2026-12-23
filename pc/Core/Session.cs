@@ -136,6 +136,8 @@ namespace OneFifteen.Core
         public Store Store => store;
         public Mod Mod => mod;
         public Replays Replays { get; }
+        /// <summary>Sends the logs of whoever lets it. Set before Start; null: there are none.</summary>
+        public LogSender Logs { get; set; }
 
         /// <summary>The game's own account, for organisers to see. Never used to tell who someone is.</summary>
         public void SetAccount(string id, string name, string from = null)
@@ -144,10 +146,10 @@ namespace OneFifteen.Core
             accountStore = from;
         }
 
-        public void Start() { if (left) return; connection.Start(); Replays.Start(); }
+        public void Start() { if (left) return; connection.Start(); Replays.Start(); Logs?.Start(); }
         /// <summary>Another site is gone to: this one does nothing any more. Stop has to follow.</summary>
         public void Leave() { left = true; Close(); connection.Stop(); }
-        public void Stop() { connection.Stop(); Replays.Stop(); store.Finish(); }
+        public void Stop() { connection.Stop(); Replays.Stop(); Logs?.Stop(); store.Finish(); }
 
         // on the connection's thread
         object Hello()
@@ -246,7 +248,9 @@ namespace OneFifteen.Core
             if (song != Song.Held || Connected) heldAlone = now;
             else if (now - heldAlone > HeldAloneMs && !stopping) { Log.Warn("Held without a connection for too long"); Out(); }
             if (!InSong && connection.Picture != null && now - overAt > PictureKeptMs) connection.Picture = null;
-            Replays.Quiet(!InSong && loading == null && loaded == null && !game.InOtherSong);
+            var quiet = !InSong && loading == null && loaded == null && !game.InOtherSong;
+            Replays.Quiet(quiet);
+            Logs?.Quiet(quiet && !OwnRun);
         }
 
         void Out()
@@ -267,6 +271,7 @@ namespace OneFifteen.Core
             said = null;
             foreach (var r in store.Unsent) connection.Say(r);
             Replays.Sooner();
+            Logs?.Sooner();
         }
 
         void Hear(ServerMessage m, State state)
@@ -325,6 +330,7 @@ namespace OneFifteen.Core
                     Log.Warn("Unlinked");
                     // a song that is on is left alone; its result waits on disk for the next key
                     store.SaveKey(null);
+                    Logs?.Forget();
                     State = null;
                     Close();
                     AskForCode();
@@ -332,6 +338,7 @@ namespace OneFifteen.Core
                 case "ack":
                     store.Confirmed(m.id);
                     Replays.Sooner();
+                    Logs?.Sooner();
                     Log.Info(m.counted ? "The result arrived and counts" : "A result was not counted: " + m.reason);
                     break;
                 case "state":

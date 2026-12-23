@@ -82,7 +82,9 @@ namespace OneFifteen.Core
                         File.Move(Name(n - 1), Name(n));
                     }
                     to = new FileStream(Name(0), FileMode.Create, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete);
+                    Put(to, new Line { at = DateTime.UtcNow, level = "INFO", text = "Start " + Id });
                     if (crashed) Put(to, new Line { at = DateTime.UtcNow, level = "WARN", text = "Last time the game ended without closing" });
+                    to.Flush();
                 }
             }
             catch (Exception) { /* no log then: the game's own has the same lines */ }
@@ -129,22 +131,39 @@ namespace OneFifteen.Core
             }
         }
 
-        /// <summary>The newest of it, and of the game's last start before it, without what is nobody's business. Not on the game's thread.</summary>
-        public byte[] Newest(int most, IEnumerable<string> hide)
+        /// <summary>One start of the game: its id, and all of its log as it is now.</summary>
+        public struct Begun { public string id; public byte[] text; }
+
+        /// <summary>This start of the game.</summary>
+        public string Id { get; } = Guid.NewGuid().ToString();
+
+        /// <summary>The starts there still is a log of, oldest first. Not on the game's thread.</summary>
+        /// <param name="wanted">Whether one with this id and length is to be read.</param>
+        public List<Begun> Starts(Func<string, long, bool> wanted)
         {
-            var text = new StringBuilder();
+            var all = new List<Begun>();
             lock (gate)
-                foreach (var file in new[] { Name(1), Name(0) })
+                for (var n = Old; n >= 0; n--)
                 {
-                    if (!File.Exists(file)) continue;
-                    using (var f = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete)) text.Append(new StreamReader(f, Utf8).ReadToEnd());
-                    if (text.Length > 0 && text[text.Length - 1] != '\n') text.Append('\n');
+                    if (!File.Exists(Name(n))) continue;
+                    using (var f = new FileStream(Name(n), FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+                    {
+                        var head = new byte[200];
+                        var id = Regex.Match(Encoding.ASCII.GetString(head, 0, f.Read(head, 0, head.Length)), @"\A\S+ INFO  Start ([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})\n");
+                        if (!id.Success) continue;
+                        var b = new Begun { id = id.Groups[1].Value };
+                        // (the one that is being written may grow meanwhile: as long as it was when it was looked at)
+                        var length = f.Length;
+                        if (wanted(b.id, length))
+                        {
+                            b.text = new byte[length];
+                            f.Position = 0;
+                            for (int at = 0, r; at < length && (r = f.Read(b.text, at, (int)length - at)) > 0;) at += r;
+                        }
+                        all.Add(b);
+                    }
                 }
-            var all = Utf8.GetBytes(Clean(text.ToString(), hide));
-            if (all.Length <= most) return all;
-            var from = Array.IndexOf(all, (byte)'\n', all.Length - most - 1) + 1;
-            // (one line longer than everything that may be sent: there is none)
-            return from <= 0 ? new byte[0] : all.Skip(from).ToArray();
+            return all;
         }
 
         /// <param name="hide">What is taken out wherever it stands: the key, and the folder the game is in.</param>
@@ -162,58 +181,192 @@ namespace OneFifteen.Core
         }
     }
 
-    /// <summary>Sends the log to a site, once, because the player said so. PROTOCOL.md, "Logs".</summary>
-    public sealed class LogPost
+    /// <summary>
+    /// Sends the logs to one site, by itself, once the player has said yes; until then nothing. Only while the game is quiet, and off its thread.
+    /// The answer stands in the site's own folder. PROTOCOL.md, "Logs"; design/V3.md.
+    /// </summary>
+    public sealed class LogSender
     {
-        public const int Most = 512 * 1024;
-        readonly LogFile file;
-        readonly string[] hide;
-        public double Seconds = 20;
+        const int Most = 2 * 1024 * 1024;
+        readonly LogFile logs;
+        readonly string file, address, home;
+        readonly Func<string> key;
+        readonly Mod mod;
+        readonly object gate = new object();
+        readonly SemaphoreSlim signal = new SemaphoreSlim(0);
+        readonly Dictionary<string, long> there = new Dictionary<string, long>();
+        readonly HashSet<string> never = new HashSet<string>();
+        CancellationTokenSource going = new CancellationTokenSource();
+        bool quiet, started, stopped, none;
+        volatile string choice;
         static readonly HttpClient http = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false }) { Timeout = Timeout.InfiniteTimeSpan, MaxResponseContentBufferSize = 64 * 1024 };
 
-        /// <param name="folder">Where the game is. What is above it is left out.</param>
-        public LogPost(LogFile file, string folder)
+        /// <summary>Seconds: between two looks, the least between two, for an answer, and between tries that failed.</summary>
+        public double Every = 120, Least = 10, Answer = 30;
+        public double[] Waits = { 15, 60, 300 };
+
+        /// <param name="dir">The site's folder.</param>
+        /// <param name="server">.../mod/ws</param>
+        /// <param name="game">The folder the game is in. What is above it is left out of what is sent.</param>
+        public LogSender(LogFile logs, string dir, Uri server, Func<string> key, Mod mod, string game)
         {
-            this.file = file;
-            hide = new[] { string.IsNullOrEmpty(folder) ? null : Path.GetDirectoryName(folder.TrimEnd('/', '\\')) };
+            this.logs = logs;
+            this.key = key;
+            this.mod = mod;
+            file = Path.Combine(dir, "send-logs.txt");
+            address = Session.FilesAt(server).ToString().TrimEnd('/') + "/logs/";
+            home = string.IsNullOrEmpty(game) ? null : Path.GetDirectoryName(game.TrimEnd('/', '\\'));
+            try
+            {
+                if (!File.Exists(file)) return;
+                var lines = File.ReadAllLines(file);
+                choice = lines.Length > 0 && lines[0].Trim() == "on" ? "on" : "off";
+                foreach (var l in lines.Skip(1).Select(l => l.Trim().Split(' '))) if (l.Length == 2 && l[0].Length == 36 && long.TryParse(l[1], out var n)) there[l[0]] = n;
+                // before anything can happen to the game: a start that ends in a crash is one that is wanted
+                if (choice == "on") Task.Run(Cover);
+            }
+            catch (Exception e) { choice = "off"; Log.Warn("Whether logs may be sent could not be read: " + e.Message); }
         }
 
-        public struct Said { public string code, error; }
+        /// <summary>"on", "off", or null: never asked.</summary>
+        public string Choice => choice;
 
-#pragma warning disable 649
-        sealed class Answer { public string code, error; }
-#pragma warning restore 649
+        /// <summary>The player's answer.</summary>
+        public void Set(bool on)
+        {
+            if (choice == (on ? "on" : "off")) return;
+            choice = on ? "on" : "off";
+            Log.Info("Logs are sent from now on: " + (on ? "yes" : "no"));
+            Task.Run(() => { if (on) Cover(); else Write(); });
+            if (on) signal.Release(); else Break();
+        }
 
-        /// <summary>Never fails: what went wrong is what it says.</summary>
-        public Task<Said> Send(Uri server, string key, Mod mod, CancellationToken token) => Task.Run(async () =>
+        /// <summary>The game is not linked any more: whoever is next is asked again.</summary>
+        public void Forget()
+        {
+            if (choice == null) return;
+            choice = null;
+            Task.Run(Write);
+            Break();
+        }
+
+        public void Start()
+        {
+            if (started) return;
+            started = true;
+            Task.Run(Run);
+        }
+
+        /// <summary>For good.</summary>
+        public void Stop() { stopped = true; Quiet(false); signal.Release(); }
+
+        /// <summary>Said by the game's thread whenever it changes: whether anything may be sent.</summary>
+        public void Quiet(bool now)
+        {
+            if (quiet == now) return;
+            quiet = now;
+            if (now) signal.Release(); else Break();
+        }
+
+        /// <summary>Something happened that is worth sending.</summary>
+        public void Sooner() => signal.Release();
+
+        void Break()
+        {
+            CancellationTokenSource old;
+            lock (gate) { old = going; going = new CancellationTokenSource(); }
+            Task.Run(() => old.Cancel());
+        }
+
+        /// <summary>This start is one of those that are sent. On the disk before anything else can happen to the game.</summary>
+        void Cover()
+        {
+            lock (there) if (!there.ContainsKey(logs.Id)) there[logs.Id] = 0;
+            Write();
+        }
+
+        void Write()
+        {
+            lock (there)
+                try
+                {
+                    var now = choice;
+                    if (now != "on") there.Clear();
+                    if (now == null) { if (File.Exists(file)) File.Delete(file); return; }
+                    Store.Replace(file, now + "\n" + string.Concat(there.Select(t => t.Key + " " + t.Value + "\n")));
+                }
+                catch (Exception e) { Log.Warn("Whether logs may be sent could not be written: " + e.Message); }
+        }
+
+        async Task Run()
+        {
+            var failed = 0;
+            var last = double.NegativeInfinity;
+            while (!stopped)
+            {
+                CancellationToken token;
+                lock (gate) token = going.Token;
+                if (quiet && choice == "on" && !none)
+                {
+                    last = Clock.Local;
+                    var wrong = await All(token).ConfigureAwait(false);
+                    if (wrong == null) { if (failed > 0) Log.Info("Logs are sent again"); failed = 0; }
+                    else if (!token.IsCancellationRequested) { if (failed++ == 0) Log.Info("The log was not sent: " + wrong); }
+                }
+                await signal.WaitAsync(TimeSpan.FromSeconds(failed > 0 ? Waits[Math.Min(failed, Waits.Length) - 1] : Every)).ConfigureAwait(false);
+                while (signal.Wait(0)) { }
+                // what comes close together goes as one
+                var soon = last + Least * 1000 - Clock.Local;
+                if (soon > 0 && !stopped) await Task.Delay((int)soon).ConfigureAwait(false);
+            }
+        }
+
+        /// <summary>Everything the server has not got to its end. Null when that went well.</summary>
+        async Task<string> All(CancellationToken token)
         {
             try
             {
-                using (var limit = CancellationTokenSource.CreateLinkedTokenSource(token))
+                Dictionary<string, long> known;
+                lock (there) known = new Dictionary<string, long>(there);
+                var starts = logs.Starts((id, length) => known.TryGetValue(id, out var n) && n != length && !never.Contains(id));
+                lock (there) foreach (var id in there.Keys.Where(k => k != logs.Id && starts.All(s => s.id != k)).ToList()) there.Remove(id);
+                foreach (var s in starts.Where(s => s.text != null))
                 {
-                    limit.CancelAfter(TimeSpan.FromSeconds(Seconds));
-                    var body = file.Newest(Most, hide.Concat(new[] { key }));
-                    if (body.Length == 0) return new Said { error = "There is no log" };
-                    using (var m = new HttpRequestMessage(HttpMethod.Post, Session.FilesAt(server).ToString().TrimEnd('/') + "/logs") { Content = new ByteArrayContent(body) })
-                    {
-                        m.Content.Headers.ContentType = new MediaTypeHeaderValue("text/plain") { CharSet = "utf-8" };
-                        m.Headers.ExpectContinue = false;
-                        m.Headers.TryAddWithoutValidation("X-Game", mod.platform + " " + mod.version + " " + mod.gameVersion);
-                        if (key != null) m.Headers.TryAddWithoutValidation("Authorization", "Bearer " + key);
-                        using (var r = await http.SendAsync(m, HttpCompletionOption.ResponseContentRead, limit.Token).ConfigureAwait(false))
-                        {
-                            Answer a = null;
-                            try { a = Json.Read<Answer>(await r.Content.ReadAsStringAsync().ConfigureAwait(false)); } catch (Exception) { }
-                            if (r.StatusCode == HttpStatusCode.OK && a?.code != null && Regex.IsMatch(a.code, @"^[A-Za-z0-9-]{1,12}\z")) return new Said { code = a.code };
-                            if (r.StatusCode == HttpStatusCode.NotFound) return new Said { error = "This site takes no logs" };
-                            return new Said { error = !string.IsNullOrWhiteSpace(a?.error) ? a.error : "The site did not take it" };
-                        }
-                    }
+                    if (token.IsCancellationRequested) return null;
+                    var wrong = await Put(s, token).ConfigureAwait(false);
+                    if (wrong != null) return wrong;
+                    if (none || never.Contains(s.id)) continue;
+                    lock (there) if (there.ContainsKey(s.id)) there[s.id] = s.text.Length;
+                    Write();
+                }
+                return null;
+            }
+            catch (OperationCanceledException) { return "no answer"; }
+            catch (Exception e) { return e.GetBaseException().Message; }
+        }
+
+        async Task<string> Put(LogFile.Begun s, CancellationToken token)
+        {
+            var k = key();
+            var body = Encoding.UTF8.GetBytes(LogFile.Clean(Encoding.UTF8.GetString(s.text), new[] { k, home }));
+            if (body.Length > Most) { never.Add(s.id); return null; }
+            using (var limit = CancellationTokenSource.CreateLinkedTokenSource(token))
+            using (var m = new HttpRequestMessage(HttpMethod.Put, address + s.id) { Content = new ByteArrayContent(body) })
+            {
+                limit.CancelAfter(TimeSpan.FromSeconds(Answer + body.Length / 20000.0));
+                m.Content.Headers.ContentType = new MediaTypeHeaderValue("text/plain") { CharSet = "utf-8" };
+                m.Headers.ExpectContinue = false;
+                m.Headers.TryAddWithoutValidation("X-Game", mod.platform + " " + mod.version + " " + mod.gameVersion);
+                if (k != null) m.Headers.TryAddWithoutValidation("Authorization", "Bearer " + k);
+                using (var r = await http.SendAsync(m, HttpCompletionOption.ResponseContentRead, limit.Token).ConfigureAwait(false))
+                {
+                    if (r.StatusCode == HttpStatusCode.OK) return null;
+                    if (r.StatusCode == HttpStatusCode.NotFound) { none = true; return null; }
+                    if ((int)r.StatusCode == 413) { never.Add(s.id); return null; }
+                    return "the site said " + (int)r.StatusCode;
                 }
             }
-            catch (OperationCanceledException) { return new Said { error = "No answer" }; }
-            catch (Exception e) { Log.Warn("The log was not sent: " + e.GetBaseException().Message); return new Said { error = "No connection" }; }
-        });
+        }
     }
 
     /// <summary>How evenly a song ran: noted down in room made before it, worked out after it.</summary>

@@ -111,6 +111,10 @@ namespace OneFifteen
         public WatchNow watch;
         public bool sound, acting;
         public string actError;
+        /// <summary>Whether the player's logs are sent: "on", "off", "ask" (never answered), or null: this site takes none.</summary>
+        public string logs;
+        /// <summary>The question is on the left: asked for, or once by itself.</summary>
+        public bool AskLogs => logs != null && (open.log || (logs == "ask" && linked && tooOld == null && state?.you != null && !busy && !open.sites));
 
         public bool Has(string what) => site?.can != null && site.can.Contains(what);
         /// <summary>Older servers get the screens they know: nothing about sites, unless there is more than ours.</summary>
@@ -228,7 +232,7 @@ namespace OneFifteen
         public MatchMap Next => (Map(Match.turn?.waitingForMapId) is MatchMap w && !Done(w) ? w : null) ?? Match.maps.Where(m => !Done(m) && m.order != null).OrderBy(m => m.order).FirstOrDefault();
         /// <summary>Watching goes on changing in the same objects: that is never the same.</summary>
         public bool Same(View v) => v != null && v.state == state && v.linked == linked && v.connected == connected && v.steppedOut == steppedOut && v.tooOld == tooOld && v.code == code && v.askedBy == askedBy && v.news == news
-            && v.host == host && v.site == site && v.sites.SequenceEqual(sites) && v.removing == removing && v.busy == busy && v.open == open && v.page == page && watch == null && v.watch == null && v.sound == sound && v.acting == acting && v.actError == actError;
+            && v.host == host && v.site == site && v.sites.SequenceEqual(sites) && v.removing == removing && v.busy == busy && v.open == open && v.page == page && watch == null && v.watch == null && v.sound == sound && v.acting == acting && v.actError == actError && v.logs == logs;
     }
 
     /// <summary>Notices a map's result when it comes in. What was known before the first state is no news.</summary>

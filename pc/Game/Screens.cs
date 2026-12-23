@@ -637,7 +637,7 @@ namespace OneFifteen
             canMove = !v.busy;
             // before there is a player there is still the site, on a panel no higher than it needs
             g.On = known || v.HasSites;
-            list.On = v.open.sites && v.HasSites;
+            list.On = (v.open.sites && v.HasSites) || v.AskLogs;
             if (!known) Ask(false); else Ask(asking);
             if (list.On) { g.On = false; list.Show(v); return; }
             if (!g.On) return;
