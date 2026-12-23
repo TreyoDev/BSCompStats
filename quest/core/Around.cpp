@@ -14,6 +14,8 @@ namespace OneFifteen::Core {
     void Around::Take() { sites.Session().Closing = [this] { Close(); }; }
 
     void Around::Close() {
+        if (now.log == "sending") Log::Info("The log is not sent on: the pages close");
+        sender.Stop();
         now = {};
         // a fault of the watcher's does not keep the page open
         try { unwatch(); } catch (const std::exception& e) { Log::Warn("The watching did not end well: " + Text(e.what())); }
@@ -146,6 +148,7 @@ namespace OneFifteen::Core {
         now.trust.reset();
         now.typed.reset();
         now.note.reset();
+        LetLogGo();
         Changed();
     }
     void Around::ScrollSites(int first) { now.firstSite = std::max(0, first); Changed(); }
@@ -155,7 +158,7 @@ namespace OneFifteen::Core {
         now.sites = true;
         Changed();
     }
-    void Around::AskRemove(const Text& host) { now.remove = host; now.note.reset(); Changed(); }
+    void Around::AskRemove(const Text& host) { now.remove = host; now.note.reset(); LetLogGo(); Changed(); }
     void Around::Remove() {
         auto host = std::move(now.remove);
         now.remove.reset();
@@ -167,6 +170,7 @@ namespace OneFifteen::Core {
         if (sites.Session().Busy()) return;
         now.typed = "";
         now.note.reset();
+        LetLogGo();
         now.remove.reset();
         Changed();
     }
@@ -198,5 +202,42 @@ namespace OneFifteen::Core {
         Changed();
         // whoever adds one wants to go there. Its list stays open, with the way back in it
         Use(host);
+    }
+
+    // ------------------------------------------------------------ the log
+
+    void Around::LetLogGo() {
+        now.log.reset();
+        now.said.reset();
+        sender.Stop();
+    }
+
+    void Around::AskLog(bool on) {
+        if (on && (sites.Session().Busy() || now.log == "sending")) return;
+        LetLogGo();
+        if (on) {
+            now.log = "ask";
+            now.remove.reset();
+            now.note.reset();
+        }
+        Changed();
+    }
+
+    void Around::SendLog() {
+        auto& s = sites.Session();
+        if ((now.log != "ask" && now.log != "failed") || s.Busy()) return;
+        now.log = "sending";
+        now.said.reset();
+        sender.Start(s.Server(), s.KeyFor(s.Server()), s.Us(), TheLog);
+        Changed();
+    }
+
+    void Around::Tick() {
+        auto a = sender.Tick();
+        if (!a || now.log != "sending") return;
+        now.log = a->ok ? "sent" : "failed";
+        now.said = a->said;
+        Log::Info(a->ok ? "The log was sent" : "The log was not sent: " + a->said);
+        Changed();
     }
 }

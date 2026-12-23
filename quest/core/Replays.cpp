@@ -35,6 +35,7 @@ namespace OneFifteen::Core {
             Replace(dir / (runId + ".send"), {});
             Replace(dir / (runId + ".bsor"), file);
         }
+        Log::Info("The replay of " + runId + " is on this device: " + std::to_string(file.size()) + " bytes");
         Tidy();
         Poke();
     }
@@ -159,13 +160,14 @@ namespace OneFifteen::Core {
             Log::Warn("The replay of " + run + " cannot be sent: " + std::to_string(file.size()) + " bytes");
             return true;
         }
+        Log::Info("Sending the replay of " + run);
         Net::Request put;
         put.method = "PUT";
         put.headers["Content-Type"] = "application/octet-stream";
         put.headers["X-Sha256"] = Net::Sha256(file);
         put.body = file;
         said = ask(put);
-        if (said == "kept") Log::Info("The server has the replay of " + run);
+        if (said == "kept") Log::Info("The replay of " + run + " is on the server");
         return last(said);
     }
 }

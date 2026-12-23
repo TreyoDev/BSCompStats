@@ -62,7 +62,7 @@ namespace OneFifteen::Core {
     }
 
     void Connection::Run() {
-        auto failures = 0;
+        auto failures = 0, tries = 0;
         std::unique_lock lock(gate);
         while (!over) {
             wanted.wait(lock, [this] { return on || over; });
@@ -72,10 +72,15 @@ namespace OneFifteen::Core {
             live.reset();
             lock.unlock();
             auto began = Clock::Local();
+            Text why = "closed by the server";
             try { Talk(*mine); }
-            catch (const std::exception& e) { if (!mine->Is() && !failures) Log::Info(std::string("Not connected: ") + e.what()); }
+            catch (const std::exception& e) { why = e.what(); }
             lock.lock();
             auto was = opened;
+            if (was) {
+                tries = 0;
+                Log::Info("Connection lost after " + std::to_string(static_cast<int64_t>((Clock::Local() - openedAt) / 1000)) + " s: " + (mine->Is() ? "let go of here" : why));
+            } else if (!mine->Is() && tries++ % 10 == 0) Log::Info("Not connected to " + Net::Url::From(url).host + (tries > 1 ? " (try " + std::to_string(tries) + ")" : "") + ": " + why);
             opened = ready = false;
             line = nullptr;
             if (was) heard.push_back({.closed = true});
@@ -90,6 +95,7 @@ namespace OneFifteen::Core {
     void Connection::Talk(Net::Stop& stop) {
         std::map<std::string, std::string> headers;
         if (auto k = key(); !k.empty()) headers["Authorization"] = "Bearer " + k;
+        auto from = Clock::Local();
         Net::WebSocket socket(url, headers, SilentMs, stop);
         auto heardAt = Clock::Local(), nextPing = 0.0;
         auto pings = 0;
@@ -99,8 +105,11 @@ namespace OneFifteen::Core {
             std::lock_guard lock(gate);
             if (stop.Is()) return;
             opened = ready = true;
+            openedAt = Clock::Local();
             heard.push_back({.opened = true});
         }
+        pongs = 0;
+        Log::Info("Connected to " + Net::Url::From(url).host + (headers.empty() ? " without a key" : " with a key") + ", in " + Log::Ms(openedAt - from));
 
         while (!stop.Is()) {
             // everything that was said; pings are timed as they leave
@@ -143,7 +152,12 @@ namespace OneFifteen::Core {
         if (!Looking && text.starts_with(R"({"type":"page")")) return;
         auto m = ServerMessage::From(text);
         if (!m) return Log::Warn("A message from the server could not be read.");
-        if (m->type == "pong") return clock.Pong(m->t, m->time);
+        if (m->type == "pong") {
+            clock.Pong(m->t, m->time);
+            // after the few quick ones
+            if (++pongs == 5) Log::Info("The clock: " + clock.Tell());
+            return;
+        }
         if (m->type == "welcome") clock.Welcome(m->time);
         if (m->type == "live.send") {
             // from there on, whatever went before; or, without a number, not at all

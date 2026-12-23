@@ -96,6 +96,7 @@ namespace OneFifteen::Core {
         if (!h) return false;
         if (Has(*h)) return true;
         all.push_back(*h);
+        Log::Info("A site was added: " + *h);
         Write();
         return true;
     }
@@ -105,6 +106,7 @@ namespace OneFifteen::Core {
         if (!CanMove() || to == removing || !Has(to)) return false;
         session->Leave();
         // (`to` may be one of the list's own)
+        Log::Info("Another site: " + to + ", after " + host);
         host = Text(to);
         Write();
         // what the old one still has to write is on the disk before anything is read
@@ -160,6 +162,7 @@ namespace OneFifteen::Core {
             try { why = gone.get(); } catch (const std::exception& e) { Log::Warn("A site was not removed: " + Text(e.what())); }
             auto h = std::move(removing);
             removing.clear();
+            Log::Info(why ? "The site " + h + " was not removed: " + *why : "The site " + h + " was removed");
             if (!why) { std::erase(all, h); Write(); }
             Removed(why);
         }

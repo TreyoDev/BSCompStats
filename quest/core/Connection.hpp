@@ -61,6 +61,9 @@ namespace OneFifteen::Core {
         // the live picture on this connection, on its own thread: which run was asked for, the batch that goes next, what has arrived
         Text sendRun;
         int64_t next = 0, have = 0;
+        // for the log
+        double openedAt = 0;
+        int pongs = 0;
         std::minstd_rand random{std::random_device{}()};
         std::thread thread;
     };

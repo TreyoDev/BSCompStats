@@ -170,5 +170,6 @@ namespace OneFifteen {
         virtual void Choose(Text map) = 0; virtual void Press(Core::Can what) = 0; virtual void Yes() = 0; virtual void No() = 0;
         virtual void ShowSites(bool on) = 0; virtual void ScrollSites(int first) = 0; virtual void Use(Text host) = 0; virtual void AskRemove(Text host) = 0; virtual void Remove() = 0;
         virtual void StartTyping() = 0; virtual void Type(Text what) = 0; virtual void Erase() = 0; virtual void Typed() = 0; virtual void Trust() = 0;
+        virtual void AskLog(bool on) = 0; virtual void SendLog() = 0;
     };
 }

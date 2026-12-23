@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <mutex>
 #include <optional>
+#include <string>
 
 namespace OneFifteen::Core {
     /// The server's clock, kept from pongs: the same rules as the PC mod's Clock.cs. Any thread may use it.
@@ -21,6 +22,8 @@ namespace OneFifteen::Core {
         double ToLocal(int64_t serverTime, double now = Local()) const;
         /// How far the server's clock is ahead of Local(), in milliseconds.
         double Ahead() const { return Offset(Local()); }
+        /// For the log: how long the quickest answer took, and how far the server's clock is from this device's own.
+        std::string Tell() const;
 
     private:
         struct Sample { double trip, offset; };

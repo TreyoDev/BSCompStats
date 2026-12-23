@@ -13,6 +13,7 @@
 #include "../core/Log.hpp"
 #include "../core/Around.hpp"
 #include "../core/Files.hpp"
+#include "../core/LogFile.hpp"
 #include "../core/Watch.hpp"
 
 using namespace OneFifteen::Core;
@@ -284,8 +285,11 @@ struct Pretend : IGame {
 #ifndef NO_MAIN
 int main(int argc, char** argv) {
     if (argc < 3) { std::cerr << "core-sim address folder\n"; return 2; }
-    Log::Info = [](std::string_view s) { std::cerr << string(s) + "\n"; };
-    Log::Warn = [](std::string_view s) { std::cerr << "WARN " + string(s) + "\n"; };
+    // as in the game: never taken apart
+    static auto& log = *new LogFile();
+    log.Open(std::filesystem::path(argv[2]) / "logs");
+    Log::Info = [](std::string_view s) { std::cerr << string(s) + "\n"; log.Add(LogFile::Info, s); };
+    Log::Warn = [](std::string_view s) { std::cerr << "WARN " + string(s) + "\n"; log.Add(LogFile::Warn, s); };
     auto env = [](const char* k, const char* or_) { auto v = getenv(k); return string(v ? v : or_); };
     if (auto ca = env("SIM_CA", ""); !ca.empty()) Net::Trust({ca});
 
@@ -320,13 +324,14 @@ int main(int argc, char** argv) {
     };
     Around around(sites, begin, [&] { watch.reset(); plays.reset(); Out(Write().Put("ev", "closing").Done()); });
     around.Moved = take;
+    around.TheLog = [](const Text& key) { log.Flush(500); return log.Newest(key, "com.beatgames.beatsaber"); };
     auto open = [&] {
         auto& o = around.Now();
         Write w;
         w.Put("ev", "open").OpenList("path");
         for (auto& p : o.path) { w.Open(nullptr).Put("page", p.at.page).Put("id", p.at.id).Put("first", p.first).Close(); }
         w.CloseList().Put("watching", o.watching).Put("sites", o.sites);
-        OrNull(w, "map", o.map); OrNull(w, "sure", o.sure ? o.sure->sure : MaybeText()); OrNull(w, "remove", o.remove); OrNull(w, "typed", o.typed); OrNull(w, "trust", o.trust); OrNull(w, "note", o.note);
+        OrNull(w, "map", o.map); OrNull(w, "sure", o.sure ? o.sure->sure : MaybeText()); OrNull(w, "remove", o.remove); OrNull(w, "typed", o.typed); OrNull(w, "trust", o.trust); OrNull(w, "note", o.note); OrNull(w, "log", o.log); OrNull(w, "said", o.said);
         return w.Done();
     };
     /// The room's buttons, by their names.
@@ -351,6 +356,8 @@ int main(int argc, char** argv) {
         else if (what == "erase") around.Erase();
         else if (what == "typed") around.Typed();
         else if (what == "trust") around.Trust();
+        else if (what == "asklog") around.AskLog(on != "off");
+        else if (what == "sendlog") around.SendLog();
         Out(open());
     };
     sites.Removed = [was = sites.Removed](const MaybeText& why) { was(why); Out(Write().Put("ev", "removed").Put("why", why).Done()); };
@@ -359,10 +366,12 @@ int main(int argc, char** argv) {
     std::deque<string> commands;
     std::thread([&] {
         for (string l; std::getline(std::cin, l);) { std::lock_guard lock(gate); commands.push_back(l); }
+        log.Close();
         _exit(0);
     }).detach();
 
     take();
+    MaybeText logWas;
     string unsent, key = "?", shown, act;
     while (true) {
         std::deque<string> now;
@@ -393,9 +402,12 @@ int main(int argc, char** argv) {
             else if (word == "watch") Out(Write().Put("ev", "watches").Put("ok", see(one)).Done());
             else if (word == "room") press(one, two);
             else if (word == "unwatch") watch.reset();
+            else if (word == "log") Log::Info(c.substr(std::min(c.size(), size_t(4))));
         }
         auto& session = sites.Session();
         sites.Tick();
+        around.Tick();
+        if (auto l = around.Now().log; l != logWas) { logWas = l; Out(open()); }
         game.Frame();
         std::vector<Timer> due;
         std::erase_if(timers, [&, at = Clock::Local()](Timer& t) { if (t.at > at) return false; due.push_back(t); return true; });

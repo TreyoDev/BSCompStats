@@ -4,6 +4,8 @@
 #include <chrono>
 #include <ctime>
 
+#include "Log.hpp"
+
 namespace OneFifteen::Core {
     double Clock::Local() {
         timespec t;
@@ -31,6 +33,14 @@ namespace OneFifteen::Core {
         if (offset) return *offset;
         // nothing heard yet: the headset's own idea of the time
         return std::chrono::duration<double, std::milli>(std::chrono::system_clock::now().time_since_epoch()).count() - now;
+    }
+
+    std::string Clock::Tell() const {
+        std::lock_guard lock(gate);
+        if (!count) return "not known yet";
+        auto best = std::min_element(samples, samples + std::min(count, Kept), [](auto& a, auto& b) { return a.trip < b.trip; });
+        auto wall = std::chrono::duration<double, std::milli>(std::chrono::system_clock::now().time_since_epoch()).count();
+        return "there and back in " + Log::Ms(best->trip) + ", the server's is " + Log::Ms(best->offset + Local() - wall) + " ahead of this device's";
     }
 
     int64_t Clock::Server(double now) const { return static_cast<int64_t>(now + Offset(now)); }

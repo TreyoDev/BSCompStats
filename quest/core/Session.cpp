@@ -58,6 +58,9 @@ namespace OneFifteen::Core {
         return Hello(mod, account, first, runForHello == leftRun ? Text() : runForHello, unsent);
     }
 
+    void Session::Take() { Log::Info("Pressed: use this game"); connection.Say(Write("take").Done()); }
+    void Session::Unlink() { Log::Info("Pressed: unlink"); connection.Say(Write("unlink").Done()); }
+
     // ------------------------------------------------------------ every frame
 
     void Session::Tick() {
@@ -91,7 +94,7 @@ namespace OneFifteen::Core {
         if (changed) Changed();
 
         if (song != Song::Held || Connected()) heldAlone = now;
-        else if (now - heldAlone > heldAloneMs) Out();
+        else if (now - heldAlone > heldAloneMs && !stopping) { Log::Warn("Held without a connection for too long"); Out(); }
         replays.Quiet(InSong() || !loading.empty() || !loaded.empty() || game.InOtherSong());
     }
 
@@ -108,17 +111,20 @@ namespace OneFifteen::Core {
 
     void Session::StepOut() {
         if (song != Song::Held) return;
+        Log::Info("The player left the held song");
         steppedOut = songRun.id;
         Out();
     }
 
     void Session::NoSound() {
         if (song != Song::Entering) return;
+        Log::Warn("The song has no sound: out again");
         steppedOut = songRun.id;
         Out();
     }
 
     void Session::StepIn() {
+        Log::Info("Pressed: go in");
         steppedOut.clear();
         Decide();
         Changed();
@@ -140,6 +146,8 @@ namespace OneFifteen::Core {
                 without->run.reset();
                 state = without;
             }
+            // (a song that is on has no use for it)
+            if (song != Song::Beginning && song != Song::Playing) Note();
             // once, when it comes: then nothing can be opened until it is over
             auto own = OwnRun() ? state->run->id : Text();
             if (own.empty() || !game.InOtherSong()) {
@@ -150,6 +158,9 @@ namespace OneFifteen::Core {
                 for (auto& p : state->run->players)
                     if (p.id == state->you.id && p.state != "entering" && p.state != "ready") { SetLeft(""); break; }
         } else if (m.type == "welcome") {
+            Text can;
+            if (m.site) for (auto& c : m.site->can) can += (can.empty() ? "" : " ") + c;
+            Log::Info(Text("Welcome: ") + (m.linked ? "linked" : "not linked") + (m.site ? ", site " + m.site->name + " [" + can + "]" : ", an older site"));
             if (!m.linked && !Linked()) AskForCode();
             // the key works: only now is the code done with. A key the server made anew meanwhile is asked for again
             if (m.linked) linkId.clear();
@@ -159,24 +170,31 @@ namespace OneFifteen::Core {
             else if (at) connection.Say(Core::Look(at));
         } else if (m.type == "update") {
             tooOld = m.message.value_or("One Fifteen is too old for this tournament.");
+            Log::Warn("This mod is too old: " + *tooOld);
             // else Back would first go through pages that nobody sees
             Close();
             connection.Stop();
         } else if (m.type == "link.code") {
+            Log::Info("A code to link with is shown");
             linkId = m.linkId.value_or("");
             linkSecret = m.secret.value_or("");
             code = m.code.value_or("");
             askedBy.reset();
-        } else if (m.type == "link.asked") askedBy = m.by;
-        else if (m.type == "link.expired") {
+        } else if (m.type == "link.asked") {
+            Log::Info("The code was typed; an organiser has to say who it is");
+            askedBy = m.by;
+        } else if (m.type == "link.expired") {
+            Log::Info("The code ran out");
             linkId.clear();
             AskForCode();
         } else if (m.type == "linked") {
+            Log::Info("Linked");
             code.clear();
             askedBy.reset();
             store.SaveKey(m.key.value_or(""));
             connection.Again();
         } else if (m.type == "unlinked") {
+            Log::Warn("Unlinked");
             // a song that is on is left alone; its result waits on disk for the next key
             store.SaveKey("");
             state = nullptr;
@@ -184,7 +202,7 @@ namespace OneFifteen::Core {
             AskForCode();
         } else if (m.type == "ack") {
             store.Confirmed(m.id.value_or(""));
-            if (!m.counted) Log::Info("A result was not counted: " + m.reason.value_or(""));
+            Log::Info(m.counted ? "The result " + m.id.value_or("") + " arrived and counts" : "The result " + m.id.value_or("") + " was not counted: " + m.reason.value_or(""));
             replays.Poke();
         } else if (m.type == "page") {
             // one for what was open before is of no use to anyone
@@ -196,8 +214,23 @@ namespace OneFifteen::Core {
             if (!Acting() || acted || m.id != acting) return;
             if (m.ok) { acted = true; actedAt = Clock::Local(); }
             else { acting.clear(); actError = m.error.value_or("Not done"); }
+            Log::Info(m.ok ? "Done" : "Not done: " + actError.value_or(""));
             if (Done) Done(m.ok, actError);
         } else if (m.type == "error") Log::Warn("The server said: " + m.message.value_or(""));
+    }
+
+    /// For the log: whose game this is and what the run is at, when it has changed.
+    void Session::Note() {
+        auto& s = *state;
+        auto who = "This is " + s.you.name + " (" + s.you.id + "), " + (s.match ? "match " + s.match->id : "no match") + (s.active ? "" : ", another game is in use");
+        if (who != noted) Log::Info(noted = who);
+        Text what = "No run";
+        if (auto& r = s.run) {
+            what = "Run " + r->id + ": " + r->phase + (r->enter ? ", go in" : "") + (r->mine ? "" : ", not ours") + ", map " + r->hash + " " + r->mode + " " + r->difficulty;
+            for (auto& p : r->players) what += ", " + p.id + " " + p.state;
+            if (r->startAt) what += ", begins at " + std::to_string(*r->startAt);
+        }
+        if (what != notedRun) Log::Info(notedRun = what);
     }
 
     void Session::AskForCode() {
@@ -222,6 +255,7 @@ namespace OneFifteen::Core {
         acting.clear();
         actError.reset();
         connection.Looking = at.has_value();
+        Log::Info(at ? "Page: " + at->page + (at->id.empty() ? "" : " " + at->id) : "Pages closed");
         connection.Say(Core::Look(at));
         return true;
     }
@@ -230,6 +264,7 @@ namespace OneFifteen::Core {
         if (Acting() || !Can("manage") || !on.match || !on.manage || std::find(on.manage->can.begin(), on.manage->can.end(), what) == on.manage->can.end() || !at || *at != At{"match", on.match->id}) return false;
         auto id = NewId();
         actError.reset();
+        Log::Info("Pressed: " + what.action + " " + what.mapId.value_or(what.runId.value_or("")) + " in match " + on.match->id);
         if (connection.Say(Core::Act(id, on.match->id, what, on.manage->after))) {
             acting = id;
             actedAt = Clock::Local();
@@ -258,6 +293,7 @@ namespace OneFifteen::Core {
         if (InSong()) {
             if (song == Song::Over || (song == Song::Entering && !stopping)) return;
             if (state && state->Stopped(songRun.id)) {
+                if (!stoppedByOrganiser) Log::Info("An organiser stopped the map");
                 stoppedByOrganiser = true;
                 return Out();
             }
@@ -269,7 +305,10 @@ namespace OneFifteen::Core {
             // in a song nothing else the server says matters, except when it begins
             auto ours = run && run->id == songRun.id && run->mine;
             // held for something that is gone: unlinked, over, or another map's turn
-            if (song == Song::Held && !ours) return Out();
+            if (song == Song::Held && !ours) {
+                Log::Info("What it is held for is gone");
+                return Out();
+            }
             if (!ours) return;
             if (song == Song::Playing) Tell(run->id, "playing");
             else if (song == Song::Held) {
@@ -277,7 +316,9 @@ namespace OneFifteen::Core {
                 if (run->startAt) {
                     song = Song::Beginning;
                     // taken over once: whatever the clocks learn later does not move it
-                    game.BeginAt(clock.ToLocal(*run->startAt));
+                    beginsAt = clock.ToLocal(*run->startAt);
+                    Log::Info("Begins in " + Log::Ms(beginsAt - Clock::Local()));
+                    game.BeginAt(beginsAt);
                 }
             }
             return;
@@ -306,6 +347,7 @@ namespace OneFifteen::Core {
         songRun = *run;
         song = Song::Entering;
         stopping = stoppedByOrganiser = false;
+        Log::Info("Going into the song, run " + run->id);
         Tell(run->id, "entering");
         game.Enter(songRun);
     }
@@ -313,6 +355,8 @@ namespace OneFifteen::Core {
     void Session::StartLoading(const Run& run) {
         // (done when the run came, unless that was in a song of the player's own)
         if (closedFor != run.id || at) { closedFor = run.id; Close(); }
+        Log::Info("Loading the map, run " + run.id + ", map " + run.hash);
+        auto from = Clock::Local();
         auto id = loading = run.id;
         loaded.clear();
         failedRun.clear();
@@ -320,10 +364,11 @@ namespace OneFifteen::Core {
         Tell(id, "loading");
         game.Load(run,
             [this, id, a = std::weak_ptr(alive)](int percent) { if (!a.expired() && loading == id) Tell(id, "downloading", {}, percent); },
-            [this, id, a = std::weak_ptr(alive)](MaybeText error) {
+            [this, id, from, a = std::weak_ptr(alive)](MaybeText error) {
                 if (a.expired() || loading != id) return;
                 loading.clear();
                 if (!error) {
+                    Log::Info("Loaded in " + Log::Ms(Clock::Local() - from));
                     loaded = id;
                     SetForHello(id);
                     Tell(id, "loaded");
@@ -342,6 +387,7 @@ namespace OneFifteen::Core {
     void Session::Ready() {
         if (song != Song::Entering) return;
         song = Song::Held;
+        Log::Info("Held before the first note. The clock: " + clock.Tell());
         SetLeft("");
         Decide();
         Changed();
@@ -351,6 +397,7 @@ namespace OneFifteen::Core {
         if (!InSong()) return;
         song = Song::Playing;
         startedAt = clock.Server();
+        Log::Info("Began, " + Log::Ms(Clock::Local() - beginsAt) + " after the moment agreed");
         begin.runId = songRun.id;
         begin.mod = mod;
         begin.hash = songRun.hash;
@@ -376,14 +423,21 @@ namespace OneFifteen::Core {
         r.endedAt = clock.Server();
         SetForHello("");
         // the result is on the disk first: a replay is only sent once its result was confirmed
-        store.Add(r, [this, json = r.Json()] { connection.Say(json); });
+        Log::Info("Over: " + r.end + ", " + std::to_string(r.score) + " of " + std::to_string(r.maxScore) + (r.failed ? ", No Fail was needed" : "") + ", " + std::to_string(r.misses) + " misses, " + std::to_string(r.badCuts) +
+                  " bad cuts, at " + std::to_string(static_cast<int>(r.songTime)) + " s" + (r.pauses > 0 ? ", PAUSED " + std::to_string(r.pauses) + " times" : ""));
+        store.Add(r, [this, id = r.id, json = r.Json()] {
+            auto sent = connection.Say(json);
+            Log::Info("The result " + id + (sent ? " was sent" : " waits for a connection"));
+        });
         recorder.Stop({.end = r.end, .shownScore = r.shownScore, .failed = r.failed, .songTime = static_cast<float>(r.songTime)});
     }
 
     void Session::Ended() {
         if (!InSong()) return;
         auto run = songRun.id;
+        Log::Info("Back in the menu");
         if (song != Song::Over) {
+            Log::Info(Text("The song ") + (song == Song::Playing ? "ended without a result" : "never began") + (stoppedByOrganiser ? ": an organiser stopped it" : ""));
             // still wanted, unless it was stopped. The map is loaded afresh.
             if (stoppedByOrganiser || song == Song::Playing) over.insert(run);
             Tell(run, "left");

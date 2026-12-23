@@ -55,8 +55,8 @@ namespace OneFifteen::Core {
         void Tick();
 
         // ---- from the screens
-        void Take() { connection.Say(Write("take").Done()); }
-        void Unlink() { connection.Say(Write("unlink").Done()); }
+        void Take();
+        void Unlink();
         /// The player wants out of the held song. Once it has begun there is no way out but the end, or an organiser.
         void StepOut();
         /// The game is in place but has no sound to play: out again, and not in by itself.
@@ -141,6 +141,7 @@ namespace OneFifteen::Core {
         void SetForHello(const Text& runId);
         void SetLeft(const Text& runId);
         void Out();
+        void Note();
 
         IGame& game;
         Mod mod;
@@ -184,6 +185,10 @@ namespace OneFifteen::Core {
         Text closedFor;
         double actMs;
         bool inOther = false;
+
+        // for the log
+        Text noted, notedRun;
+        double beginsAt = 0;
     };
 
     /// A random id, as a result needs one.

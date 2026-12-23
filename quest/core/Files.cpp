@@ -10,6 +10,7 @@
 #include <cstring>
 #include <fstream>
 
+#include "Clock.hpp"
 #include "Log.hpp"
 
 namespace OneFifteen::Core {
@@ -151,13 +152,16 @@ namespace OneFifteen::Core {
             auto tidy = [&] { fs::remove(zip, e); fs::remove_all(part, e); };
             tidy();
             std::string failed;
+            auto began = Clock::Local();
+            uint64_t bytes = 0;
+            auto after = [&] { return " after " + std::to_string(bytes) + " bytes and " + Log::Ms(Clock::Local() - began); };
+            Log::Info("Downloading map " + hash);
             try {
                 failed = "The map could not be downloaded.";
                 std::ofstream f(zip, std::ios::binary);
                 Net::Request r;
                 r.url = base + "/maps/" + hash + ".zip";
                 r.headers["Authorization"] = "Bearer " + key();
-                uint64_t bytes = 0;
                 r.sink = [&](std::span<const uint8_t> b) {
                     if ((bytes += b.size()) > MostFile) throw Net::Error("the map is too large");
                     if (!f.write(reinterpret_cast<const char*>(b.data()), static_cast<std::streamsize>(b.size()))) { failed = "The map could not be saved."; throw Net::Error("the disk is full"); }
@@ -171,6 +175,7 @@ namespace OneFifteen::Core {
                 auto a = Net::Fetch(r, *mine);
                 f.close();
                 if (a.status != 200) throw Net::Error("the server said " + std::to_string(a.status));
+                Log::Info("Map " + hash + " downloaded in " + Log::Ms(Clock::Local() - began) + ", " + std::to_string(bytes) + " bytes");
 
                 failed = "The map could not be saved.";
                 // beside its place first, so a crash never leaves half a map where the game looks
@@ -181,7 +186,7 @@ namespace OneFifteen::Core {
                     fs::rename(part, folder);
                 } else for (auto& x : fs::directory_iterator(part)) fs::rename(x.path(), folder / x.path().filename());
                 failed.clear();
-            } catch (const std::exception& x) { Log::Warn("Map " + hash + ": " + x.what()); }
+            } catch (const std::exception& x) { Log::Warn("Map " + hash + (mine->Is() ? " was broken off" : "") + after() + ": " + x.what()); }
             tidy();
             done(failed);
         });
