@@ -33,7 +33,7 @@ static class Tests
         examples = args[0];
         Log.Warn = s => Console.WriteLine("  warn: " + s);
         foreach (var t in new Action[] { WatchTests.Everything, TakenTests.Everything, Examples, ReplayFile, Rings, BigBatches, Threads, Windows, Uploads, HeldAlone, HeldForNothing, SteppedOut, LeavingSlowly, LeftUnheard, NoSound, Stale, Playing, KeyMadeAnew,
-            Hosts, OldServer, Looks, OwnRunFirst, NotAFile, NothingInASong, PressedOnce, Asks, KeysStayHome, Forgetting })
+            Hosts, OldServer, Looks, OwnRunFirst, NotAFile, NothingInASong, PressedOnce, Asks, KeysStayHome, Forgetting, AHundredTimes })
         {
             Console.WriteLine(t.Method.Name);
             try { t(); } catch (Exception e) { Is(false, e.ToString()); }
@@ -1005,6 +1005,44 @@ static class Tests
         sites.Stop();
         Is(new Sites(dir, (folder, address) => new Session(game, folder, address, "0.3.0", "pc", "1.40.8")).Host == there, "and there after a restart");
         Is(ours.Keys.Concat(ours.Asked).All(k => !k.Contains("of15_other")) && other.Keys.Concat(other.Asked).All(k => !k.Contains("of15_test")), "no key ever went to the other");
+    }
+
+    /// <summary>Pages and watching opened and closed a hundred times, and to another site and back: no line stays, and nothing holds what was.</summary>
+    static void AHundredTimes()
+    {
+        Server ours = new Server { Site = All3 }, other = new Server { Site = All3 }, live = new Server();
+        var dir = Dir();
+        var sites = Local(dir, new Pretend(), ours);
+        var there = "127.0.0.1:" + other.Port;
+        sites.Add(there);
+        Directory.CreateDirectory(sites.Folder(there));
+        File.WriteAllText(Path.Combine(sites.Folder(there), "device.key"), "of15_other");
+        var was = new List<WeakReference>();
+        Watch watch = null;
+        var around = new Around(sites, m => { watch = new Watch(new Uri("ws://127.0.0.1:" + live.Port + "/mod/watch"), () => "k", m); was.Add(new WeakReference(watch)); watch.Start(); }, () => { watch?.Stop(); watch = null; });
+        sites.Session.Start();
+        Is(Until(() => sites.Session.Site != null, sites.Tick), "connected");
+        var page = PageOf("match"); page["page"]["run"]["phase"] = "playing";
+        var began = 0;
+        for (var i = 0; i < 100; i++)
+        {
+            around.Home(); around.Match("m1");
+            var on = sites.Host == there ? other : ours;
+            on.Say(page);
+            if (Until(() => around.CanWatch, sites.Tick)) began++;
+            around.Watch();
+            if (i % 2 == 0) Until(() => watch.Open, sites.Tick, 200);
+            around.Close();
+            if (i % 10 != 9) continue;
+            was.Add(new WeakReference(sites.Session));
+            sites.Use(sites.Host == there ? Sites.Ours : there);
+            Until(() => sites.CanMove && sites.Session.Site != null, sites.Tick);
+        }
+        Is(began == 100 && was.Count == 110, "all of them opened: " + began + ", " + was.Count);
+        Is(Until(() => ours.Lines + other.Lines == 1 && live.Lines == 0, sites.Tick), "one line is left: " + ours.Lines + ", " + other.Lines + ", " + live.Lines);
+        // (what stands on the stack by chance is not looked at so closely)
+        Is(Until(() => { GC.Collect(); GC.WaitForPendingFinalizers(); return was.Count(w => w.IsAlive) < 8; }, sites.Tick), "still held: " + was.Count(w => w.IsAlive));
+        sites.Stop();
     }
 
     static void Forgetting()

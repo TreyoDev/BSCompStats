@@ -48,7 +48,7 @@ sealed class Server
             var h = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             for (string l; (l = Line(s)) != "";) h[l.Substring(0, l.IndexOf(':'))] = l.Substring(l.IndexOf(':') + 1).Trim();
             if (Away) return;
-            if (h.ContainsKey("Sec-WebSocket-Key")) { var k = h.TryGetValue("Authorization", out var auth) ? auth : ""; Opened = first[1] + " " + k; lock (Asked) Keys.Add(k); Socket(s, h["Sec-WebSocket-Key"]); return; }
+            if (h.ContainsKey("Sec-WebSocket-Key")) { var k = h.TryGetValue("Authorization", out var auth) ? auth : ""; Opened = first[1] + " " + k; lock (Asked) Keys.Add(k); Interlocked.Increment(ref lines); try { Socket(s, h["Sec-WebSocket-Key"]); } finally { Interlocked.Decrement(ref lines); } return; }
             var body = Exactly(s, h.TryGetValue("Content-Length", out var n) ? int.Parse(n) : 0);
             lock (Asked) Asked.Add(first[0] + " " + first[1] + " " + string.Join(";", h.Where(x => x.Key.StartsWith("X-") || x.Key == "Authorization" || x.Key == "Transfer-Encoding").Select(x => x.Key + "=" + x.Value)));
             var text = Encoding.UTF8.GetBytes(Replay(first[0], first[1].Split('/').Last(), body));
@@ -88,6 +88,10 @@ sealed class Server
             if ((string)m["type"] == "hello") Say(Site == null ? (object)new { type = "welcome", protocol = 2, linked = !Unknown, time = Now } : new { type = "welcome", protocol = 3, linked = !Unknown, time = Now, site = Site });
         }
     }
+
+    int lines;
+    /// <summary>WebSockets that are open now.</summary>
+    public int Lines => Volatile.Read(ref lines);
 
     public static long Now => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
 
