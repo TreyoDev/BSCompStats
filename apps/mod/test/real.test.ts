@@ -105,7 +105,11 @@ describe.skipIf(!process.env.REAL)('real games', () => {
     const fakes = await Promise.all([linkedGame(trey), linkedGame(kadence)]);
     for (const f of fakes) { f.songMs = 60_000; await inState(f, 'the match', (s) => s.match?.id === matchId); }
 
-    for (const n of NAMES) execFileSync(join(RIG, 'bin/launch.sh'), [n], { stdio: 'ignore' });
+    // one after the other: asked for by two games at the same moment, the graphics card is refused to both
+    for (const n of NAMES) {
+      execFileSync(join(RIG, 'bin/launch.sh'), [n], { stdio: 'ignore' });
+      await until(`${n} in the menu`, () => events(n).some((e) => e.ev === 'menu'), 120_000);
+    }
     note('launched');
     await until('both games in the menu', () => NAMES.every((n) => events(n).some((e) => e.ev === 'menu')), 180_000);
     note('both in the menu');
