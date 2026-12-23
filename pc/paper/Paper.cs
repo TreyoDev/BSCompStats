@@ -19,6 +19,9 @@ namespace OneFifteen
         public bool On { get; set; } = true;
         protected void Put(float x, float y, float w, float h) { X = x; Y = y; W = w; H = h; }
         internal abstract void Draw(StringBuilder to);
+        /// <summary>What it is, for the tables in design/NOTES.md. Null: not worth a line.</summary>
+        internal abstract string Tell();
+        internal string Where(float x, float y) => N(x + X) + ", " + N(y + Y) + " | " + N(W) + " x " + N(H);
         protected static string N(float v) => v.ToString("0.###", CultureInfo.InvariantCulture);
     }
 
@@ -32,9 +35,23 @@ namespace OneFifteen
         internal override void Draw(StringBuilder to)
         {
             to.Append("<g transform=\"translate(" + N(X) + " " + N(Y) + ") scale(" + N(scale) + ")\">");
-            foreach (var p in Inside) if (p.On) p.Draw(to);
+            float x = atX, y = atY;
+            // the screens themselves begin at 0, 0: their tables are in their own units, before the side ones are made smaller
+            if (scale != 1 || Paper.Screens.ContainsKey(this)) { atX = atY = 0; } else { atX += X; atY += Y; }
+            if (Paper.Screens.TryGetValue(this, out var name)) Paper.Table = Paper.Tables[name] = new List<string>();
+            foreach (var p in Inside)
+            {
+                if (!p.On) continue;
+                p.Draw(to);
+                if (p is Group) continue;
+                var what = p.Tell();
+                if (what != null) Paper.Table?.Add("| " + what.Replace("@", p.Where(atX, atY)) + " |");
+            }
+            atX = x; atY = y;
             to.Append("</g>\n");
         }
+        static float atX, atY;
+        internal override string Tell() => null;
     }
 
     [Flags] public enum Corners { Top = 1, Bottom = 2, Left = 4, Right = 8, All = 15, Lower = 14, AtLeft = 7 }
@@ -54,11 +71,13 @@ namespace OneFifteen
             string A(float r, float dx, float dy) => "a" + N(r) + " " + N(r) + " 0 0 1 " + N(dx) + " " + N(dy);
             return "M" + N(X + a1) + " " + N(Y) + "H" + N(X + W - b1) + A(b1, b1, b1) + "V" + N(Y + H - c1) + A(c1, -c1, c1) + "H" + N(X + d1) + A(d1, -d1, -d1) + "V" + N(Y + a1) + A(a1, a1, -a1) + "Z";
         }
+        internal override string Tell() => Color.a == 0 ? null : "box | @ | " + Look.Hex(Color) + (Color.a < 1 ? " at " + N(Color.a * 100) + "%" : "") + (Round > 0 ? ", corner " + N(Round) : "") + (corners == Corners.All ? "" : ", " + corners);
         internal override void Draw(StringBuilder to) => to.Append("<path d=\"" + Path() + "\" fill=\"" + Look.Hex(Color) + "\" opacity=\"" + N(Color.a) + "\"/>\n");
     }
 
     public sealed class Art : Box
     {
+        internal override string Tell() => "picture | @ | " + name + (Color == Color.white ? "" : " " + Look.Hex(Color)) + (upsideDown ? ", upside down" : "");
         readonly string name;
         readonly bool upsideDown;
         public Art(Group g, string name, float x, float y, float w, float h, Color? c = null, bool upsideDown = false) : base(g, x, y, w, h, c ?? Color.white) { this.name = name; this.upsideDown = upsideDown; }
@@ -73,6 +92,7 @@ namespace OneFifteen
 
     public sealed class Cover : Box
     {
+        internal override string Tell() => "cover | @ | the map's cover, corner " + N(Round) + (dark ? ", 28%" : "");
         string hash;
         bool dark;
         static int made;
@@ -91,6 +111,7 @@ namespace OneFifteen
 
     public sealed class Photo : Box
     {
+        internal override string Tell() => "photo | @ | corner " + N(Round);
         string id;
         static int made;
         public Photo(Group g) : base(g) { }
@@ -108,6 +129,11 @@ namespace OneFifteen
 
     public sealed class Label : Part
     {
+        internal override string Tell()
+        {
+            var t = ((line.Who == null ? "" : line.Who.Team.name + " ") + line.Text).Replace("|", "/").Replace("@", "");
+            return t.Trim() == "" ? null : "text | @ | \"" + t + "\" " + N(size) + (min > 0 ? " down to " + N(min) : "") + (lines > 1 ? ", " + lines + " lines" : "") + " " + side.ToString().ToLowerInvariant() + " " + Look.Hex(Color);
+        }
         readonly Align side;
         float size, min;
         int lines;
@@ -172,6 +198,7 @@ namespace OneFifteen
 
     public sealed class Push : Part
     {
+        internal override string Tell() => "button | @ | the game's " + (main ? "blue" : "plain") + " button \"" + Text + "\"" + (Enabled ? "" : ", off");
         readonly bool main;
         public string Text { get; set; }
         public bool Enabled { get; set; } = true;
@@ -188,6 +215,7 @@ namespace OneFifteen
 
     public sealed class Touch : Part
     {
+        internal override string Tell() => "touch | @ | pressed here; white at 14% while pointed at, corner " + N(round);
         readonly float round;
         public Touch(Group g, float round, Action pressed) : base(g) { this.round = round; }
         public void At(float x, float y, float w, float h) => Put(x, y, w, h);
@@ -211,6 +239,9 @@ namespace OneFifteen
     {
         public static Dictionary<char, float> Letters;
         public static string Covers;
+        public static readonly Dictionary<Group, string> Screens = new Dictionary<Group, string>();
+        public static readonly Dictionary<string, List<string>> Tables = new Dictionary<string, List<string>>();
+        public static List<string> Table;
         public static readonly List<string> Cut = new List<string>(), Wrong = new List<string>();
         static readonly Dictionary<string, string> files = new Dictionary<string, string>();
         public static string Data(string file) => files.TryGetValue(file, out var s) ? s : files[file] = "data:image/" + (File.ReadAllBytes(file)[0] == 0xFF ? "jpeg" : "png") + ";base64," + Convert.ToBase64String(File.ReadAllBytes(file));
@@ -233,6 +264,7 @@ namespace OneFifteen
             var rg = new Group(2.5f, 10, 0.75f); r.Inside.Add(rg);
             var left = new LeftScreen(lg, no);
             var right = new RightScreen(rg, no);
+            Screens[mid] = "centre"; Screens[lg] = "left"; Screens[rg] = "right";
             var n = 0;
             foreach (var s in Json.Read<List<Shown>>(File.ReadAllText(a[0])))
             {
@@ -241,6 +273,8 @@ namespace OneFifteen
                 Touches = 0; Pointed = s.pointed;
                 all.Draw(to);
                 File.WriteAllText(Path.Combine(a[1], (++n).ToString("00") + "-" + s.name + ".svg"), to.Append("</svg>").ToString());
+                File.WriteAllText(Path.Combine(a[1], n.ToString("00") + "-" + s.name + ".tables.json"), JsonConvert.SerializeObject(Tables));
+                Tables.Clear(); Table = null;
                 foreach (var c in Cut) Console.WriteLine(s.name + ": cut: " + c);
                 foreach (var c in Wrong) { bad++; Console.WriteLine(s.name + ": " + c); }
                 Cut.Clear(); Wrong.Clear();
@@ -306,6 +340,41 @@ namespace OneFifteen
             s.active = false; Is(v.Scene, Scene.Other, "another game");
             v.tooOld = "x"; Is(v.Scene, Scene.TooOld, "too old");
             Is(new View { code = "ABC123" }.Scene, Scene.Code, "a code"); Is(new View { code = "ABC123", askedBy = "x" }.Scene, Scene.Asked, "asked"); Is(new View().Scene, Scene.Connecting, "nothing yet");
+
+            // looking around: another match on the same screens, nothing of the player's own in it
+            var mine = new State { active = true, you = new You { id = "me", teamId = "A", name = "Me" }, @event = new Tournament { id = "e", name = "Cup" } };
+            var cup = new Tournament { id = "e", name = "Cup" };
+            var theirs = new Match { id = "n", state = "PICKBAN", maps = { new MatchMap { id = "7", name = "Seventh", status = "picked", teamId = "A", order = 1 } }, teams = m.teams, turn = new Turn { waitingForMapId = "7" } };
+            var can = new Site { name = "x", can = new List<string> { "look", "watch", "manage" } };
+            View Off(string page, Page p, Action<Open> more = null, Action<View> also = null)
+            {
+                var o = new Open();
+                o.path.Add(new Step { at = new At { page = page, id = "n" } });
+                more?.Invoke(o);
+                var w = new View { linked = true, connected = true, state = mine, site = can, sites = { "bs.treyo.dev" }, open = o, page = p };
+                also?.Invoke(w);
+                return w;
+            }
+            var here = new View { linked = true, connected = true, state = mine, site = can };
+            Is(here.CanLook, true, "looking around"); here.busy = true; Is(here.CanLook, false, "not with a run on"); here.busy = false;
+            here.site = null; Is(here.CanLook, false, "an old server"); Is(here.HasSites, false, "an old server, only ours"); here.sites = new List<string> { "bs.treyo.dev", "example.org" }; Is(here.HasSites, true, "an old server and another site");
+            Is(Off("home", null).Scene, Scene.Opening, "on its way"); Is(Off("home", new Page { page = "home" }).Scene, Scene.Home, "home");
+            Is(Off("tournament", new Page { page = "tournament", tournament = cup }).Scene, Scene.Tournament, "a tournament"); Is(Off("tournament", new Page { page = "tournament" }).Scene, Scene.Gone, "one that is gone");
+            Is(Off("match", new Page { page = "match" }).Scene, Scene.Gone, "a match that is gone");
+            var p1 = new Page { page = "match", match = theirs };
+            Is(Off("match", p1).Scene, Scene.Between, "another match"); Is(Off("match", p1).You, null, "nobody is you there"); Is(Off("match", p1).Manage, null, "no buttons, nothing to run");
+            p1.manage = new Manage { can = new List<Can>() }; Is(Off("match", p1).Scene, Scene.Pool, "organisers have the maps"); Is(Words.Status(Off("match", p1), Side.Of(theirs), now).ToString(), "Next: Seventh", "and the next one's name");
+            Is(Off("match", p1, null, w => w.site = null).Manage, null, "not without the site saying so");
+            p1.run = new Run { mapId = "7", phase = "loading" }; Is(Off("match", p1).Scene, Scene.Run, "their run"); Is(Off("match", p1).CanWatch, false, "nothing to watch yet");
+            p1.run = new Run { mapId = "7", phase = "playing" }; Is(Off("match", p1).CanWatch, true, "watching"); Is(Off("match", p1, null, w => w.busy = true).CanWatch, false, "not with a run of ours on");
+            Is(Off("match", p1, o => o.watching = true).Scene, Scene.Watching, "watched"); Is(Off("match", p1, o => o.typed = "").Scene, Scene.Typing, "typing"); Is(Off("match", p1, o => { o.typed = "x"; o.trust = "x"; }).Scene, Scene.Trust, "the question");
+            p1.run = new Run { mapId = "7", phase = "done" }; Is(Off("match", p1).Scene, Scene.Pool, "a run that is over");
+            Card C(string state, bool live = false, long? at = null) => new Card { id = "c", state = state, live = live, scheduledAt = at };
+            Is(Words.When(C("PICKBAN", true), now, out _), "Live", "live"); Is(Words.When(C("PICKBAN"), now, out _), "Now", "going on"); Is(Words.When(C("COMPLETE"), now, out _), "Over", "over");
+            Is(Words.When(C("SETUP"), now, out _), "Not started", "no time"); Is(Words.When(C("SETUP", false, m.scheduledAt), now, out _), "Jan 3, 7:30 PM", "its time");
+            Is(Words.Matches(new Tournament { live = 2, matches = 12 }, out _), "2 live", "live ones"); Is(Words.Matches(new Tournament { matches = 1 }, out _), "1 match", "one"); Is(Words.Matches(new Tournament(), out _), "No matches", "none");
+            Is(Words.Ready(new Run { players = { P("a", "ready"), P("b", "loaded", false, true), P("c", "loading") } }), "1 of 2 ready", "how many");
+
             Is(Look.Hex(Look.Hex("#7a0019")), "#7a0019", "a colour"); Is(Look.Hex(Look.Hex("nonsense")), "#878787", "no colour");
             Is(Look.Alike(Look.Hex("#123bff"), Look.Hex("#1a40f0")), true, "two blues"); Is(Look.Alike(Look.Hex("#7a0019"), Look.Hex("#e8e8e8")), false, "maroon and white");
             return bad;

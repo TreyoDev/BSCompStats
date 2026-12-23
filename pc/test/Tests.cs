@@ -33,7 +33,7 @@ static class Tests
         examples = args[0];
         Log.Warn = s => Console.WriteLine("  warn: " + s);
         foreach (var t in new Action[] { WatchTests.Everything, Examples, ReplayFile, Rings, BigBatches, Threads, Windows, Uploads, HeldAlone, HeldForNothing, SteppedOut, LeavingSlowly, LeftUnheard, NoSound, Stale, Playing, KeyMadeAnew,
-            Hosts, OldServer, Looks, OwnRunFirst, NothingInASong, PressedOnce, Asks, KeysStayHome, Forgetting })
+            Hosts, OldServer, Looks, OwnRunFirst, NotAFile, NothingInASong, PressedOnce, Asks, KeysStayHome, Forgetting })
         {
             Console.WriteLine(t.Method.Name);
             try { t(); } catch (Exception e) { Is(false, e.ToString()); }
@@ -773,6 +773,21 @@ static class Tests
         server.Say(StateOf("loading"));
         Is(Until(() => game.loads == 2, sites.Tick) && around.Now.path.Count == 0, "closed again");
         sites.Stop();
+    }
+
+    /// <summary>A run's id and its map's hash become names of files here. A site that sends something else gets nowhere.</summary>
+    static void NotAFile()
+    {
+        var (server, game, s, _) = New(All3);
+        foreach (var (id, hash) in new[] { ("../../evil", new string('a', 40)), ("C:\\evil", new string('a', 40)), ("", new string('a', 40)), ("run_1\n", new string('a', 40)), ("run_1", "../../../evil"), ("run_1", new string('a', 39)), ("run_1", null) })
+        {
+            var seen = s.State;
+            server.Say(StateOf("loading", id, o => o["run"]["hash"] = hash));
+            Is(Until(() => s.State != seen, s.Tick) && s.State.run == null && game.loads == 0, "left alone: " + id + ", " + hash);
+        }
+        server.Say(StateOf("loading", "run_1"));
+        Is(Until(() => game.loads == 1, s.Tick), "a proper one is loaded");
+        s.Stop();
     }
 
     static void NothingInASong()
