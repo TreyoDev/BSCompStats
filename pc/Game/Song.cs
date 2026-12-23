@@ -40,6 +40,8 @@ namespace OneFifteen
         IVRPlatformHelper vr;
         DiContainer game;
         FloatingScreen sign;
+        // made before the song: in it only two numbers a frame go in
+        Smooth smooth;
         TextMeshProUGUI words;
 
         public Song(Run run, LoadedMap map, Session session, Action gone)
@@ -54,6 +56,7 @@ namespace OneFifteen
 
         public void Enter()
         {
+            smooth = new Smooth();
             var c = BeatSaberUI.DiContainer;
             var player = c.Resolve<PlayerDataModel>().playerData;
             var modifiers = GameplayModifiers.noModifiers.CopyWith(noFailOn0Energy: run.noFail);
@@ -194,6 +197,8 @@ namespace OneFifteen
         {
             over = true;
             if (!begun) return;
+            var frames = smooth;
+            System.Threading.Tasks.Task.Run(() => Plugin.Log.Info("The song's frames: " + frames.Tell()));
             try { LastOf(); } catch (Exception e) { Plugin.Log.Error(e); }
             recorder = null;
             var cleared = r.levelEndStateType == LevelCompletionResults.LevelEndStateType.Cleared;
@@ -260,6 +265,7 @@ namespace OneFifteen
         {
             if (!begun || over || audio == null) return;
             var t = audio.songTime;
+            smooth.Add(Time.unscaledDeltaTime * 1000, t);
             var still = audio.state == AudioTimeSyncController.State.Paused;
             if (still != paused)
             {

@@ -86,6 +86,7 @@ namespace OneFifteen
             }
             if (addedToHierarchy)
             {
+                Plugin.Log.Info("The room is open");
                 Listen(host.Session);
                 host.Sites.Moved += Moved;
                 host.Around.Changed += Show;
@@ -99,6 +100,7 @@ namespace OneFifteen
         protected override void DidDeactivate(bool removedFromHierarchy, bool screenSystemDisabling)
         {
             if (!removedFromHierarchy) return;
+            Plugin.Log.Info("The room is closed");
             Deaf();
             Host.Instance.Around.Close();
             Host.Instance.Maps.Keep(Host.Instance.Session.State?.match);
@@ -154,6 +156,8 @@ namespace OneFifteen
         public void Erase() => Around.Erase();
         public void Typed() => Around.Typed();
         public void Trust() => Around.Trust();
+        public void AskLog(bool on) => Around.AskLog(on);
+        public void SendLog() => Around.SendLog();
 
         /// <summary>The game looks at showBackButton only before it makes the screens, so its arrow is there by now and has to be taken away.</summary>
         void NoBackArrow()

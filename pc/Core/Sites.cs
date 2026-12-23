@@ -128,6 +128,7 @@ namespace OneFifteen.Core
             if (!CanMove || host == Removing || !All.Contains(host)) return false;
             var old = Session;
             old.Leave();
+            Log.Info("Going to the site " + host);
             Host = host;
             Write();
             string folder = Folder(host);

@@ -92,6 +92,6 @@ namespace OneFifteen.Core
 
     public static class Log
     {
-        public static Action<string> Info = _ => { }, Warn = _ => { };
+        public static Action<string> Info = _ => { }, Warn = _ => { }, Error = _ => { };
     }
 }

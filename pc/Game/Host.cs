@@ -37,6 +37,8 @@ namespace OneFifteen
             Watcher = new Watcher(() => Session.Server, () => Session.Store.Key, () => Session.Page?.match);
             Around = new Around(Sites, Watcher.Begin, Watcher.End);
             Watcher.Finished += Around.Watched;
+            var post = new LogPost(Plugin.File_, UnityGame.InstallPath);
+            Around.PostLog = (s, stop) => post.Send(s.Server, s.Store.Key, s.Mod, stop);
             Sites.Moved += Moved;
             Moved();
             SceneManager.activeSceneChanged += (from, to) => { inGameCore = to.name == "GameCore"; if (inGameCore) visit = Theatre.On; };
@@ -72,6 +74,7 @@ namespace OneFifteen
             while (who != null && !who.IsCompleted && Time.realtimeSinceStartup < until) yield return null;
             if (who != null && who.Status == TaskStatus.RanToCompletion) user = who.Result;
             Know(Session);
+            Told.Machine();
             started = true;
             Session.Start();
         }
@@ -93,6 +96,7 @@ namespace OneFifteen
             {
                 Sites.Tick();
                 song?.Tick();
+                Around.Tick();
             }
             catch (Exception e) { Plugin.Log.Error(e); }
         }

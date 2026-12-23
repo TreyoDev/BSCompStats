@@ -39,6 +39,18 @@ namespace OneFifteen.Core
             }
         }
 
+        /// <summary>For the log: how long the way there and back takes, and how far this computer's clock is off.</summary>
+        public string Tell()
+        {
+            lock (gate)
+            {
+                if (samples.Count == 0) return "not measured yet";
+                double least = double.MaxValue, most = 0;
+                foreach (var s in samples) { least = Math.Min(least, s.trip); most = Math.Max(most, s.trip); }
+                return "there and back " + (int)Math.Round(least) + " to " + (int)Math.Round(most) + " ms, this computer's clock is " + (long)Math.Round(DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() - Local - offset) + " ms ahead";
+            }
+        }
+
         public long Server
         {
             get { lock (gate) return (long)(double.IsNaN(offset) ? DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() : Local + offset); }

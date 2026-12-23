@@ -22,7 +22,7 @@ static class Tests
         while (at < a.Length && at < b.Length && a[at] == b[at]) at++;
         Is(a.Length == b.Length && at == a.Length, what + ": " + a.Length + " and " + b.Length + " bytes, the first difference at " + at);
     }
-    static bool Until(Func<bool> check, Action tick, double ms = 5000)
+    internal static bool Until(Func<bool> check, Action tick, double ms = 5000)
     {
         for (var end = Clock.Local + ms; Clock.Local < end; Thread.Sleep(2)) { tick(); if (check()) return true; }
         return false;
@@ -32,7 +32,7 @@ static class Tests
     {
         examples = args[0];
         Log.Warn = s => Console.WriteLine("  warn: " + s);
-        foreach (var t in new Action[] { WatchTests.Everything, TakenTests.Everything, Examples, ReplayFile, Rings, BigBatches, Threads, Windows, Uploads, HeldAlone, HeldForNothing, SteppedOut, LeavingSlowly, LeftUnheard, NoSound, Stale, Playing, KeyMadeAnew,
+        foreach (var t in new Action[] { LogTests.Everything, WatchTests.Everything, TakenTests.Everything, Examples, ReplayFile, Rings, BigBatches, Threads, Windows, Uploads, HeldAlone, HeldForNothing, SteppedOut, LeavingSlowly, LeftUnheard, NoSound, Stale, Playing, KeyMadeAnew,
             Hosts, OldServer, Looks, OwnRunFirst, PastMaps, NotAFile, NothingInASong, PressedOnce, Asks, KeysStayHome, Forgetting, AHundredTimes })
         {
             Console.WriteLine(t.Method.Name);
@@ -303,7 +303,7 @@ static class Tests
 
     // ------------------------------------------------------------ the session
 
-    sealed class Pretend : IGame
+    internal sealed class Pretend : IGame
     {
         public Session session;
         public bool menu = true, other;
@@ -321,11 +321,11 @@ static class Tests
         public void Leave() { leaves++; if (slow) return; menu = true; session.Ended(); }
     }
 
-    static string Dir() { var d = Path.Combine(Path.GetTempPath(), "onefifteen-test-" + Guid.NewGuid().ToString("N")); Directory.CreateDirectory(d); File.WriteAllText(Path.Combine(d, "device.key"), "of15_test"); return d; }
+    internal static string Dir() { var d = Path.Combine(Path.GetTempPath(), "onefifteen-test-" + Guid.NewGuid().ToString("N")); Directory.CreateDirectory(d); File.WriteAllText(Path.Combine(d, "device.key"), "of15_test"); return d; }
 
-    static readonly JObject All3 = JObject.Parse("{\"name\":\"Test Site\",\"can\":[\"look\",\"watch\",\"manage\"]}");
+    internal static readonly JObject All3 = JObject.Parse("{\"name\":\"Test Site\",\"can\":[\"look\",\"watch\",\"manage\"]}");
 
-    static (Server, Pretend, Session, string) New(JObject site = null)
+    internal static (Server, Pretend, Session, string) New(JObject site = null)
     {
         var server = new Server { Site = site };
         var game = new Pretend();
@@ -340,7 +340,7 @@ static class Tests
         return (server, game, s, dir);
     }
 
-    static JObject StateOf(string file, string run = null, Action<JObject> change = null)
+    internal static JObject StateOf(string file, string run = null, Action<JObject> change = null)
     {
         var o = JObject.Parse(File.ReadAllText(Path.Combine(examples, "server.state." + file + ".json")));
         if (run != null) o["run"]["id"] = run;
@@ -990,7 +990,7 @@ static class Tests
     }
 
     /// <summary>All the sites a test has are on this computer; "ours" is the server given.</summary>
-    static Sites Local(string dir, Pretend game, Server ours)
+    internal static Sites Local(string dir, Pretend game, Server ours)
     {
         var sites = new Sites(dir, (folder, address) =>
         {

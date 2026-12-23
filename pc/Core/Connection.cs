@@ -91,12 +91,15 @@ namespace OneFifteen.Core
             while (!token.IsCancellationRequested)
             {
                 var began = Clock.Local;
+                string why = null;
                 var l = new Line();
                 line = l;
                 try { await Talk(l, token).ConfigureAwait(false); }
-                catch (Exception e) { if (!token.IsCancellationRequested && failures == 0) Log.Info("Not connected: " + Reason(e)); }
+                catch (Exception e) { why = Reason(e); }
                 var was = l.ready;
                 l.Break();
+                if (was) Log.Info("Connection lost after " + (int)((Clock.Local - l.readyAt) / 1000) + " s: " + (token.IsCancellationRequested ? "let go of here" : why ?? "closed by the server"));
+                else if (!token.IsCancellationRequested && failures % 10 == 0) Log.Info("Not connected to " + uri.Host + (failures > 0 ? " (try " + (failures + 1) + ")" : "") + ": " + (why ?? "closed"));
                 // (stopped and started again meanwhile: the line is the new one's by now)
                 Interlocked.CompareExchange(ref line, null, l);
                 if (was) heard.Enqueue(new Heard { closed = true });
@@ -118,6 +121,7 @@ namespace OneFifteen.Core
         {
             var k = key();
             if (k != null) l.socket.Options.SetRequestHeader("Authorization", "Bearer " + k);
+            var from = Clock.Local;
             var connecting = l.socket.ConnectAsync(uri, l.token);
             await OrGiveUp(connecting, SilentMs).ConfigureAwait(false);
             if (token.IsCancellationRequested) return;
@@ -125,7 +129,9 @@ namespace OneFifteen.Core
             l.heardAt = Clock.Local;
             picture?.NewLine();
             l.Queue(hello());
+            l.readyAt = Clock.Local;
             l.ready = true;
+            Log.Info("Connected to " + uri.Host + (k != null ? " with a key" : " without a key") + ", in " + (int)(l.readyAt - from) + " ms");
             heard.Enqueue(new Heard { opened = true });
             var ends = await Task.WhenAny(Receive(l), Send(l), Watch(l)).ConfigureAwait(false);
             await ends.ConfigureAwait(false);
@@ -212,6 +218,7 @@ namespace OneFifteen.Core
         {
             public readonly ClientWebSocket socket = new ClientWebSocket();
             public volatile bool ready;
+            public double readyAt;
             public double heardAt;
             readonly CancellationTokenSource end = new CancellationTokenSource();
             readonly ConcurrentQueue<object> queue = new ConcurrentQueue<object>();

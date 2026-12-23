@@ -45,6 +45,7 @@ namespace OneFifteen
         public void Begin(string matchId, MatchMap past)
         {
             End();
+            Plugin.Log.Info("Watching match " + matchId + (past != null ? ", a map that is over: " + past.matchMapId : ", live"));
             if (past != null) { Past(past); return; }
             try
             {
@@ -65,6 +66,7 @@ namespace OneFifteen
         {
             // each by itself: what fails in one keeps nothing of the others
             if (way != null) { way = null; Host.Instance.Maps.Drop(); }
+            if (Now != null) Plugin.Log.Info("Not watching any more");
             var i = inside;
             inside = null;
             try { if (i != null && i == Theatre.Now) i.Leave(); } catch (Exception e) { Plugin.Log.Error(e); }
@@ -144,7 +146,7 @@ namespace OneFifteen
             Now.going = how; Now.trouble = trouble;
             Changed?.Invoke();
         }
-        void Stuck(string why) { way = null; Going(why, true); }
+        void Stuck(string why) { Plugin.Log.Warn("Not into the map: " + why); way = null; Going(why, true); }
 
         /// <summary>From the live picture into its map.</summary>
         public void Inside()
@@ -212,7 +214,7 @@ namespace OneFifteen
             tune = null;
             if (stage != null) stage.gameObject.SetActive(false);
             Theatre t = null;
-            try { t = inside = Theatre.Enter(map.Level, map.Key, order, sides, clock, time, () => Outside(t)); Going(null); }
+            try { t = inside = Theatre.Enter(map.Level, map.Key, order, sides, clock, time, () => Outside(t)); Going(null); Plugin.Log.Info("Into the map, with " + order.Length + " players"); }
             catch (Exception e)
             {
                 Plugin.Log.Error(e);

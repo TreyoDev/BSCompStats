@@ -143,6 +143,7 @@ namespace OneFifteen.Core
                     a = await Say(put, 30 + file.Length / 20000.0, token).ConfigureAwait(false);
                 }
             }
+            if (a?.status == "kept") Log.Info("The replay of " + run + " is on the server");
             if (a?.status == "not-kept") Log.Info("The server does not keep the replay of " + run + ": " + a.reason);
             return a?.status == "kept" || a?.status == "not-kept";
         }

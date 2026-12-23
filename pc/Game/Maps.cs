@@ -202,6 +202,8 @@ namespace OneFifteen
 
         IEnumerator Download(string hash, string folder, Func<bool> wanted, Action<int> percent, Action<string> failed)
         {
+            var from = Time.realtimeSinceStartup;
+            ulong size;
             var temp = Path.Combine(Path.GetTempPath(), "onefifteen-" + Guid.NewGuid().ToString("N") + ".zip");
             using (var r = Get("/maps/" + hash + ".zip", new DownloadHandlerFile(temp) { removeFileOnAbort = true }))
             {
@@ -227,7 +229,9 @@ namespace OneFifteen
                     failed("The map could not be downloaded.");
                     yield break;
                 }
+                size = r.downloadedBytes;
             }
+            Plugin.Log.Info("Map " + hash + " downloaded in " + (int)((Time.realtimeSinceStartup - from) * 1000) + " ms, " + size / 1024 + " KB");
             var unpack = Task.Run(() => Taken.Unpack(temp, folder));
             while (!unpack.IsCompleted) yield return null;
             if (unpack.IsFaulted) { Plugin.Log.Error(unpack.Exception); failed("The map could not be saved."); yield break; }

@@ -28,6 +28,8 @@ sealed class Server
     /// <summary>Whether each message was text, in the order they came.</summary>
     public readonly List<bool> Order = new List<bool>();
     public readonly List<string> Asked = new List<string>();
+    /// <summary>What it answers with, first of all.</summary>
+    public volatile string Status = "200 OK";
     public Func<string, string, byte[], string> Replay = (method, run, body) => "{\"status\":\"not-kept\",\"reason\":\"test\"}";
 
     public Server()
@@ -52,7 +54,7 @@ sealed class Server
             var body = Exactly(s, h.TryGetValue("Content-Length", out var n) ? int.Parse(n) : 0);
             lock (Asked) Asked.Add(first[0] + " " + first[1] + " " + string.Join(";", h.Where(x => x.Key.StartsWith("X-") || x.Key == "Authorization" || x.Key == "Transfer-Encoding").Select(x => x.Key + "=" + x.Value)));
             var text = Encoding.UTF8.GetBytes(Replay(first[0], first[1].Split('/').Last(), body));
-            var head = Encoding.ASCII.GetBytes("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: " + text.Length + "\r\n\r\n");
+            var head = Encoding.ASCII.GetBytes("HTTP/1.1 " + Status + "\r\nContent-Type: application/json\r\nContent-Length: " + text.Length + "\r\n\r\n");
             s.Write(head, 0, head.Length);
             s.Write(text, 0, text.Length);
         }

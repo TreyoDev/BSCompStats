@@ -160,8 +160,8 @@ namespace OneFifteen.Core
 
         // ------------------------------------------------------------ from the screens
 
-        public void Take() => connection.Say(new { type = "take" });
-        public void Unlink() => connection.Say(new { type = "unlink" });
+        public void Take() { Log.Info("Pressed: use this game"); connection.Say(new { type = "take" }); }
+        public void Unlink() { Log.Info("Pressed: unlink"); connection.Say(new { type = "unlink" }); }
 
         /// <summary>Opens a page, or none. Not while anything of ours is on, nor in any song.</summary>
         public bool Look(At at)
@@ -172,6 +172,7 @@ namespace OneFifteen.Core
             Page = null;
             acting = ActError = null;
             connection.Looking = at != null;
+            Log.Info(at == null ? "Pages closed" : "Page: " + at.page + " " + at.id);
             connection.Say(new LookMessage { at = at });
             return true;
         }
@@ -182,6 +183,7 @@ namespace OneFifteen.Core
             if (Acting || page?.match == null || page.manage == null || !page.manage.can.Contains(what) || !Can("manage") || LookingAt?.page != "match" || LookingAt.id != page.match.id) return false;
             ActError = null;
             var m = new ActMessage { id = Guid.NewGuid().ToString(), matchId = page.match.id, action = what.action, mapId = what.mapId, runId = what.runId };
+            Log.Info("Pressed: " + what.action + " " + (what.mapId ?? what.runId) + " in match " + m.matchId);
             if (what.action == "pick" || what.action == "ban" || what.action == "undo") m.after = page.manage.after;
             if (connection.Say(m)) { acting = m.id; actedAt = Clock.Local; acted = false; }
             else ActError = "No connection";
@@ -203,6 +205,7 @@ namespace OneFifteen.Core
         public void StepOut()
         {
             if (song != Song.Held) return;
+            Log.Info("The player left the held song");
             steppedOut = songRun.id;
             Out();
         }
@@ -211,11 +214,12 @@ namespace OneFifteen.Core
         public void NoSound()
         {
             if (song != Song.Entering) return;
+            Log.Warn("The song has no sound: out again");
             steppedOut = songRun.id;
             Out();
         }
 
-        public void StepIn() { steppedOut = null; Decide(); Changed?.Invoke(); }
+        public void StepIn() { Log.Info("Pressed: go in"); steppedOut = null; Decide(); Changed?.Invoke(); }
 
         // ------------------------------------------------------------ every frame
 
@@ -240,7 +244,7 @@ namespace OneFifteen.Core
             if (changed) Changed?.Invoke();
 
             if (song != Song.Held || Connected) heldAlone = now;
-            else if (now - heldAlone > HeldAloneMs) Out();
+            else if (now - heldAlone > HeldAloneMs && !stopping) { Log.Warn("Held without a connection for too long"); Out(); }
             if (!InSong && connection.Picture != null && now - overAt > PictureKeptMs) connection.Picture = null;
             Replays.Quiet(!InSong && loading == null && loaded == null && !game.InOtherSong);
         }
@@ -270,6 +274,7 @@ namespace OneFifteen.Core
             switch (m.type)
             {
                 case "welcome":
+                    Log.Info("Welcome: " + (m.linked ? "linked" : "not linked") + ", site " + m.site?.name + " [" + (m.site?.can == null ? "" : string.Join(" ", m.site.can)) + "]");
                     if (!m.linked && store.Key == null) AskForCode();
                     // the key works: only now is the code done with. A key the server made anew meanwhile is asked for again
                     if (m.linked) linkId = null;
@@ -282,15 +287,18 @@ namespace OneFifteen.Core
                     if (m.id != acting || acted) break;
                     if (m.ok) { acted = true; actedAt = Clock.Local; }
                     else acting = null;
+                    Log.Info(m.ok ? "Done" : "Not done: " + m.error);
                     ActError = m.ok ? null : m.error ?? "Not done";
                     break;
                 case "update":
                     TooOld = m.message;
+                    Log.Warn("This mod is too old: " + m.message);
                     // else Back would first go through pages that nobody sees
                     Close();
                     connection.Stop();
                     break;
                 case "link.code":
+                    Log.Info("A code to link with is shown");
                     linkId = m.linkId;
                     linkSecret = m.secret;
                     Code = m.code;
@@ -298,19 +306,23 @@ namespace OneFifteen.Core
                     break;
                 case "link.asked":
                     AskedBy = m.by;
+                    Log.Info("The code was typed; an organiser has to say who it is");
                     break;
                 case "link.expired":
+                    Log.Info("The code ran out");
                     linkId = null;
                     AskForCode();
                     break;
                 case "linked":
                     // it becomes part of every request
                     if (m.key == null || !Regex.IsMatch(m.key, @"^[\x21-\x7e]{1,200}\z")) { Log.Warn("A key that cannot be one"); break; }
+                    Log.Info("Linked");
                     Code = AskedBy = null;
                     store.SaveKey(m.key);
                     connection.Again();
                     break;
                 case "unlinked":
+                    Log.Warn("Unlinked");
                     // a song that is on is left alone; its result waits on disk for the next key
                     store.SaveKey(null);
                     State = null;
@@ -320,12 +332,14 @@ namespace OneFifteen.Core
                 case "ack":
                     store.Confirmed(m.id);
                     Replays.Sooner();
-                    if (!m.counted) Log.Info("A result was not counted: " + m.reason);
+                    Log.Info(m.counted ? "The result arrived and counts" : "A result was not counted: " + m.reason);
                     break;
                 case "state":
                     // both become names of files, and not every site is ours
                     if (state.run != null && !Fit(state.run)) { Log.Warn("A run without a proper id or map is left alone"); state.run = null; }
                     State = state;
+                    // (a song that is on has no use for it)
+                    if (song != Song.Beginning && song != Song.Playing) Note(state);
                     // once, when it comes: then nothing can be opened until it is over
                     var own = OwnRun ? state.run.id : null;
                     if (own == null || !game.InOtherSong) { if (own != null && own != closedFor) Close(); closedFor = own; }
@@ -335,6 +349,21 @@ namespace OneFifteen.Core
                     Log.Warn("The server said: " + m.message);
                     break;
             }
+        }
+
+        string noted, notedRun;
+        /// <summary>For the log: whose game this is and what the run is at, when it has changed.</summary>
+        void Note(State s)
+        {
+            var who = "This is " + s.you?.name + " (" + s.you?.id + "), match " + s.match?.id + (s.active ? "" : ", another game is in use");
+            if (who != noted) Log.Info(noted = who);
+            var r = s.run;
+            var what = r == null ? "No run" : "Run " + r.id + ": " + r.phase + (r.enter ? ", go in" : "") + (r.mine ? "" : ", not ours") + ", map " + r.hash + " " + r.mode + " " + r.difficulty
+                + (r.players == null ? "" : ", " + string.Join(", ", r.players.Select(p => p.id + " " + p.state)));
+            if (r?.startAt is long at) what += ", begins at " + at;
+            if (what == notedRun) return;
+            notedRun = what;
+            Log.Info(what);
         }
 
         static bool Fit(Run r) => r.id != null && r.hash != null && Regex.IsMatch(r.id, @"^[A-Za-z0-9_-]{1,64}\z") && Regex.IsMatch(r.hash, @"^[0-9A-Fa-f]{40}\z");
@@ -362,7 +391,7 @@ namespace OneFifteen.Core
             if (InSong)
             {
                 if (song == Song.Over || (song == Song.Entering && !stopping)) return;
-                if (State != null && State.stopped.Contains(songRun.id)) { stoppedByOrganiser = true; Out(); return; }
+                if (State != null && State.stopped.Contains(songRun.id)) { if (!stoppedByOrganiser) Log.Info("An organiser stopped the map"); stoppedByOrganiser = true; Out(); return; }
                 if (stopping)
                 {
                     // on the way out: a start that comes now is not taken up
@@ -372,7 +401,7 @@ namespace OneFifteen.Core
                 // in a song nothing else the server says matters, except when it begins
                 var ours = run != null && run.id == songRun.id && run.mine;
                 // held for something that is gone: unlinked, over, or another map's turn
-                if (song == Song.Held && !ours) { Out(); return; }
+                if (song == Song.Held && !ours) { Log.Info("What it is held for is gone"); Out(); return; }
                 if (!ours) return;
                 if (song == Song.Playing) Say(run.id, "playing");
                 else if (song == Song.Held)
@@ -405,6 +434,7 @@ namespace OneFifteen.Core
             songRun = run;
             song = Song.Entering;
             stopping = stoppedByOrganiser = false;
+            Log.Info("Going into the song, run " + run.id);
             Say(run.id, "entering");
             game.Enter(run);
         }
@@ -418,6 +448,8 @@ namespace OneFifteen.Core
 
         void StartLoading(Run run)
         {
+            Log.Info("Loading the map, run " + run.id);
+            var from = Clock.Local;
             loading = run.id;
             loaded = failedRun = null;
             runForHello = null;
@@ -430,7 +462,7 @@ namespace OneFifteen.Core
                 {
                     if (loading != run.id) return;
                     loading = null;
-                    if (error == null) { loaded = run.id; runForHello = run.id; Say(run.id, "loaded"); }
+                    if (error == null) { Log.Info("Loaded in " + (int)(Clock.Local - from) + " ms"); loaded = run.id; runForHello = run.id; Say(run.id, "loaded"); }
                     else
                     {
                         Log.Warn("The map did not load: " + error);
@@ -449,16 +481,20 @@ namespace OneFifteen.Core
         {
             if (song != Song.Entering) return;
             song = Song.Held;
+            Log.Info("Held before the first note. The clock: " + Clock.Tell());
             leftRun = null;
             Decide();
             Changed?.Invoke();
         }
 
+        double beginsAt;
         void Begin(long startAt)
         {
             song = Song.Beginning;
             // taken over once: whatever the clocks learn later does not move it
-            game.BeginAt(Clock.ToLocal(startAt));
+            beginsAt = Clock.ToLocal(startAt);
+            Log.Info("Begins in " + (int)(beginsAt - Clock.Local) + " ms");
+            game.BeginAt(beginsAt);
         }
 
         /// <summary>Room to take the song down in, made while it is held. Call Began or it is thrown away.</summary>
@@ -470,6 +506,7 @@ namespace OneFifteen.Core
             if (!InSong) return;
             song = Song.Playing;
             startedAt = Clock.Server;
+            Log.Info("Began, " + (int)Math.Round(Clock.Local - beginsAt) + " ms after the moment agreed");
             if (recorder != null && about != null)
             {
                 about.version = mod.version; about.platform = mod.platform; about.gameVersion = mod.gameVersion;
@@ -502,6 +539,7 @@ namespace OneFifteen.Core
             r.startedAt = startedAt;
             r.endedAt = Clock.Server;
             runForHello = null;
+            Log.Info("Over: " + r.end + ", " + r.score + " of " + r.maxScore + (r.failed ? ", No Fail was needed" : "") + ", " + r.misses + " misses, " + r.badCuts + " bad cuts, at " + (int)r.songTime + " s" + (r.pauses > 0 ? ", PAUSED " + r.pauses + " times" : "") + (Connected ? "" : ", without a connection"));
             store.Add(r, () => connection.Say(r));
             recorder?.End(r);
             recorder = null;
@@ -512,8 +550,10 @@ namespace OneFifteen.Core
         {
             if (!InSong) return;
             var run = songRun;
+            Log.Info("Back in the menu");
             if (song != Song.Over)
             {
+                Log.Info("The song " + (song == Song.Playing ? "ended without a result" : "never began") + (stoppedByOrganiser ? ": an organiser stopped it" : ""));
                 // still wanted, unless it was stopped. The map is loaded afresh.
                 if (stoppedByOrganiser || song == Song.Playing) over.Add(run.id);
                 Say(run.id, "left");
