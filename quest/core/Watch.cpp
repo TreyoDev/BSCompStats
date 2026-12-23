@@ -1,5 +1,7 @@
 #include "Watch.hpp"
 
+#include <sys/resource.h>
+
 #include <algorithm>
 #include <condition_variable>
 #include <cstring>
@@ -7,6 +9,7 @@
 #include <random>
 #include <thread>
 
+#include "Beside.hpp"
 #include "Log.hpp"
 
 namespace OneFifteen::Core {
@@ -19,6 +22,7 @@ namespace OneFifteen::Core {
         const Text url, key, matchId;
         const std::vector<int> waits;
         const size_t room;
+        const bool beside;
         Net::Stop stop;
         Clock clock;
         // its own thread's
@@ -47,12 +51,14 @@ namespace OneFifteen::Core {
         WatchNow now;
         std::vector<Core::Shown> shown;
 
-        Inner(Text u, Text k, Text m, std::vector<int> w, size_t r) : url(std::move(u)), key(std::move(k)), matchId(std::move(m)), waits(std::move(w)), room(r) {}
+        Inner(Text u, Text k, Text m, std::vector<int> w, size_t r, bool b) : url(std::move(u)), key(std::move(k)), matchId(std::move(m)), waits(std::move(w)), room(r), beside(b) { if (b) reach.reserve(MostPlayers); }
 
         // ------------------------------------------------------------ its own thread
 
         void Loop() {
             std::minstd_rand random{std::random_device{}()};
+            // the song's own work comes first. (Here that is this thread, not the game)
+            if (beside) setpriority(PRIO_PROCESS, 0, 10);
             auto failures = 0;
             while (!stop.Is()) {
                 auto began = Clock::Local();
@@ -78,7 +84,9 @@ namespace OneFifteen::Core {
         }
 
         void Talk(bool& was) {
-            Net::WebSocket socket(url, {{"Authorization", "Bearer " + key}}, SilentMs, stop);
+            std::map<std::string, std::string> head{{"Authorization", "Bearer " + key}};
+            if (beside) head["X-Beside"] = "1";
+            Net::WebSocket socket(url, head, SilentMs, stop);
             // what is here already is not sent again
             std::vector<Have> have;
             {
@@ -169,15 +177,21 @@ namespace OneFifteen::Core {
 
         // ------------------------------------------------------------ the game's thread
 
-        void Frame(double local, float speed, bool lanes) {
-            std::lock_guard lock(gate);
-            if (auto id = run ? run->id : Text(); timeRun != id) {
+        /// The picture's clock. With `gate`.
+        void Step(double local) {
+            static const Text none;
+            if (auto& id = run ? run->id : none; timeRun != id) {
                 timeRun = id;
                 time = {};
             }
             reach.clear();
             for (auto& p : players) if (p.line.Any()) reach.push_back({p.line.From(), p.line.To(), p.line.At(), p.line.Came(), p.Playing()});
-            time.Frame(local, local + clock.Ahead(), reach);
+            time.Frame(local, local + clock.Ahead(), reach, beside ? Beside::Behind : PictureClock::Behind);
+        }
+
+        void Frame(double local, float speed, bool lanes) {
+            std::lock_guard lock(gate);
+            Step(local);
 
             now.runId = timeRun;
             if (!run) now.map.reset();
@@ -238,15 +252,20 @@ namespace OneFifteen::Core {
         }
     };
 
-    Watch::Watch(const Text& server, const Text& key, const Text& matchId, std::vector<int> waits, size_t room)
+    Watch::Watch(const Text& server, const Text& key, const Text& matchId, std::vector<int> waits, size_t room, bool beside)
         // ".../mod/ws" is where games talk, ".../mod/watch" beside it is for watching
-        : inner(std::make_shared<Inner>(server.substr(0, server.rfind('/') + 1) + "watch", key, matchId, std::move(waits), room)) {
+        : inner(std::make_shared<Inner>(server.substr(0, server.rfind('/') + 1) + "watch", key, matchId, std::move(waits), room, beside)) {
         // looking an address up cannot be broken off, and nobody is to wait for that: the thread is on its own
         std::thread([i = inner] { i->Loop(); }).detach();
     }
 
     Watch::~Watch() {
         inner->stop.Now();
+        // in a song nothing is waited for, not even the lock, and there may be megabytes to let go of: the last to have it is its thread
+        if (inner->beside) {
+            inner->wake.notify_all();
+            return;
+        }
         std::vector<Inner::Player> old;
         {
             std::lock_guard lock(inner->gate);
@@ -255,6 +274,21 @@ namespace OneFifteen::Core {
             inner->held = 0;
         }
         inner->wake.notify_all();
+    }
+
+    Watch::Look Watch::Try(double now) {
+        Look l;
+        l.lock = std::unique_lock(inner->gate, std::try_to_lock);
+        if (!l.lock) return l;
+        inner->Step(now);
+        l.in = inner.get();
+        return l;
+    }
+    const std::optional<double>& Watch::Look::Time() const { return in->time.Time(); }
+    const Text& Watch::Look::Run() const { return in->timeRun; }
+    const Timeline* Watch::Look::Of(const Text& player) const {
+        for (auto& p : in->players) if (p.who.id == player) return &p.line;
+        return nullptr;
     }
 
     void Watch::Frame(double now, float speed, bool lanes) { inner->Frame(now, speed, lanes); }

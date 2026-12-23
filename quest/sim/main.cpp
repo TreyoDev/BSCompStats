@@ -6,12 +6,14 @@
 
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <iostream>
 #include <map>
 #include <thread>
 
 #include "../core/Log.hpp"
 #include "../core/Around.hpp"
+#include "../core/Beside.hpp"
 #include "../core/Files.hpp"
 #include "../core/LogFile.hpp"
 #include "../core/Watch.hpp"
@@ -19,8 +21,20 @@
 using namespace OneFifteen::Core;
 using std::string;
 
-static std::map<string, string> settings = {{"songMs", "400"}, {"loadMs", "10"}, {"enterMs", "10"}, {"leaveMs", "0"}, {"stuck", "false"}, {"silent", "false"}, {"score", "800000"}, {"maxScore", "900000"}, {"failNoFail", "false"}};
+static std::map<string, string> settings = {{"songMs", "400"}, {"loadMs", "10"}, {"enterMs", "10"}, {"leaveMs", "0"}, {"stuck", "false"}, {"silent", "false"}, {"score", "800000"}, {"maxScore", "900000"}, {"failNoFail", "false"}, {"hz", "90"}, {"frameMs", "11"}};
 static int Int(const char* k) { return std::atoi(settings[k].c_str()); }
+
+/// How often something was made on this thread: beside a song nothing may be.
+static thread_local int64_t made = 0;
+#ifndef NO_MAIN
+void* operator new(size_t n) {
+    made++;
+    if (auto p = std::malloc(n ? n : 1)) return p;
+    throw std::bad_alloc();
+}
+void operator delete(void* p) noexcept { std::free(p); }
+void operator delete(void* p, size_t) noexcept { std::free(p); }
+#endif
 
 struct Timer { double at; std::function<void()> what; };
 static std::vector<Timer> timers;
@@ -178,11 +192,52 @@ string Seen(const ServerMessage& m) {
 
 // ---- the pretend game
 
+/// The others beside the player, without anything to draw them with: what would be seen is news when it changes.
+struct Others : IBeside {
+    struct One { string id, place, numbers; bool here = false; double t = 0; };
+    std::vector<One> lanes;
+    Beside beside;
+    string lead = "?", shown;
+    bool small = false, hidden = false;
+    int pictures = 0;
+    int64_t news = 0;
+
+    Others(std::vector<Beside::Spot> spots, const Run& run, const Match& m, const Text& server, const Text& key)
+        : beside(spots, run.id, m.teams.size() == 2 ? std::pair(m.teams[0].id, m.teams[1].id) : std::pair<Text, Text>(), server, key, m.id, {50, 50, 100, 200}) {
+        for (auto& s : spots) lanes.push_back({s.who.id + (s.at > 0 ? "+" : "") + std::to_string(s.at), "?", "?"});
+    }
+    void Small(bool on) override { small = on; for (auto& l : lanes) { l.here = false; l.t = 0; } }
+    void Fresh() override { pictures++; }
+    void Lane(size_t i, const Timeline* line, double t) override { lanes[i].here = line; lanes[i].t = t; }
+    void Drawn() override {}
+    void Say(size_t i, int rank, const WatchPlayer& p) override {
+        lanes[i].place = Standing::Place(rank);
+        lanes[i].numbers = p.waiting ? "waiting" : std::to_string(p.score);
+    }
+    void Lead(std::optional<int> by) override { lead = by ? std::to_string(*by) : ""; }
+    void Hide() override { hidden = true; }
+
+    void Tell() {
+        Write w;
+        w.Put("ev", "beside").Put("small", small).Put("hidden", hidden).Put("lead", lead).OpenList("lanes");
+        for (auto& l : lanes) w.Open(nullptr).Put("id", l.id).Put("place", l.place).Put("numbers", l.numbers).Put("here", l.here).Close();
+        w.CloseList();
+        auto text = w.Done();
+        if (small || text == shown) return;
+        shown = text;
+        double t = 0;
+        for (auto& l : lanes) t = std::max(t, l.t);
+        Out(text.substr(0, text.size() - 1) + ",\"time\":" + std::to_string(t) + ",\"at\":" + std::to_string(Now()) + "}");
+    }
+};
+
 struct Pretend : IGame {
+    std::unique_ptr<Others> others;
+    Switch* beside = nullptr;
     Session* session = nullptr;
     int number = 0;
     double began = 0, songStart = 0, nextNote = 0, nextLive = 0;
-    bool playing = false;
+    bool playing = false, asked = false;
     int cuts = 0;
     string runId;
 
@@ -198,6 +253,7 @@ struct Pretend : IGame {
     void Enter(const Run& run) override {
         runId = run.id;
         began = 0;
+        asked = false;
         Out(Write().Put("ev", "entered").Put("runId", run.id).Put("at", Now()).Done());
         Arrive(++number, Int("enterMs"));
     }
@@ -206,6 +262,13 @@ struct Pretend : IGame {
             if (mine != number) return;
             if (settings["stuck"] == "true") return Arrive(mine, 20);
             if (settings["silent"] == "true") return session->NoSound();
+            if (!others && !asked) {
+                asked = true;
+                auto& s = session->State();
+                if (beside->On() && session->Can("beside") && s && s->run && s->match)
+                    if (auto spots = Beside::Spots(s->run->players, s->you.id); spots.size() > 1) others = std::make_unique<Others>(spots, *s->run, *s->match, session->Server(), session->KeyFor(session->Server()));
+            }
+            if (others && others->beside.Rehearsing()) return Arrive(mine, 5);
             session->Ready();
         });
     }
@@ -226,6 +289,7 @@ struct Pretend : IGame {
             b.platform = "oculus";
             b.songName = "Song";
             session->Began(b);
+            if (others) others->beside.Began(Int("hz"));
             playing = true;
             nextNote = nextLive = 0;
             cuts = 0;
@@ -236,6 +300,14 @@ struct Pretend : IGame {
 
     /// A frame of the song: a player who waves, and hits a note five times a second.
     void Frame() {
+        if (others) {
+            auto ms = Int("frameMs");
+            auto real = !others->beside.Rehearsing();
+            auto before = made;
+            others->beside.Frame(Clock::Local(), ms, *others);
+            if (real) others->news += made - before;
+            others->Tell();
+        }
         if (!playing) return;
         auto t = static_cast<float>((Clock::Local() - began) / 1000);
         auto& r = session->Record();
@@ -252,6 +324,7 @@ struct Pretend : IGame {
         r.Add(Numbers{.time = t, .score = cuts * 115u, .maxSoFar = cuts * 115u, .combo = static_cast<uint16_t>(cuts), .energy = .5f});
         if (t > nextLive) {
             nextLive = t + .25;
+            if (others) others->beside.Mine(t, cuts * 115, cuts * 115, 0, false);
             session->Say(Live{.songTime = t, .score = cuts * 115, .maxSoFar = cuts * 115, .combo = cuts, .health = .5f});
         }
     }
@@ -259,6 +332,8 @@ struct Pretend : IGame {
     void End(const char* how) {
         number++;
         playing = false;
+        if (others) Out(Write().Put("ev", "alone").Put("pictures", others->pictures).Put("letGo", others->beside.LetGo()).Put("made", others->news).Done());
+        others.reset();
         // left while it was still held: a song that never began
         if (!began) Out(Write().Put("ev", "began").Put("runId", runId).Put("at", nullptr).Done());
         Out(Write().Put("ev", "ended").Put("runId", runId).Put("at", Now()).Done());
@@ -299,6 +374,8 @@ int main(int argc, char** argv) {
         return std::make_unique<Session>(game, Session::Setup{.dir = dir, .server = server, .mod = {"0.1.1", "quest", "1.40.8_7379"}, .waits = {50, 50, 100, 200}, .replayWaits = {200, 500, 1000}, .actMs = std::atof(env("SIM_ACT_MS", "8000").c_str()),
             .log = &log, .folder = "com.beatgames.beatsaber", .logTimes = {std::atof(env("SIM_LOG_EVERY", "120000").c_str()), std::atof(env("SIM_LOG_GAP", "10000").c_str()), {300, 600, 900}}});
     }, argv[1]);
+    Switch beside(std::filesystem::path(argv[2]) / "beside.txt");
+    game.beside = &beside;
     std::unique_ptr<Watch> watch;
     // a map that is over: the plays of it that are on their way
     std::unique_ptr<Files> plays;
@@ -332,7 +409,7 @@ int main(int argc, char** argv) {
         w.Put("ev", "open").OpenList("path");
         for (auto& p : o.path) { w.Open(nullptr).Put("page", p.at.page).Put("id", p.at.id).Put("first", p.first).Close(); }
         w.CloseList().Put("watching", o.watching).Put("sites", o.sites);
-        OrNull(w, "map", o.map); OrNull(w, "sure", o.sure ? o.sure->sure : MaybeText()); OrNull(w, "remove", o.remove); OrNull(w, "typed", o.typed); OrNull(w, "trust", o.trust); OrNull(w, "note", o.note); w.Put("log", o.log); OrNull(w, "logs", sites.Session().Logs());
+        OrNull(w, "map", o.map); OrNull(w, "sure", o.sure ? o.sure->sure : MaybeText()); OrNull(w, "remove", o.remove); OrNull(w, "typed", o.typed); OrNull(w, "trust", o.trust); OrNull(w, "note", o.note); w.Put("log", o.log); OrNull(w, "logs", sites.Session().Logs()); OrNull(w, "beside", sites.Session().Can("beside") ? MaybeText(beside.On() ? "on" : "off") : MaybeText());
         return w.Done();
     };
     /// The room's buttons, by their names.
@@ -359,6 +436,7 @@ int main(int argc, char** argv) {
         else if (what == "trust") around.Trust();
         else if (what == "asklogs") around.AskLogs();
         else if (what == "logs") around.Logs(on == "on");
+        else if (what == "beside") beside.Set(!beside.On());
         Out(open());
     };
     sites.Removed = [was = sites.Removed](const MaybeText& why) { was(why); Out(Write().Put("ev", "removed").Put("why", why).Done()); };

@@ -64,7 +64,8 @@ class Server:
             method, path, _ = lines[0].split(' ')
             h = {k.lower(): v for k, v in (l.split(': ', 1) for l in lines[1:])}
             h[':path'] = path; self.seen.append((path, h.get('authorization')))
-            if self.instead and h.get('upgrade'): c.sendall(self.instead); return
+            instead = self.instead(h) if callable(self.instead) else self.instead
+            if instead and h.get('upgrade'): c.sendall(instead); return
             if h.get('upgrade') == 'websocket':
                 accept = base64.b64encode(hashlib.sha1((h['sec-websocket-key'] + '258EAFA5-E914-47DA-95CA-C5AB0DC85B11').encode()).digest()).decode()
                 c.sendall(('HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: %s\r\n\r\n' % accept).encode())
@@ -531,6 +532,74 @@ check('no key', KEY not in t and 'of15_' not in t)
 i, j = t.index('Began, '), t.index('Over: '); check('nothing while it is on but what others do', not re.search('Run |This is|Page', t[i:j]), t[i:j])
 n = Match(); n.run = False; q = Sim(good, n, s.dir); until('up', lambda: n.hellos); time.sleep(.2); check('it knows of the crash', 'WARN  Last time the game ended without closing' in logged(q)); check('the last one is kept', logged(q, '.1') == t)
 q.p.stdin.close(); q.p.wait(5); check('closed', logged(q).endswith('INFO  closed\n')); q = Sim(good, n, s.dir); time.sleep(.4); check('and this time it was', 'Last time' not in logged(q)); q.end()
+
+# the others beside a player while they play: off by default, a connection of its own from before "ready" to before the result, two seconds behind
+class Lanes(Site):
+    def __init__(self, can=('look', 'watch', 'manage', 'beside'), others=('p2', 'p3', 'p4'), run=R, cut=None, keep=True):
+        super().__init__(can); self.others, self.shows, self.cut, self.keep, self.start, self.gone, self.result = others, run, cut, keep, None, [], None
+        self.match = page('match')['page']['match']; self.match['id'] = 'm1'
+        for t, i in zip(self.match['teams'], 'AB'): t['id'] = i
+        self.players = [{'id': i, 'name': i.upper(), 'teamId': 'A' if i in ('p', 'p2') else 'B', 'state': 'playing', 'online': True} for i in ('p', *others)]
+    def state(self, phase=None, **more):
+        self.run = phase and {'id': R, 'mapId': 'pm', 'hash': H, 'difficulty': 'ExpertPlus', 'mode': 'Standard', 'attempt': 1, 'phase': phase, 'mine': True, 'enter': phase != 'loading', 'startAt': self.start, 'noFail': True, 'players': self.players, 'waitingFor': None, **more}
+        self.ws.say(type='state', rev=1, you={'id': 'p', 'name': 'P', 'teamId': 'A'}, active=True, event=None, match=self.match, run=self.run, stopped=[])
+    def socket(self, ws):
+        try: super().socket(ws)
+        finally:
+            if ws in self.watches: self.gone.append(time.time())
+    def of(self, t):
+        if t == 'result' and not self.result and super().of(t): self.result = time.time()
+        return super().of(t)
+    def on_look(self, ws, w):
+        ws.say(type='watching', matchId='m1', run={**self.run, 'id': self.shows, 'phase': 'playing', 'players': self.players[1:]})
+        threading.Thread(target=self.feed, args=(ws, w), daemon=True).start()
+    def feed(self, ws, w):
+        """Each batch when its game would have sent it."""
+        have = {h['playerId']: h['next'] for h in w['have']}
+        try:
+            while not self.start: time.sleep(.01)
+            for i in range(len(song)):
+                to = self.start / 1000 + struct.unpack('<i', song[i][20:24])[0] / 10000
+                if i < min(have.get(p, 0) for p in self.others): continue
+                time.sleep(max(0, to + .04 - time.time()))
+                if self.cut and to > self.start / 1000 + self.cut: self.cut = None; ws.c.shutdown(socket.SHUT_RDWR); return
+                for p in self.others:
+                    if i >= have.get(p, 0):
+                        with ws.lock: ws.raw(0x82, b'\x02' + bytes([len(p)]) + p.encode() + song[i][:8] + struct.pack('<d', to * 1000) + song[i][16:])
+        except OSError: pass
+def lanes(m, songMs=5000, on=True, folder=None, **settings):
+    """A whole song with them, and what is the same however it goes: it begins at its moment, goes on to its end, and its result counts."""
+    global s
+    m.on_watch = m.on_look; d = folder or tempfile.mkdtemp(dir=tmp); open(d + '/device.key', 'w').write(KEY)
+    if on: open(d + '/beside.txt', 'w').write('on\n')
+    s = Sim(good, m, d, songMs=songMs, **settings); met(m); m.state('loading'); until('loaded', lambda: m.says('loaded')); m.state('entering'); until('ready', lambda: m.says('ready')); m.early = len(m.watches); time.sleep(.3)
+    m.start = int(time.time() * 1000) + 500; m.state('starting'); b = until('began', lambda: s.has('began')); check('at the moment said', abs(b['at'] - m.start) < 25, b['at'] - m.start)
+    e = until('ended', lambda: s.has('ended')); check('as long as it is', abs(e['at'] - b['at'] - songMs) < 60, e['at'] - b['at']); until('the result', lambda: m.of('result')); time.sleep(.2); return s
+seen = lambda s: [n for n in s.news if n['ev'] == 'beside']
+m = Lanes(); d = tempfile.mkdtemp(dir=tmp); lanes(m, 1000, False, d); check('off: no connection', not m.watches and not seen(s) and not os.path.exists(d + '/beside.txt')); m.run = None; m.state()
+check('off', room('sites')['beside'] == 'off'); check('on', room('beside')['beside'] == 'on'); until('kept', lambda: os.path.exists(d + '/beside.txt') and open(d + '/beside.txt').read() == 'on\n'); s.end()
+m = Lanes(); lanes(m, 7000, False, d); w = m.watches[0].head; a = seen(s)
+check('on after a restart, before ready', m.early == 1 and len(m.watches) == 1); check('the header', w.get('x-beside') == '1' and w.get('authorization') == 'Bearer ' + KEY and m.watched[0] == {'type': 'watch', 'matchId': 'm1', 'have': []}, w)
+check('each at their place', [l['id'] for l in a[-1]['lanes']] == ['p2-1', 'p0', 'p3+1', 'p4+2'], a[-1]); check('nobody before the song', all(l['numbers'] == 'waiting' for l in a[0]['lanes']) and not any(l['here'] or l['place'] for l in a[0]['lanes']) and a[0]['lead'] == '', a[0])
+late = [n['at'] - m.start - n['time'] * 1000 for n in a if n['time'] > 1.5]; check('two seconds behind', len(late) > 5 and all(1700 < x < 2300 for x in late), late)
+check('all of them', all(l['here'] for l in a[-1]['lanes'] if l['id'] != 'p0'), a[-1]); check('zeros of their own while that is too long ago', any(n['lanes'][1]['numbers'] == '0' and n['lanes'][0]['numbers'] != 'waiting' for n in a), a[:6]); check('ranks and a lead', all(l['place'] and l['numbers'] != 'waiting' for l in a[-1]['lanes']) and a[-1]['lead'] != '', a[-1])
+check('gone before the result', m.gone and m.gone[0] < m.result + .02 and not last(s, 'alone')['letGo'], (m.gone, m.result)); err = s.end(); check('nothing went wrong', 'WARN' not in err, err)
+# lost in the middle: it comes back by itself, with what is missing
+check('nothing is made in its frames', last(s, 'alone')['made'] == 0 and last(s, 'alone')['pictures'] > 1000, last(s, 'alone'))
+m = Lanes(cut=2.6); lanes(m, 7000); check('again', len(m.watches) == 2 and m.watches[1].head.get('x-beside') == '1' and all(h['next'] > 5 for h in m.watched[1]['have']) and len(m.watched[1]['have']) == 3, m.watched); a = seen(s); check('and goes on', a[-1]['time'] > 4.5 and all(l['here'] for l in a[-1]['lanes'] if l['id'] != 'p0'), a[-1]); s.end()
+# and stays away, or never was there
+def refuse(h): return b'HTTP/1.1 409 Conflict\r\n\r\n' if h[':path'] == '/mod/watch' and (m.start is None or refuse.always or time.time() > m.start / 1000 + 2) else None
+refuse.always = True; good.instead = refuse; m = Lanes(); n = len(good.seen); lanes(m, 3000); tries = sum(p == '/mod/watch' for p, _ in good.seen[n:]); a = seen(s)
+check('409: tried again, and nobody there', tries > 2 and not m.watches and not any(l['here'] for n in a for l in n['lanes']), (tries, a[-1:])); err = s.end(); check('said once', err.count('not connected') == 1, err)
+good.instead = lambda h: b'HTTP/1.1 409 Conflict\r\n\r\n' if h[':path'] == '/mod/watch' and m.watches else None; m = Lanes(cut=2.6); lanes(m, 6000); a = seen(s); check('lost for good: they stand where they were', len(m.watches) == 1 and max(n['time'] for n in a) < 2.8, a[-1]); s.end(); good.instead = None
+# too much for the headset
+m = Lanes(); lanes(m, 5000, frameMs=30); a = seen(s); check('let go of', a[-1]['hidden'] and last(s, 'alone')['letGo'] and m.gone[0] < m.result - 2, (a[-1], m.gone, m.result)); check('and not again', len(m.watches) == 1); err = s.end(); check('it is said, once', err.count('did not keep up, with 33 frames a second of 90: the others are not shown any more in this song') == 1, err)
+m = Lanes(); lanes(m, 3000, frameMs=30, hz=0); check('it does not say how fast it is: as fast as while the song was held', not last(s, 'alone')['letGo']); s.end()
+m = Lanes(run='run_2'); lanes(m, 3500); check("another run's are not theirs", len(m.watches) == 1 and not any(l['here'] for n in seen(s) for l in n['lanes'])); s.end()
+m = Lanes(can=('look', 'watch')); lanes(m, 500); check('a site without it', not m.watches and not seen(s)); m.run = None; m.state(); check('nor a button', room('sites')['beside'] is None); s.end()
+m = Lanes(others=()); lanes(m, 500); check('nobody else in it', not m.watches and not seen(s)); s.end()
+# left while it is held
+m = Lanes(); m.on_watch = m.on_look; d = tempfile.mkdtemp(dir=tmp); open(d + '/device.key', 'w').write(KEY); open(d + '/beside.txt', 'w').write('on\n'); s = Sim(good, m, d); met(m); m.state('loading'); until('loaded', lambda: m.says('loaded')); m.state('entering'); until('ready', lambda: m.says('ready')); until('there', lambda: m.watches); s.tell('stepout'); until('left', lambda: s.has('ended')); until('that too', lambda: m.gone, 2); s.end()
 
 # by itself, once the player has said yes
 class Logs(Site):

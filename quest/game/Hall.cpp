@@ -3,6 +3,8 @@
 #include <cstring>
 #include <map>
 
+#include "../core/Beside.hpp"
+#include "../look/Desk.hpp"
 #include "../look/Parts.hpp"
 #include "Game.hpp"
 #include "GlobalNamespace/BeatmapDataItem.hpp"
@@ -58,6 +60,13 @@ namespace OneFifteen {
         constexpr int TrailRows = 40;
         constexpr double TrailLong = 0.2;
 
+        // the others beside a player: what is further away than this, or longer past them, is left out, and no more blocks than this on one lane
+        constexpr float Seen = 8;
+        constexpr double Past = 0.15;
+        constexpr int FewNotes = 32;
+        /// They stand this much further on than the player: level with them only their blocks would be seen without turning around.
+        constexpr float Ahead = 2.5f;
+
         float Clamp01(float v) { return std::clamp(v, 0.0f, 1.0f); }
         Vector3 There(Point p) { return {p.x, p.y, p.z}; }
 
@@ -84,6 +93,23 @@ namespace OneFifteen {
         };
         using Model = std::vector<Part>;
         void Draw(Model& of, const Mat& m, const Tint& c) { for (auto& p : of) p.Draw(m, c); }
+
+        /// A model in one colour, for a song: each of its meshes is drawn once for all the places it is at.
+        struct Heap {
+            struct One { Paint::Pile* pile; Mat at; };
+            std::vector<One> all;
+            void Add(const Mat& m) const { for (auto& o : all) o.pile->Add(m * o.at); }
+        };
+
+        /// Plain letters into a text that changes in a song.
+        void Put(Label& l, std::string_view s) {
+            char16_t to[64];
+            auto n = std::min(s.size(), std::size(to));
+            std::copy_n(s.data(), n, to);
+            l.Quick({to, n});
+        }
+        /// As large as the widest it will ever be fits: found once, for a text that tries sizes each time it changes is slow.
+        float Fits(const Text& widest, float w, float size, float least) { return std::clamp(w / std::max(0.1f, Label::Width(widest, 1)), least, size); }
 
         /// The models as they are stored have the materials for headsets that draw a glow around things, and another set beside them. Which of the two is
         /// chosen as each is made, which those that are only looked up never are: so it is chosen here, in the same way.
@@ -157,7 +183,11 @@ namespace OneFifteen {
             std::optional<Core::Begin> start;
             Trail trails[2];
             SafePtrUnity<GameObject> sign;
-            std::unique_ptr<Label> name, numbers;
+            std::unique_ptr<Label> place, name, numbers, points;
+            /// What was said last, so that nothing is written that is there already.
+            int rank = -1, score = -1, misses = -1;
+            bool failed = false, waiting = false;
+            Paint::Pile* edge = nullptr;
             std::optional<double> sparkedTo;
             bool signOn = true;
         };
@@ -179,6 +209,19 @@ namespace OneFifteen {
         std::vector<Wall> walls;
         std::vector<Row> rows;
         float speed = 0, distance = 0;
+        SafePtrUnity<GameObject> banner;
+        std::unique_ptr<Label> lead;
+        /// Each team as it leads: its name up to the number, and its colour.
+        std::u16string leads[2];
+        OneFifteen::Color inks[2];
+        std::optional<int> led;
+        bool any = false;
+
+        // ---- in a song of the player's own
+        int own = -1;
+        bool hidden = false;
+        Mat small;
+        struct { Heap cube[2], arrow[2], dot[2], link[2], saber[2], bomb; Pile *floor = nullptr, *skin = nullptr, *glass = nullptr; } few;
 
         // ------------------------------------------------------------ the game's own models
 
@@ -227,19 +270,136 @@ namespace OneFifteen {
 
         // ------------------------------------------------------------ names
 
-        void Sign(Row& r, const Text& name, OneFifteen::Color c) {
-            constexpr float Size = 2.4f;
-            auto over = r.at * Point{0, 2.75f, 3};
-            auto screen = BSML::FloatingScreen::CreateFloatingScreen({64, 18}, false, There(over), Quaternion::get_identity());
-            r.sign = screen->get_gameObject();
+        static constexpr float SignSize = 2.4f;
+        /// Over the blocks (and where many have a clock), and far away when somebody plays: the eyes stay where they are.
+        Point SignAt() const { return own < 0 ? Point{0, 3.2f, 3} : Point{0, 5.2f, 9}; }
+
+        RectTransform* Board(Vector2 size, Point at, SafePtrUnity<GameObject>& to) {
+            auto screen = BSML::FloatingScreen::CreateFloatingScreen(size, false, There(at), Quaternion::get_identity());
+            to = screen->get_gameObject();
             auto t = screen->get_transform();
             auto s = t->get_localScale();
-            t->set_localScale({s.x * Size, s.y * Size, s.z * Size});
+            t->set_localScale({s.x * SignSize, s.y * SignSize, s.z * SignSize});
             t->SetParent(object->get_transform(), true);
-            Group g(screen->GetComponent<RectTransform*>(), 0, 0);
-            r.name = std::make_unique<Label>(g, Label::Place{0, -0.6f, 64, 11.2f, 8, 4}, Align::Center, c);
-            r.numbers = std::make_unique<Label>(g, Label::Place{0, 9.15f, 64, 7.7f, 5.5f, 2.75f}, Align::Center, Look::Ink);
+            return screen->GetComponent<RectTransform*>();
+        }
+
+        void Sign(Row& r, const Text& name, OneFifteen::Color c) {
+            auto over = SignAt();
+            Group g(Board({72, 48}, {r.at.m[12], over.y, over.z}, r.sign), 0, 0);
+            r.place = std::make_unique<Label>(g, Label::Place{1, 3.5f, 70, 10, 10}, Align::Center, Look::Ink);
+            r.name = std::make_unique<Label>(g, Label::Place{1, 15, 70, 10, 10, 5}, Align::Center, c);
+            r.numbers = std::make_unique<Label>(g, Label::Place{1, 26, 70, 9, Fits("100.00%   999 misses", 70, 9, 4.5f)}, Align::Center, Look::Ink);
+            r.points = std::make_unique<Label>(g, Label::Place{1, 36, 70, 8, 8}, Align::Center, Look::Muted);
             r.name->Text(name);
+        }
+
+        /// Over the middle of all lanes: who leads.
+        void Banner(const Sides& sides) {
+            auto over = SignAt();
+            Group g(Board({150, 22}, {(rows.front().at.m[12] + rows.back().at.m[12]) / 2, over.y + (own < 0 ? 1.6f : 1.4f), over.z}, banner), 0, 0);
+            auto size = 14.0f;
+            for (int i = 0; i < 2; i++) {
+                auto name = Label::Clean(sides[i].team.name);
+                size = std::min(size, Fits(name + "  +9,999,999", 150, 14, 7));
+                for (auto c : Words::Letters(name + "  +")) if (c < 0x10000) leads[i] += static_cast<char16_t>(c);
+                inks[i] = sides[i].name;
+            }
+            lead = std::make_unique<Label>(g, Label::Place{0, 4, 150, 14, size}, Align::Center, Look::Ink);
+        }
+
+        void Say(Row& r, int rank, const Core::WatchPlayer& p) {
+            if (r.rank != rank) {
+                r.rank = rank;
+                Put(*r.place, Core::Standing::Place(rank));
+                r.place->Color(rank == 1 ? Look::Good : Look::Ink);
+            }
+            if (r.score == p.score && r.misses == p.misses && r.failed == p.failed && r.waiting == p.waiting) return;
+            r.score = p.score; r.misses = p.misses; r.failed = p.failed; r.waiting = p.waiting;
+            Put(*r.numbers, Desk::Numbers(p));
+            Put(*r.points, p.waiting || !p.score ? Text() : Core::Standing::Points(p.score));
+        }
+
+        void Lead(std::optional<int> by) {
+            if (!lead || (any && by == led)) return;
+            any = true;
+            led = by;
+            if (!by || !*by) {
+                lead->Color(Look::Muted);
+                return Put(*lead, by ? "Level" : "");
+            }
+            auto& name = leads[*by < 0];
+            char16_t to[160];
+            auto points = Core::Standing::Points(std::abs(*by));
+            auto n = std::min(name.size(), std::size(to) - points.size());
+            std::copy_n(name.data(), n, to);
+            std::copy(points.begin(), points.end(), to + n);
+            lead->Color(inks[*by < 0]);
+            lead->Quick({to, n + points.size()});
+        }
+
+        // ------------------------------------------------------------ in a song of the player's own
+
+        /// A material of ours for each of the game's and each colour, so that all of them go in one piece where the game's shader can do that.
+        Heap HeapOf(Model& of, const Tint& c) {
+            Heap h;
+            for (auto& p : of) {
+                auto ink = Keep(Material::New_ctor(p.ink.ptr()));
+                for (auto& [name, t] : p.tints) ink->SetColor(StringW(name), {c.r * t.r, c.g * t.g, c.b * t.b, c.a * t.a});
+                auto many = p.ink->get_enableInstancing();
+                for (int i = 0; i < p.parts; i++) h.all.push_back({Of(p.mesh, i, ink, many), p.at});
+            }
+            return h;
+        }
+
+        void Few(const Tint (&colors)[2]) {
+            for (int i = 0; i < 2; i++) {
+                few.cube[i] = HeapOf(cube, colors[i]);
+                few.arrow[i] = HeapOf(arrow, colors[i]);
+                few.dot[i] = HeapOf(dot, colors[i]);
+                few.link[i] = HeapOf(link, colors[i]);
+                few.saber[i] = HeapOf(saber, colors[i]);
+            }
+            few.bomb = HeapOf(bomb, Tint(1, 1, 1, 1));
+            few.floor = Of(box, 0, Floor);
+            few.skin = Of(box, 0, Skin);
+            few.glass = Of(box, 0, Glass);
+            for (auto& r : rows) r.edge = Of(box, 0, r.team);
+            Log.info("The others are drawn in {} pieces at most, their blocks {}", Piles(), cube[0].ink->get_enableInstancing() ? "together" : "one by one");
+        }
+
+        /// Without trails, walls, sparks and their own colours, and no further than one looks to the side while playing.
+        void Lean(Row& r, const Timeline* line, double t) {
+            constexpr float Near = -1.1f, Far = 10, Wide = 2.9f, Edge = 0.035f, Middle = (Near + Far) / 2, Long = Far - Near;
+            auto lane = small * r.at;
+            few.floor->Add(lane * Mat::At(Point{0, -0.03f, Middle}, {Wide, 0.06f, Long}));
+            for (auto x : {-Wide / 2, Wide / 2}) r.edge->Add(lane * Mat::At(Point{x, 0, Middle}, {Edge, 0.07f, Long}));
+            r.edge->Add(lane * Mat::At(Point{0, 0, Near}, {Wide, 0.07f, Edge}));
+            if (!line || !line->Start()) return;
+            auto& start = *line->Start();
+            auto jump = start.jumpDistance >= 2 && start.jumpDistance <= 100 ? start.jumpDistance : distance;
+            auto lift = Lane::Lift(start), seen = std::min(Seen, jump / 2);
+            auto n = 0;
+            line->Notes(t - Past, t + seen / speed, [&](const Note& note) {
+                if (n >= FewNotes) return;
+                auto b = Lane::Full(note, t, jump, speed, lift);
+                if (!b) return;
+                n++;
+                // it grows out of nothing where they begin to be shown
+                b->size = std::clamp((seen + 0.65f - b->z) / 0.6f + 0.05f, 0.05f, b->size);
+                auto m = lane * Mat::At(*b);
+                if (b->what == Block::Bomb) return few.bomb.Add(m);
+                if (b->what == Block::Link) return few.link[b->side].Add(m);
+                few.cube[b->side].Add(m);
+                (b->what == Block::Arrow ? few.arrow : few.dot)[b->side].Add(m);
+            });
+            Core::Places f;
+            if (!line->PoseAt(t, f)) return;
+            auto head = lane * Mat::At(f.head);
+            few.skin->Add(head * Mat::At(Point{0, 0, -0.06f}, {0.17f, 0.23f, 0.17f}));
+            few.glass->Add(head * Mat::At(Point{0, 0.02f, 0.06f}, {0.19f, 0.11f, 0.1f}));
+            few.saber[0].Add(lane * Mat::At(f.left));
+            few.saber[1].Add(lane * Mat::At(f.right));
         }
 
         // ------------------------------------------------------------ every frame
@@ -376,32 +536,56 @@ namespace OneFifteen {
         }
     };
 
-    Hall::Hall(const std::vector<Core::RunPlayer>& players, const Sides* sides, const UnityEngine::Color (&colors)[2], IReadonlyBeatmapData* map, float speed, float distance) : it(std::make_unique<Things>()) {
+    Hall::Hall(const std::vector<Core::RunPlayer>& players, const Sides* sides, const UnityEngine::Color (&colors)[2], IReadonlyBeatmapData* map, float speed, float distance, const Around* around) : it(std::make_unique<Things>()) {
         it->speed = speed;
         it->distance = distance;
+        if (around) it->own = around->own;
         it->object = GameObject::New_ctor("One Fifteen hall");
         it->Paint::Plain();
         if (!it->plain) throw std::runtime_error("the game has nothing to draw with");
         it->Models();
-        Safely("The map's walls", [&] { it->Walls(map); });
+        if (map) Safely("The map's walls", [&] { it->Walls(map); });
         auto n = std::min<int>(static_cast<int>(players.size()), Lane::Most);
         for (int i = 0; i < n; i++) {
             auto side = sides ? OneFifteen::Of(*sides, players[i].teamId) : nullptr;
             auto& r = it->rows.emplace_back();
             r.id = players[i].id;
-            r.at = Mat::At(Point{Lane::FullX(i, n), 0, 0});
+            r.at = Mat::At(around ? Point{around->places[i], 0, Ahead} : Point{Lane::FullX(i, n), 0, 0});
             r.team = side ? side->line : Look::Muted;
             r.colors[0] = colors[0];
             r.colors[1] = colors[1];
             it->Sign(r, players[i].name, side ? side->name : Look::Ink);
         }
+        if (sides && sides->size() == 2 && n) it->Banner(*sides);
+        if (around) it->Few(colors);
     }
 
     Hall::~Hall() = default;
 
     int Hall::Count() const { return static_cast<int>(it->rows.size()); }
-    void Hall::Say(int i, const Text& numbers) { if (i < Count()) it->rows[i].numbers->Text(numbers); }
-    void Hall::Face(float turn) { for (auto& r : it->rows) if (r.sign) r.sign->get_transform()->set_rotation(Quaternion::Euler(0, turn, 0)); }
+    void Hall::Say(int i, int rank, const Core::WatchPlayer& p) { if (i < Count()) it->Say(it->rows[i], rank, p); }
+    void Hall::Lead(std::optional<int> by) { it->Lead(by); }
+    void Hall::Face(float turn) {
+        for (auto& r : it->rows) if (r.sign) r.sign->get_transform()->set_rotation(Quaternion::Euler(0, turn, 0));
+        // from the side only the one is there
+        if (it->banner) it->banner->SetActive(only < 0);
+    }
+
+    void Hall::Small(bool on) {
+        constexpr float Size = 0.0005f;
+        auto t = it->object->get_transform();
+        t->set_localScale(on ? Vector3{Size, Size, Size} : Vector3{1, 1, 1});
+        t->set_position(on ? Vector3{0, 1.5f, 20} : Vector3{0, 0, 0});
+        it->small = on ? Mat::At(Point{0, 1.5f, 20}, {Size, Size, Size}) : Mat{};
+    }
+    void Hall::Fresh() { it->Empty(); }
+    void Hall::Lane(int i, const Timeline* line, double t) { if (i < Count() && !it->hidden) it->Lean(it->rows[i], line, t); }
+    void Hall::Drawn() { it->DrawAgain(); }
+    void Hall::Hide() {
+        it->hidden = true;
+        it->Empty();
+        if (it->object) it->object->SetActive(false);
+    }
 
     void Hall::Draw(const std::optional<double>& now, const Line& line) {
         for (int i = 0; i < Count(); i++) {

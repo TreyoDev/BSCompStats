@@ -51,7 +51,8 @@ namespace OneFifteen {
               auto& page = Session().Page();
               return page && page->match ? &*page->match : nullptr;
           }),
-          around(sites, [this](auto& match, auto past) { watcher.Begin(match, past); }, [this] { watcher.End(); }) {}
+          around(sites, [this](auto& match, auto past) { watcher.Begin(match, past); }, [this] { watcher.End(); }),
+          beside(Dir() / "beside.txt") {}
 
     void Game::Begin() {
         if (Instance) return;

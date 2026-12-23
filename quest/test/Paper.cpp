@@ -278,6 +278,7 @@ struct Pressed : IRoom {
     void AskRemove(Text host) override { did = "AskRemove " + host; }
     void AskLogs() override { did = "AskLogs"; }
     void Logs(bool on) override { did = on ? "Logs on" : "Logs off"; }
+    void Beside() override { did = "Beside"; }
     void Remove() override { did = "Remove"; }
     void StartTyping() override { did = "StartTyping"; }
     void Type(Text what) override { did = "Type " + what; }
@@ -323,7 +324,7 @@ static View ReadView(const rapidjson::Value& v, std::optional<WatchNow>& watch) 
     to.sites = r["sites"].Texts();
     to.removing = r["removing"].Text();
     to.busy = r["busy"].Yes(); to.sound = r["sound"].Yes(); to.acting = r["acting"].Yes();
-    to.actError = r["actError"].OptText(); to.logs = r["logs"].OptText();
+    to.actError = r["actError"].OptText(); to.logs = r["logs"].OptText(); to.beside = r["beside"].OptText();
     auto o = r["open"];
     o["path"].Each([&](Read s) { to.open.path.push_back({ReadAt(s["at"]), s["first"].Int()}); });
     to.open.watching = o["watching"].Yes(); to.open.sites = o["sites"].Yes(); to.open.firstSite = o["firstSite"].Int();
@@ -350,7 +351,7 @@ static View ReadView(const rapidjson::Value& v, std::optional<WatchNow>& watch) 
 /// What each word on a button does, wherever it stands. "*": what was pressed has more to say, and `Press` is an organiser's own word.
 static bool Does(const string& word, const string& did) {
     static const std::map<string, std::vector<string>> all{
-        {"Back", {"Back", "HideSites"}}, {"Send logs: on", {"AskLogs"}}, {"Send logs: off", {"AskLogs"}}, {"Matches", {"Home"}}, {"Watch", {"Watch"}}, {"Use this game", {"Take"}}, {"Go back in", {"GoIn"}}, {"Site", {"ShowSites"}}, {"Unlink", {"Unlink"}}, {"Not you?", {""}}, {"Keep", {""}},
+        {"Back", {"Back", "HideSites"}}, {"Send logs: on", {"AskLogs"}}, {"Send logs: off", {"AskLogs"}}, {"Opponents: on", {"Beside"}}, {"Opponents: off", {"Beside"}}, {"Matches", {"Home"}}, {"Watch", {"Watch"}}, {"Use this game", {"Take"}}, {"Go back in", {"GoIn"}}, {"Site", {"ShowSites"}}, {"Unlink", {"Unlink"}}, {"Not you?", {""}}, {"Keep", {""}},
         {"Go in", {"Inside"}}, {"Sound on", {"Sound"}}, {"Sound off", {"Sound"}}, {"Yes", {"Yes", "Logs on"}}, {"No", {"No", "Logs off"}}, {"Delete", {"Erase"}}, {"Add", {"Typed", "Trust", "StartTyping"}}, {"Remove", {"Remove", "AskRemove *"}},
         {"Up", {"Scroll *", "ScrollSites *"}}, {"Down", {"Scroll *", "ScrollSites *"}}, {"(a row or tile)", {"Match *", "Tournament *", "Choose *", "Use *"}}};
     if (word == "Port") return did == "Type :";
@@ -408,7 +409,7 @@ static void Draw(const char* screens, const char* sizes, const std::filesystem::
     for (auto& [name, now] : std::vector<std::pair<string, HallNow>>{
         {"desk-past", {.players = four, .song = "A Song With Quite A Long Name To It", .seen = Seen::Behind, .who = 1, .time = 83, .length = 215}},
         {"desk-stopped", {.players = few(2), .song = "Song", .seen = Seen::All, .still = true, .time = 0, .length = 215}},
-        {"desk-live", {.players = four, .song = "A Song With Quite A Long Name To It And More", .seen = Seen::Eyes, .who = 3, .live = true}},
+        {"desk-live", {.players = four, .song = "A Song With Quite A Long Name To It And More", .seen = Seen::Place, .who = 3, .live = true}},
         {"desk-waiting", {.players = few(3), .song = "Song", .seen = Seen::Side, .who = 0, .live = true, .status = "Reconnecting"}}}) {
         desk.Show(now, &sides);
         string svg = "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"-3 -3 166 54\" width=\"1660\" height=\"540\"><rect x=\"-3\" y=\"-3\" width=\"166\" height=\"54\" fill=\"#000\"/>\n";
@@ -417,14 +418,14 @@ static void Draw(const char* screens, const char* sizes, const std::filesystem::
         Thing::As<AGroup>(g).Draw(svg);
         auto chip = 0;
         for (auto& [word, press] : pressable) {
-            static const std::map<string, string> does{{"Everyone", "Seen 0"}, {"Behind", "Seen 1"}, {"Shoulder", "Seen 2"}, {"Side", "Seen 3"}, {"Their spot", "Seen 4"}, {"Their eyes", "Seen 5"}, {"Leave", "Leave"}, {"-10", "Wind -10"}, {"+10", "Wind 10"}, {"Stop", "Hold"}, {"Play", "Hold"}};
+            static const std::map<string, string> does{{"Everyone", "Seen 0"}, {"Behind", "Seen 1"}, {"Shoulder", "Seen 2"}, {"Side", "Seen 3"}, {"Their spot", "Seen 4"}, {"Leave", "Leave"}, {"-10", "Wind -10"}, {"+10", "Wind 10"}, {"Stop", "Hold"}, {"Play", "Hold"}};
             pressed.did.clear();
             press();
             presses++;
             auto want = word == "(a row or tile)" ? "Who " + std::to_string(chip++) : does.at(word);
             if (pressed.did != want) wrong.push_back("\"" + word + "\" did \"" + pressed.did + "\"");
         }
-        if (chip != static_cast<int>(now.players.size()) || pressable.size() != now.players.size() + (now.live ? 7 : 10)) wrong.push_back("not everything can be pressed");
+        if (chip != static_cast<int>(now.players.size()) || pressable.size() != now.players.size() + (now.live ? 6 : 9)) wrong.push_back("not everything can be pressed");
         std::ofstream(to / (name + ".svg"), std::ios::binary) << svg << "</svg>";
         for (auto& c : wrong) { bad++; std::printf("%s: %s\n", name.c_str(), c.c_str()); }
         cut.clear(); wrong.clear();

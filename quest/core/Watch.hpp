@@ -1,5 +1,6 @@
 #pragma once
 #include <array>
+#include <mutex>
 
 #include "Timeline.hpp"
 
@@ -48,14 +49,30 @@ namespace OneFifteen::Core {
         std::shared_ptr<Inner> inner;
 
     public:
+        /// All pictures at one moment. While it is there nothing is added to them, so not for longer than a frame's work.
+        class Look {
+            friend class Watch;
+            std::unique_lock<std::mutex> lock;
+            const Inner* in = nullptr;
+
+        public:
+            explicit operator bool() const { return in; }
+            const std::optional<double>& Time() const;
+            /// The run they are of. Empty: none.
+            const Text& Run() const;
+            /// Null: there is no such player.
+            const Timeline* Of(const Text& player) const;
+        };
+
         /// The name of the song's sound file, from a map's Info.dat of any version. Empty when it does not say, or when it is a path.
         static Text SoundFile(std::string_view info);
 
         /// No more than this is kept.
         static constexpr size_t Room = 40 << 20;
         /// `server`: the session's, with its key. Both are taken now, so that neither can be another site's later.
-        Watch(const Text& server, const Text& key, const Text& matchId, std::vector<int> waits = {1000, 2000, 4000, 5000}, size_t room = Room);
-        /// At once: nothing is read, kept or said after it.
+        /// `beside`: for Beside. The site lets it in while the player is in their song, and says only who else is in that; it stays closer behind.
+        Watch(const Text& server, const Text& key, const Text& matchId, std::vector<int> waits = {1000, 2000, 4000, 5000}, size_t room = Room, bool beside = false);
+        /// At once: nothing is read, kept or said after it. One that is beside a song leaves its memory to its own thread.
         ~Watch();
         Watch(const Watch&) = delete;
 
@@ -63,6 +80,8 @@ namespace OneFifteen::Core {
         /// 0 when it is not known.
         /// `lanes`: whether anybody looks at the blocks and trails of the small lanes.
         void Frame(double now, float speed = 0, bool lanes = true);
+        /// The same without WatchNow and Shown, for a song: it makes nothing, and waits for nobody. Empty when something is being added just now.
+        Look Try(double now);
         /// The song time that is shown, and how fast it runs just now. None: no picture yet.
         const std::optional<double>& Time() const;
         double Rate() const;

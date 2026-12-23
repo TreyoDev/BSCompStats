@@ -9,7 +9,9 @@
 
 #include "../core/Log.hpp"
 #include "../look/Look.hpp"
+#include "Beside.hpp"
 #include "Game.hpp"
+#include "GlobalNamespace/BeatmapBasicData.hpp"
 #include "GlobalNamespace/BeatmapCharacteristicSO.hpp"
 #include "GlobalNamespace/BeatmapObjectManager.hpp"
 #include "GlobalNamespace/ColorScheme.hpp"
@@ -76,6 +78,9 @@ namespace OneFifteen {
     GameplayModifiers* Modifiers(bool noFail) {
         return GameplayModifiers::getStaticF_noModifiers()->CopyWith(same, Is(noFail), same, same, same, same, same, same, same, same, same, same, same, same, same);
     }
+
+    Song::Song(const Core::Run& run, const LoadedMap& map, Game& game) : run(run), map(map), game(game) {}
+    Song::~Song() = default;
 
     void Song::Enter() {
         auto c = BSML::Helpers::GetDiContainer();
@@ -172,17 +177,47 @@ namespace OneFifteen {
                 game.Session().NoSound();
                 return false;
             }
+            // all of it before the player is ready, so before anybody's song begins
+            if (!asked) {
+                asked = true;
+                Others();
+                askedAt = Core::Clock::Local();
+            }
+            if (neighbours && neighbours->Rehearsing()) {
+                if (Core::Clock::Local() - askedAt < 5000) return false;
+                neighbours->EnoughRehearsed();
+            }
             ready = true;
             game.Session().Ready();
         }
         return Core::Clock::Local() >= beginAt;
     }
 
+    /// The others beside them, when they have asked for that. Whatever is wrong with it, the song is as without.
+    void Song::Others() {
+        auto& s = game.Session();
+        if (!game.beside.On() || !s.Can("beside")) return;
+        if (!Safely("The others are not shown", [&] {
+            auto& state = s.State();
+            if (!state || !state->match) return;
+            auto colors = Need<GameplayCoreSceneSetupData*>(parts.ptr())->colorScheme;
+            if (!colors) throw std::runtime_error("the map has no colours");
+            auto level = map.level->GetDifficultyBeatmapData(map.key.beatmapCharacteristic, map.key.difficulty);
+            // (who plays may have changed since the map was loaded)
+            neighbours = Neighbours::Make(state->run && state->run->id == run.id ? *state->run : run, *state->match, state->you.id, s.Server(), s.KeyFor(s.Server()),
+                                          {colors->get_saberAColor(), colors->get_saberBColor()}, level ? level->noteJumpMovementSpeed : 0, Need<IVariableMovementDataProvider*>(parts.ptr())->get_jumpDistance());
+            if (neighbours) with = " with the others beside";
+            Log.info("{}", neighbours ? "The others are shown beside this player" : "Nobody else to show beside this player");
+        })) Alone();
+    }
+    void Song::Alone() { Safely("Taking the others away", [&] { neighbours.reset(); }); }
+
     void Song::Began() {
         begun = true;
         Core::Begin b;
         Safely("Describing the song", [&] { b = Describe(); });
         game.Session().Began(std::move(b));
+        if (neighbours) neighbours->Began();
     }
 
     Core::Begin Song::Describe() {
@@ -228,6 +263,7 @@ namespace OneFifteen {
         auto now = Core::Clock::Local();
         if (!begun || over || now < nextLive) return;
         nextLive = now + 250;
+        if (neighbours) neighbours->Mine(audio->get_songTime(), score->get_multipliedScore(), score->get_immediateMaxPossibleMultipliedScore(), misses, Failed());
         game.Session().Say({.songTime = std::round(audio->get_songTime() * 1000.0) / 1000, .score = score->get_multipliedScore(), .maxSoFar = score->get_immediateMaxPossibleMultipliedScore(),
                           .combo = combo, .misses = misses, .health = energy->get_energy(), .failed = Failed(), .paused = paused});
     }
@@ -247,10 +283,15 @@ namespace OneFifteen {
     }
 
     void Song::Frame() {
+        if (neighbours && !over && !Safely("The others are not shown any more", [&] { neighbours->Frame(Core::Clock::Local(), UnityEngine::Time::get_unscaledDeltaTime() * 1000); })) Alone();
         if (!begun || over) return;
         auto t = audio->get_songTime();
         // nothing in the game should be able to do this; if something does it is written down
         if (frames) frames->Add(UnityEngine::Time::get_unscaledDeltaTime() * 1000, t);
+        if (neighbours && !letGo && neighbours->LetGo()) {
+            letGo = true;
+            with += " until " + std::to_string(static_cast<int>(t)) + " s";
+        }
         auto still = asleep || audio->get_state() == AudioTimeSyncController_State::Paused;
         Stood(still, t);
         if (!recording) return;
@@ -302,6 +343,8 @@ namespace OneFifteen {
 
     void Song::Over(LevelCompletionResults* r) {
         over = true;
+        // the connection goes first: the result comes now
+        Alone();
         if (!begun) return;
         if (recording) Safely("The last of the recording", [&] {
             for (size_t i = 0; i < opened; i++) Good(open[i].cut, open[i].at);
@@ -309,7 +352,7 @@ namespace OneFifteen {
             Count(audio->get_songTime());
         });
         // worked out beside the game
-        if (frames) Safely("How even it was", [&] { std::thread([f = std::move(frames)] { Core::Log::Info("The song's frames: " + f->Tell()); }).detach(); });
+        if (frames) Safely("How even it was", [&] { std::thread([f = std::move(frames), with = with] { Core::Log::Info("The song's frames" + with + ": " + f->Tell()); }).detach(); });
         auto how = r->levelEndStateType;
         Core::Result x;
         x.hash = map.hash;

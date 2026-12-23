@@ -253,7 +253,7 @@ namespace OneFifteen::Core {
 
     // ------------------------------------------------------------ the clock
 
-    void PictureClock::Frame(double now, double server, std::span<const Reach> players) {
+    void PictureClock::Frame(double now, double server, std::span<const Reach> players, double behind) {
         constexpr double Jump = 3, Most = 0.03;
         // off by more than the first: put right, until it is off by less than the second
         constexpr double Off = 0.15, Right = 0.02;
@@ -282,16 +282,16 @@ namespace OneFifteen::Core {
             // the song so far is still coming in, all at once
             if (newest && !fresh) return;
             started = true;
-            time = newest ? std::min(*newest - Behind, end) : first;
+            time = newest ? std::min(*newest - behind, end) : first;
             return;
         }
 
         if (newest) {
-            auto off = *newest - Behind - *time;
-            // Stood at the end of what there was, and now it goes on: wait until there are 10 seconds again and nothing is shown twice.
+            auto off = *newest - behind - *time;
+            // Stood at the end of what there was, and now it goes on: wait until there is as much again and nothing is shown twice.
             // Further back than that is somebody else's song, begun later.
-            if (off < -Behind - 1 || off > Jump) {
-                time = std::min(*newest - Behind, end);
+            if (off < -behind - 1 || off > Jump) {
+                time = std::min(*newest - behind, end);
                 putting = holding = over = false;
                 return;
             }

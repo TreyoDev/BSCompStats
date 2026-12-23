@@ -24,7 +24,7 @@ namespace OneFifteen {
         return Words::Percent(p.accuracy) + "   " + (p.failed ? "Failed" : p.misses == 0 ? "No misses" : p.misses == 1 ? "1 miss" : std::to_string(p.misses) + " misses");
     }
 
-    static constexpr std::pair<Seen, const char*> Ways[] = {{Seen::All, "Everyone"}, {Seen::Behind, "Behind"}, {Seen::Shoulder, "Shoulder"}, {Seen::Side, "Side"}, {Seen::Place, "Their spot"}, {Seen::Eyes, "Their eyes"}};
+    static constexpr std::pair<Seen, const char*> Ways[] = {{Seen::All, "Everyone"}, {Seen::Behind, "Behind"}, {Seen::Shoulder, "Shoulder"}, {Seen::Side, "Side"}, {Seen::Place, "Their spot"}};
 
     struct Desk::Things {
         Box panel;
@@ -39,10 +39,10 @@ namespace OneFifteen {
 
         Things(Group& g, IDesk& to) : panel(g, 0, 0, 160, 48, Look::Panel, 4), song(g, {6, 3.4f, 84, 5, 5, 3.6f}) {
             for (auto i = 0; i < HallNow::Most; i++) chips.push_back(std::make_unique<Chip>(g, [&to, i] { to.Look(i); }));
-            for (auto i = 0; i < 6; i++) {
+            for (auto i = 0; i < 5; i++) {
                 auto [how, words] = Ways[i];
-                on.push_back(std::make_unique<Push>(g, words, 5 + i * 21.8f, 34, 20.6f, 10, true, [&to, how] { to.Look(how); }));
-                off.push_back(std::make_unique<Push>(g, words, 5 + i * 21.8f, 34, 20.6f, 10, false, [&to, how] { to.Look(how); }));
+                on.push_back(std::make_unique<Push>(g, words, 5 + i * 25.6f, 34, 24.4f, 10, true, [&to, how] { to.Look(how); }));
+                off.push_back(std::make_unique<Push>(g, words, 5 + i * 25.6f, 34, 24.4f, 10, false, [&to, how] { to.Look(how); }));
             }
             leave = std::make_unique<Push>(g, "Leave", 137, 34, 18, 10, false, [&to] { to.Leave(); });
             time = std::make_unique<Label>(g, Label::Place{126, 3.4f, 29, 5, 4.4f, 3.4f}, Align::Right, Look::Muted);
@@ -68,7 +68,7 @@ namespace OneFifteen {
                 chips[i]->g.On(i < n);
                 if (i < n) chips[i]->Show(h.players[i], sides ? Of(*sides, h.players[i].teamId) : nullptr, h.seen != Seen::All && h.who == i, 5 + i * (w + 1.6f), 13, w, 14);
             }
-            for (auto i = 0; i < 6; i++) { on[i]->On(h.seen == Ways[i].first); off[i]->On(h.seen != Ways[i].first); }
+            for (auto i = 0; i < 5; i++) { on[i]->On(h.seen == Ways[i].first); off[i]->On(h.seen != Ways[i].first); }
         }
     };
 

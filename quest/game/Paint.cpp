@@ -69,11 +69,11 @@ namespace OneFifteen {
         return m.ptr();
     }
 
-    Paint::Pile* Paint::Of(SafePtrUnity<Mesh>& mesh, int part, Color c) {
-        auto k = Ink(c);
+    Paint::Pile* Paint::Of(SafePtrUnity<Mesh>& mesh, int part, Color c) { return Of(mesh, part, Ink(c), true); }
+    Paint::Pile* Paint::Of(SafePtrUnity<Mesh>& mesh, int part, Material* k, bool many) {
         auto& p = piles[{mesh.ptr(), part, k->GetInstanceID()}];
         if (!p) {
-            p = std::make_unique<Pile>(Pile{mesh, part, k, most, {}});
+            p = std::make_unique<Pile>(Pile{mesh, part, k, most, {}, many});
             p->at.reserve(std::min(most, AtOnce));
         }
         return p.get();
@@ -99,7 +99,7 @@ namespace OneFifteen {
     }
 
     void Paint::DrawPile(Pile& p) {
-        if (together) {
+        if (together && p.many) {
             if (!list && !p.at.empty()) list = Array<Matrix4x4>::NewLength(AtOnce);
             for (size_t i = 0; i < p.at.size(); i += AtOnce) {
                 auto n = std::min(AtOnce, p.at.size() - i);
@@ -108,7 +108,6 @@ namespace OneFifteen {
                 Graphics::DrawMeshInstanced(p.mesh.ptr(), p.part, p.ink.ptr(), to, static_cast<int>(n), nullptr, Rendering::ShadowCastingMode::Off, false, layer, nullptr, Rendering::LightProbeUsage::Off, nullptr);
             }
         } else for (auto& m : p.at) Draw(p.mesh.ptr(), p.part, p.ink.ptr(), m);
-        p.at.clear();
     }
     void Paint::Draw(Mesh* mesh, int part, Material* ink, const Mat& at) const {
         Graphics::DrawMesh(mesh, Theirs(at), ink, layer, nullptr, part, nullptr, Rendering::ShadowCastingMode::Off, false, nullptr, Rendering::LightProbeUsage::Off, nullptr);

@@ -2,6 +2,7 @@
 
 #include <cmath>
 
+#include "../core/Beside.hpp"
 #include "../look/Desk.hpp"
 #include "Game.hpp"
 #include "GlobalNamespace/AudioTimeSyncController.hpp"
@@ -40,7 +41,6 @@
 #include "UnityEngine/RectTransform.hpp"
 #include "UnityEngine/Resources.hpp"
 #include "UnityEngine/SceneManagement/Scene.hpp"
-#include "UnityEngine/Time.hpp"
 #include "UnityEngine/Transform.hpp"
 #include "UnityEngine/Vector2.hpp"
 #include "UnityEngine/Vector3.hpp"
@@ -105,7 +105,7 @@ namespace OneFifteen {
         SafePtrUnity<GameSongController> song;
         SafePtrUnity<MissionLevelReturnToMenuController> back;
         SafePtrUnity<GameScenesManager> scenes;
-        SafePtrUnity<Transform> viewer, head;
+        SafePtrUnity<Transform> viewer;
         bool settled = false, leaving = false, asked = false, left = false;
         double tellAt = 0;
 
@@ -113,7 +113,7 @@ namespace OneFifteen {
         void Settle(Theatre& t);
         void Furnish(Theatre& t);
         void Follow();
-        void Place(bool fresh = false);
+        void Place();
         void Tell();
         void End();
     };
@@ -208,7 +208,6 @@ namespace OneFifteen {
             in.Follow();
             // (what is watched may have ended with that)
             if (!in.hall) return;
-            if (in.view == Seen::Eyes) in.Place();
             if (auto time = Core::Clock::Local(); time >= in.tellAt) {
                 in.tellAt = time + 250;
                 in.Tell();
@@ -239,9 +238,8 @@ namespace OneFifteen {
 
     void Theatre::Things::Furnish(Theatre& t) {
         auto body = Must<PlayerTransforms>();
-        head = body->_headTransform.unsafePtr();
         auto origin = body->_originTransform;
-        if (!head || !origin) throw std::runtime_error("the game's room is not as it was");
+        if (!origin) throw std::runtime_error("the game's room is not as it was");
         // between the game's own room and the viewer in it: moved instead of anything of the game's
         auto v = GameObject::New_ctor("One Fifteen viewer")->get_transform();
         viewer = v.unsafePtr();
@@ -354,12 +352,12 @@ namespace OneFifteen {
         if (!hall) return;
         // from the side the next one would stand in the way
         hall->only = view == Seen::Side ? who : -1;
-        hall->inside = view == Seen::Place || view == Seen::Eyes ? who : -1;
-        Place(true);
+        hall->inside = view == Seen::Place ? who : -1;
+        Place();
         Tell();
     }
 
-    void Theatre::Things::Place(bool fresh) {
+    void Theatre::Things::Place() {
         using UnityEngine::Quaternion;
         auto x = Lane::FullX(who, hall->Count());
         UnityEngine::Vector3 to{x, 0, 0};
@@ -369,21 +367,7 @@ namespace OneFifteen {
         // near enough to be with them, as in the game's own multiplayer, and turned a little to what they hit
         else if (view == Seen::Shoulder) { to = {x + 0.75f, 0.15f, -1.35f}; turn = -8; }
         else if (view == Seen::Side) { to = {x + 3.2f, 0, 1.2f}; turn = -90; }
-        auto way = Quaternion::Euler(0, turn, 0);
-        if (view == Seen::Eyes && at && line && who < static_cast<int>(players.size())) {
-            Core::Places p;
-            auto there = false;
-            line(players[who].id, [&](const Timeline& l) { there = l.PoseAt(std::min(*at, l.To()), p); });
-            if (there) {
-                // their head, its trembling taken out; the viewer can still look around in it
-                auto& h = p.head;
-                way = Quaternion::Slerp(viewer->get_rotation(), {h.qx, h.qy, h.qz, h.qw}, fresh ? 1 : 1 - std::exp(-UnityEngine::Time::get_unscaledDeltaTime() * 10));
-                auto own = viewer->InverseTransformPoint(head->get_position());
-                auto off = Shapes::Mat::At(Core::Place{0, 0, 0, way.x, way.y, way.z, way.w}) * Shapes::Point{own.x, own.y, own.z};
-                to = {x + h.x - off.x, h.y - off.y, h.z - off.z};
-            }
-        }
-        viewer->SetPositionAndRotation(to, way);
+        viewer->SetPositionAndRotation(to, Quaternion::Euler(0, turn, 0));
         hall->Face(turn);
     }
 
@@ -401,8 +385,9 @@ namespace OneFifteen {
                 w.waiting = !l.Any();
                 if (l.Any()) Core::Watch::Say(w, l, std::min(at.value_or(l.From()), l.To()));
             });
-            hall->Say(static_cast<int>(i), Desk::Numbers(w));
         }
+        for (size_t i = 0; i < now.players.size(); i++) hall->Say(static_cast<int>(i), Core::Standing::Rank(now.players, i), now.players[i]);
+        if (sides && sides->size() == 2) hall->Lead(Core::Standing::Lead(now.players, (*sides)[0].team.id, (*sides)[1].team.id));
         desk->Show(now, sides ? &*sides : nullptr);
     }
 }

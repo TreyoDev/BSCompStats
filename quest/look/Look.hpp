@@ -79,6 +79,8 @@ namespace OneFifteen {
         MaybeText actError;
         /// Whether logs are sent: "ask" (never answered), "off" or "on". None: the site takes none.
         MaybeText logs;
+        /// Whether the others are shown beside the player while they play: "on" or "off". None: this site cannot.
+        MaybeText beside;
 
         /// Whether it would all look the same. Never while something is watched.
         bool Same(const View& v) const;
@@ -175,5 +177,7 @@ namespace OneFifteen {
         virtual void ShowSites(bool on) = 0; virtual void ScrollSites(int first) = 0; virtual void Use(Text host) = 0; virtual void AskRemove(Text host) = 0; virtual void Remove() = 0;
         virtual void StartTyping() = 0; virtual void Type(Text what) = 0; virtual void Erase() = 0; virtual void Typed() = 0; virtual void Trust() = 0;
         virtual void AskLogs() = 0; virtual void Logs(bool on) = 0;
+        /// The others beside the player while they play: on or off.
+        virtual void Beside() = 0;
     };
 }

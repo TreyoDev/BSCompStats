@@ -166,6 +166,8 @@ namespace OneFifteen {
         SafePtrUnity<RectTransform> rect;
         SafePtrUnity<Shape> shape;
         SafePtrUnity<TMPro::TMP_Text> text;
+        /// For Quick.
+        SafePtr<Array<char16_t>> letters;
         SafePtrUnity<UI::Button> button;
         bool on = false;
         std::array<float, 4> at{};
@@ -375,6 +377,15 @@ namespace OneFifteen {
         if (!l.who) return Text(l.text);
         Say(*it, "<color=" + l.who->name.Hex() + ">" + Unmarked(Words::Clean(l.who->team.name, Font::Has)) + "</color> " + l.text, true);
     }
+    void Label::Quick(std::u16string_view s) {
+        constexpr size_t Most = 160;
+        if (!it->letters) it->letters = Array<char16_t>::NewLength(Most);
+        ArrayW<char16_t> to(it->letters.ptr());
+        auto n = std::min(s.size(), Most);
+        std::copy_n(s.data(), n, to.begin());
+        it->text->SetCharArray(to, 0, static_cast<int>(n));
+    }
+    Text Label::Clean(const Core::Text& s) { return Words::Clean(s, Font::Has); }
     void Label::Color(OneFifteen::Color c) {
         if (it->color == c) return;
         it->color = c;

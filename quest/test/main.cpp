@@ -1093,6 +1093,88 @@ static void TestFrames() {
     Yes("told: " + s, s == "1001, the middle 10.10 ms, the longest 100.0 ms, over twice the middle 2, over four times 1; the longest at 10.0 s (100.0 ms), 5.0 s (60.0 ms), 6.0 s (25.0 ms), 0.0 s (10.2 ms), 0.1 s (10.2 ms); the middle is of the first 1000");
 }
 
+/// The same cases as in pc/test/BesideTests.cs, and the guard.
+static void TestBeside() {
+    auto P = [](const char* team, int score, bool failed = false, bool waiting = false) { WatchPlayer p; p.teamId = team; p.score = score; p.failed = failed; p.waiting = waiting; return p; };
+    using All = std::vector<WatchPlayer>;
+    auto ranks = [](const All& all) { string s; for (size_t i = 0; i < all.size(); i++) s += (i ? " " : "") + std::to_string(Standing::Rank(all, i)); return s; };
+    Yes("by score", ranks({P("a", 10), P("a", 30), P("b", 20), P("b", 5)}) == "3 1 2 4");
+    Yes("the same score is the same place", ranks({P("a", 10), P("b", 10), P("b", 5)}) == "1 1 3");
+    Yes("who is not known has none and takes none", ranks({P("a", 10), P("b", 90, false, true), P("b", 5)}) == "1 0 2");
+    Yes("alone is not first", ranks({P("a", 10), P("b", 0, false, true)}) == "0 0");
+    Yes("No Fail halves it", ranks({P("a", 100, true), P("b", 60)}) == "2 1");
+    Yes("nobody is first before anybody has hit anything", ranks({P("a", 0), P("b", 0)}) == "0 0" && ranks({P("a", 0), P("b", 5)}) == "2 1");
+    Yes("in words", Standing::Place(0).empty() && Standing::Place(1) == "1st" && Standing::Place(2) == "2nd" && Standing::Place(3) == "3rd" && Standing::Place(4) == "4th");
+    auto lead = [](const All& all) { return Standing::Lead(all, "a", "b"); };
+    Yes("ahead, and level", lead({P("a", 10), P("a", 30), P("b", 20), P("b", 5)}) == 15 && lead({P("a", 10), P("b", 10)}) == 0);
+    Yes("behind, not known, nobody there", lead({P("a", 10), P("b", 25)}) == -15 && !lead({P("a", 10), P("b", 25, false, true)}) && !lead({P("a", 10)}));
+    Yes("points", Standing::Points(1234567) == "1,234,567" && Standing::Points(0) == "0" && Standing::Points(999) == "999" && Standing::Points(1000) == "1,000" && Standing::Points(INT32_MAX) == "2,147,483,647");
+
+    auto spots = [](const char* you, std::vector<const char*> run) {
+        std::vector<RunPlayer> all;
+        for (string id : run) { auto& p = all.emplace_back(); p.id = id; p.teamId = id.substr(0, 1); }
+        string s;
+        for (auto& x : Beside::Spots(all, you)) s += (s.empty() ? "" : " ") + x.who.id + std::to_string(x.at);
+        return s;
+    };
+    Yes("own team on the left, the other on the right", spots("a1", {"a1", "a2", "b1", "b2"}) == "a2-1 a10 b11 b22");
+    Yes("for the second team too", spots("b2", {"a1", "a2", "b1", "b2"}) == "b1-1 b20 a11 a22");
+    Yes("one against one, alone, not in it", spots("a1", {"a1", "b1"}) == "a10 b11" && spots("a1", {"a1"}) == "a10" && spots("x", {"a1", "b1"}).empty());
+    Yes("no more than there is room for", spots("a1", {"a1", "a2", "a3", "b1", "b2", "b3"}) == "a2-1 a10 b11 b22");
+
+    Beside::Past past;
+    WatchPlayer o;
+    Yes("nothing yet", !past.At(5, o));
+    for (int i = 0; i < 5000; i++) past.Add(i * 0.25, i * 100, i * 200, i / 10, i > 4990);
+    Yes("the last known before that moment", past.At(1200.1, o) && o.score == 480000 && o.accuracy == 0.5 && o.misses == 480 && !o.failed);
+    Yes("the newest", past.At(9999, o) && o.score == 499900 && o.failed);
+    Yes("so long ago that it is not kept", !past.At(1, o));
+    past.Clear();
+    Yes("from the beginning again", !past.At(9999, o));
+    auto r = Beside::Rehearsal();
+    std::set<int> ends;
+    auto n = 0;
+    r.Notes(0, 2, [&](const Note& x) { n++; ends.insert(x.end); });
+    Yes("the rehearsal has all there is", r.Start() && n == 24 && ends.size() == 4 && r.To() == 2);
+
+    // when a guard lets go, in seconds, of a song whose frames take `ms` from second 20 on for so many seconds. 0: never
+    auto lets = [](double rate, double before, double ms, double seconds) {
+        Guard g(rate);
+        for (auto t = 0.0; t < 60000;) {
+            auto f = t >= 20000 && t < 20000 + seconds * 1000 ? ms : before;
+            t += f;
+            if (g.Slow(f)) return t / 1000;
+        }
+        return 0.0;
+    };
+    Yes("a headset that keeps up, or nearly", !lets(90, 11.1, 11.1, 40) && !lets(90, 11.1, 12.5, 40) && !lets(72, 13.9, 15, 40));
+    Is("half the frames: after two seconds", lets(90, 11.1, 22.2, 40), 22.75, 1.25);
+    Yes("a hitch is not enough", !lets(90, 11.1, 22.2, .8) && !lets(90, 11.1, 60, .12) && !lets(72, 13.9, 30000, 1));
+    Is("slow from the start: not in the first seconds", lets(90, 22.2, 22.2, 0), 8.05, 1.05);
+    Yes("no headset, nothing to compare with", !lets(0, 40, 40, 40));
+}
+
+/// The picture's clock two seconds behind, and a song that is on is given everything without a wait.
+static void TestBesideClock() {
+    PictureClock c;
+    for (auto t = 0.0; t < 20000; t += 11.1) {
+        Reach r{0, std::floor(t / 250) / 4, std::floor(t / 250) * 250, std::floor(t / 250) * 250 + 40, true};
+        if (t > 300) c.Frame(t, t, {&r, 1}, Beside::Behind);
+    }
+    Is("two seconds behind", 20 - c.Time().value_or(0), 2, .1);
+}
+
+static void TestSwitch(const fs::path& temp) {
+    fs::create_directories(temp);
+    auto file = temp / "beside.txt";
+    { Switch s(file); Yes("off until asked for", !s.On() && !fs::exists(file)); s.Set(true); Yes("at once", s.On()); }
+    { Switch s(file); Yes("kept", s.On()); s.Set(false); }
+    { Switch s(file); Yes("off is kept too", !s.On()); s.Set(true); s.Set(false); s.Set(true); }
+    { Switch s(file); Yes("the last one counts", s.On()); }
+    Spill(file, "\x00nonsense");
+    Yes("nonsense is off", !Switch(file).On());
+}
+
 int main(int argc, char** argv) {
     if (argc > 2 && string(argv[1]) == "unzip") {
         try { Unzip(argv[2], argv[3]); } catch (const std::exception& e) { std::puts(e.what()); return 1; }
@@ -1149,6 +1231,9 @@ int main(int argc, char** argv) {
     TestFull();
     TestShapes();
     TestPictureClock();
+    TestBeside();
+    TestBesideClock();
+    TestSwitch(fs::temp_directory_path() / ("onefifteen-switch-" + std::to_string(getpid())));
     TestReplay(examples);
     TestRecorder();
     TestFrames();

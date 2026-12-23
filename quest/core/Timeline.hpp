@@ -111,8 +111,9 @@ namespace OneFifteen::Core {
         double Rate() const { return rate; }
         /// Everybody's picture has ended and has been shown.
         bool Over() const { return over; }
-        /// Every frame. `now` is Clock::Local, `server` the server's time, both in milliseconds. `players`: those of whom there is anything.
-        void Frame(double now, double server, std::span<const Reach> players);
+        /// Every frame. `now` is Clock::Local, `server` the server's time, both in milliseconds. `players`: those of whom there is anything. `behind`: by
+        /// how much, in seconds, the same every time.
+        void Frame(double now, double server, std::span<const Reach> players, double behind = Behind);
     };
 
     /// One block, bomb or flash on a lane: metres of the real game from the player's own origin, x right, y up, z ahead.

@@ -12,6 +12,19 @@ namespace OneFifteen::Core {
     /// Writes a file beside the old one and moves it over, so a crash leaves one or the other and never half of one. Throws.
     void Replace(const std::filesystem::path& path, std::span<const uint8_t> bytes);
 
+    /// A choice of the player's for this game, whatever the site. Off until they turn it on, and kept over restarts. For the game's thread.
+    class Switch {
+        std::filesystem::path file;
+        bool on = false;
+        Worker worker;
+
+    public:
+        explicit Switch(std::filesystem::path file);
+        bool On() const { return on; }
+        /// Written down in the background.
+        void Set(bool on);
+    };
+
     /// What outlives the game: this device's key, and results the server has not confirmed.
     class Store {
         std::filesystem::path keyFile, results;

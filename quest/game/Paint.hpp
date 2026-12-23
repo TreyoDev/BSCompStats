@@ -35,6 +35,8 @@ namespace OneFifteen {
             SafePtrUnity<UnityEngine::Material> ink;
             size_t most;
             std::vector<Shapes::Mat> at;
+            /// Whether its material can be drawn many times at once.
+            bool many = true;
             void Add(const Shapes::Mat& m) { if (at.size() < most) at.push_back(m); }
         };
         /// A shape whose front has its full colour and whose sides are darker.
@@ -53,7 +55,11 @@ namespace OneFifteen {
         /// Lets go of everything that was made with it.
         void Clean();
         /// All lists, which are empty after it.
-        void Draw() { for (auto& [_, p] : piles) DrawPile(*p); }
+        void Draw() { DrawAgain(); Empty(); }
+        /// They stay as they are, for the next frame.
+        void DrawAgain() { for (auto& [_, p] : piles) DrawPile(*p); }
+        size_t Piles() const { return piles.size(); }
+        void Empty() { for (auto& [_, p] : piles) p->at.clear(); }
         void Draw(UnityEngine::Mesh* mesh, int part, UnityEngine::Material* ink, const Shapes::Mat& at) const;
 
         /// What nobody but us takes away: the game does not know that these are ours.
@@ -64,6 +70,8 @@ namespace OneFifteen {
         }
         UnityEngine::Material* Ink(Color c);
         Pile* Of(SafePtrUnity<UnityEngine::Mesh>& mesh, int part, Color c);
+        /// With a material of the game's, or one made from it.
+        Pile* Of(SafePtrUnity<UnityEngine::Mesh>& mesh, int part, UnityEngine::Material* ink, bool many);
         Pair Both(SafePtrUnity<UnityEngine::Mesh>& mesh, Color c, float dark = 0.6f) { return {Of(mesh, 0, c), Of(mesh, 1, Look::Black.To(c, dark))}; }
         UnityEngine::Mesh* Made(const Shapes::Shape& s);
         static ArrayW<int> Numbers(const std::vector<int>& from);

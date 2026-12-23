@@ -443,7 +443,7 @@ namespace OneFifteen {
         Label title{g, {5, 5, 20, 7, 7}}, note{g, {24, 5, 49, 7, 4.6f, 3.6f}, Align::Right, Look::Warn}, place{g, {53, 5, 20, 7, 4.8f}, Align::Right, Look::Muted};
         Group normal{g};
         Row<Site> rows;
-        std::unique_ptr<Push> logsOn, logsOff, back, add, up, down;
+        std::unique_ptr<Push> logsOn, logsOff, besideOn, besideOff, back, add, up, down;
         Group ask{g};
         Label question{ask, {5, 27, 68, 9, 8, 4}, Align::Center}, what{ask, {5, 37, 68, 6, 5.4f}, Align::Center, Look::Muted};
         Push remove{ask, "Remove", 9, 51, 28, 11, false, [this] { room.Remove(); }}, no{ask, "No", 41, 51, 28, 11, false, [this] { room.No(); }};
@@ -455,6 +455,8 @@ namespace OneFifteen {
             for (auto i = 0; i < Most; i++) rows.push_back(std::make_unique<Site>(normal, 15 + i * 12.3f, room));
             logsOn = std::make_unique<Push>(normal, "Send logs: on", 4, 53, 34, 10, true, [this] { this->room.AskLogs(); });
             logsOff = std::make_unique<Push>(normal, "Send logs: off", 4, 53, 34, 10, false, [this] { this->room.AskLogs(); });
+            besideOn = std::make_unique<Push>(normal, "Opponents: on", 40, 53, 34, 10, true, [this] { this->room.Beside(); });
+            besideOff = std::make_unique<Push>(normal, "Opponents: off", 40, 53, 34, 10, false, [this] { this->room.Beside(); });
             back = std::make_unique<Push>(normal, "Back", 4, 66, 16.4f, 10, false, [this] { this->room.ShowSites(false); });
             add = std::make_unique<Push>(normal, "Add", 21.9f, 66, 16.4f, 10, false, [this] { this->room.StartTyping(); });
             up = std::make_unique<Push>(normal, "Up", 39.8f, 66, 16.4f, 10, false, [this] { this->room.ScrollSites(first - Most); });
@@ -466,6 +468,7 @@ namespace OneFifteen {
             ask.On(v.open.remove.has_value());
             if (v.open.remove) question.Text("Remove " + *v.open.remove + "?");
             logsOn->On(v.logs == "on"); logsOff->On(v.logs && v.logs != "on");
+            besideOn->On(v.beside == "on"); besideOff->On(v.beside == "off");
             auto n = static_cast<int>(v.sites.size());
             first = std::clamp(v.open.firstSite, 0, (std::max(1, n) - 1) / Most * Most);
             up->On(first > 0); down->On(first + Most < n);

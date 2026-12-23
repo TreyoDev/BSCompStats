@@ -26,12 +26,14 @@ namespace OneFifteen {
     GlobalNamespace::GameplayModifiers* Modifiers(bool noFail);
 
     class Game;
+    class Neighbours;
 
     /// One song of a match, started the way the solo menu starts one: with the player's own settings, and like any other song for every
     /// other mod. The differences are that its beginning waits and that nobody can pause it (see Hooks.cpp). Once it has begun it is only listened to.
     class Song : public std::enable_shared_from_this<Song> {
     public:
-        Song(const Core::Run& run, const LoadedMap& map, Game& game) : run(run), map(map), game(game) {}
+        Song(const Core::Run& run, const LoadedMap& map, Game& game);
+        ~Song();
         void Enter();
         void BeginAt(double local) { beginAt = local; }
         /// An organiser stopped the map, or it is still held and there is nothing to wait for.
@@ -54,6 +56,8 @@ namespace OneFifteen {
         void Sign();
         void Finished(GlobalNamespace::LevelCompletionResults* r);
         void Over(GlobalNamespace::LevelCompletionResults* r);
+        void Others();
+        void Alone();
         Core::Begin Describe();
         bool Failed();
         void Stood(bool still, float t);
@@ -70,8 +74,8 @@ namespace OneFifteen {
         Core::Run run;
         LoadedMap map;
         Game& game;
-        double beginAt = INFINITY, nextLive = 0;
-        bool ready = false, begun = false, over = false, leaving = false, paused = false, recording = false, broken = false, asleep = false;
+        double beginAt = INFINITY, nextLive = 0, askedAt = 0;
+        bool ready = false, asked = false, begun = false, over = false, leaving = false, paused = false, recording = false, broken = false, asleep = false;
         int combo = 0, misses = 0, bombs = 0, walls = 0, pauses = 0, multiplier = 1;
         float progress = 0, menuHeld = 0;
 
@@ -89,6 +93,11 @@ namespace OneFifteen {
         std::string said;
         /// Made while the song is held.
         std::shared_ptr<Core::Frames> frames;
+        /// Null: nobody beside this player.
+        std::unique_ptr<Neighbours> neighbours;
+        /// For the log: whether they were there in this song, and until when.
+        std::string with;
+        bool letGo = false;
 
         // good cuts whose swing is not over yet; the score controller holds them as long
         struct Swing { GlobalNamespace::GoodCutScoringElement* cut; float at; };

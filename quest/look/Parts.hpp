@@ -80,6 +80,10 @@ namespace OneFifteen {
         void Text(const Core::Text& s);
         /// A line with a team's name in its colour. The one place where markup is on: the name gets a space after each "<", which no tag has.
         void Line(const OneFifteen::Line& l);
+        /// For what changes in a song: makes nothing new. The letters are known to be there (see Clean), and nobody else writes to this one.
+        void Quick(std::u16string_view s);
+        /// Without what the game's letters lack.
+        static Core::Text Clean(const Core::Text& s);
         void Color(OneFifteen::Color c);
         void Space(float space);
         static Core::Text Initial(const Core::Text& name);

@@ -41,6 +41,12 @@ namespace OneFifteen::Core {
         return {std::istreambuf_iterator<char>(f), {}};
     }
 
+    Switch::Switch(fs::path f) : file(std::move(f)), on(ReadAll(file).starts_with("on")) {}
+    void Switch::Set(bool to) {
+        on = to;
+        worker.Do([file = file, to] { Replace(file, Span(to ? "on\n" : "off\n")); });
+    }
+
     Store::Store(const fs::path& dir, Worker& worker) : keyFile(dir / "device.key"), results(dir / "results"), worker(worker) {
         std::error_code e;
         fs::create_directories(results, e);
