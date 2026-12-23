@@ -68,7 +68,6 @@ namespace OneFifteen {
         bool done = false;
         fs::path file;
 
-        static fs::path Place() { return fs::path(getDataDir(std::string_view(MOD_ID))) / "watch"; }
         static void Away(const fs::path& file) {
             if (file.empty()) return;
             std::error_code e;
@@ -77,12 +76,12 @@ namespace OneFifteen {
 
         static std::shared_ptr<Fetched> Begin(const Text& server, const Text& key, const Text& hash) {
             auto it = std::make_shared<Fetched>();
-            std::thread([it, server, key, hash] {
+            std::thread([it, server, key, hash, place = fs::path(getDataDir(std::string_view(MOD_ID))) / "watch"] {
                 static std::once_flag once;
                 std::error_code e;
                 // what an earlier game that was closed in the middle left
-                std::call_once(once, [&] { fs::remove_all(Place(), e); });
-                auto folder = Place() / Core::NewId();
+                std::call_once(once, [&] { fs::remove_all(place, e); });
+                auto folder = place / Core::NewId();
                 fs::path file;
                 try { file = it->Get(Core::Files::Beside(server) + "/maps/" + hash + ".zip", key, folder); }
                 catch (const std::exception& x) { if (!it->stop.Is()) Log.info("No sound for what is watched: {}", x.what()); }
