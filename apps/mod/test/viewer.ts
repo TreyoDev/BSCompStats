@@ -15,20 +15,23 @@ export class Viewer {
   received = 0;
   /** The close codes of its connections. */
   closes: number[] = [];
+  /** The HTTP answer, when it was not let in. */
+  refused = 0;
   private pings: NodeJS.Timeout | undefined;
   private readonly read = new Map<Uint8Array, PlayBatch>();
 
-  constructor(readonly url: string, readonly key: string, readonly matchId: string) {}
+  constructor(readonly url: string, readonly key: string, readonly matchId: string, readonly picture?: boolean) {}
 
   connect(): this {
     const ws = (this.ws = new WebSocket(this.url.replace(/ws$/, 'watch'), { headers: { authorization: `Bearer ${this.key}` } }));
     ws.on('error', () => {});
+    ws.on('unexpected-response', (_, res) => { this.refused = res.statusCode ?? 0; ws.terminate(); });
     ws.on('close', (code) => this.closes.push(code));
     clearInterval(this.pings);
     this.pings = setInterval(() => { if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'ping', t: Date.now() })); }, 2000);
     ws.on('open', () => {
       const have = [...this.pictures].map(([id, list]) => ({ runId: id.split(' ')[0]!, playerId: id.split(' ')[1]!, next: list.length }));
-      ws.send(JSON.stringify({ type: 'watch', matchId: this.matchId, have }));
+      ws.send(JSON.stringify({ type: 'watch', matchId: this.matchId, have, ...(this.picture === undefined ? {} : { picture: this.picture }) }));
     });
     ws.on('message', (raw, binary) => (binary ? this.batch(raw as Buffer) : this.hear(toViewer.parse(JSON.parse(String(raw))))));
     return this;

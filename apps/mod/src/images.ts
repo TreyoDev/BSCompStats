@@ -91,11 +91,11 @@ const SHIELD = Buffer.from(
 );
 const isBitmap = (b: Buffer): boolean => /^(?:\x89PNG|\xff\xd8\xff|GIF8|RIFF[^]{4}WEBP)/.test(b.toString('latin1', 0, 12));
 
-/** What the game shows: the first frame, upright. A player's fills the square; a logo is never cut, and clear around it. */
+/** What the game shows: the first frame, upright. A player's or a cover fills the square; a logo is never cut, and clear around it. */
 export async function small(bytes: Buffer, kind: PictureSource['kind'], drawing = false): Promise<Buffer> {
   if (!drawing && !isBitmap(bytes)) throw new Error('not a picture the game can be given');
   const open = sharp(bytes, { limitInputPixels: MOST_PIXELS, failOn: 'error' }).timeout({ seconds: 10 }).rotate().toColourspace('srgb');
-  return kind === 'player'
+  return kind !== 'team'
     ? open.resize(SIDE, SIDE, { fit: 'cover' }).flatten({ background: '#303030' }).jpeg({ quality: 88 }).toBuffer()
     : open.resize(SIDE, SIDE, { fit: 'contain', background: { r: 0, g: 0, b: 0, alpha: 0 } }).png().toBuffer();
 }

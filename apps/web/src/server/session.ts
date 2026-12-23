@@ -2,8 +2,9 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { cache } from 'react';
 import { cookies } from 'next/headers';
 import { prisma } from '@bscs/db';
+import { actorOf } from '@bscs/mod';
 import { auth } from '@/lib/auth';
-import type { Actor, GlobalRole, TournamentRole } from '@bscs/core/match';
+import type { Actor, GlobalRole } from '@bscs/core/match';
 
 /**
  * "View as": a site admin can see and use the site as another user, to
@@ -80,46 +81,7 @@ export async function getActor(tournamentId?: string): Promise<Actor | null> {
   if (!identity) return null;
   const user = identity.effective;
 
-  const actor: Actor = {
-    userId: user.id,
-    globalRole: user.role,
-  };
-
-  if (tournamentId) {
-    const [tournament, membership, rosterSpots] = await Promise.all([
-      prisma.tournament.findUnique({ where: { id: tournamentId }, select: { isPublic: true } }),
-      prisma.tournamentMember.findUnique({
-        where: { tournamentId_userId: { tournamentId, userId: user.id } },
-        select: { role: true, teamId: true },
-      }),
-      // Captaincy hangs off the roster, not off a user: an organiser marks a
-      // *player* as captain, and whoever has linked that BeatLeader profile
-      // inherits the authority - including someone who only signs in later.
-      prisma.teamMember.findMany({
-        where: {
-          player: { userId: user.id },
-          team: { division: { tournamentId } },
-        },
-        select: { teamId: true, role: true },
-      }),
-    ]);
-
-    // A roster spot is not membership: a private tournament is seen only by
-    // the people on its staff and viewers list. Captaincy from a roster still
-    // counts where the tournament is public, or for someone on that list.
-    const rosterCounts = tournament?.isPublic === true || membership != null;
-    const teamIds = new Set(
-      rosterCounts
-        ? rosterSpots.filter((spot) => spot.role === 'CAPTAIN').map((spot) => spot.teamId)
-        : [],
-    );
-    if (membership?.role === 'CAPTAIN' && membership.teamId) teamIds.add(membership.teamId);
-
-    actor.captainOfTeamIds = [...teamIds];
-    actor.tournamentRole = (membership?.role as TournamentRole | undefined) ?? null;
-  }
-
-  return actor;
+  return tournamentId ? actorOf(user, tournamentId) : { userId: user.id, globalRole: user.role };
 }
 
 /** The Actor a signed-out visitor gets: can view public things, nothing more. */

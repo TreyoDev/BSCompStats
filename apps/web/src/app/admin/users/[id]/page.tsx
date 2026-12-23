@@ -120,7 +120,7 @@ export default async function AdminUserPage({ params, searchParams }: { params: 
             <li className="flex flex-wrap items-baseline gap-x-4 gap-y-2 py-4">
               <span className="w-24 font-medium">Game</span>
               <div className="min-w-0 flex-1 space-y-3">
-                {games[i]!.length > 0 && <LinkedGames games={games[i]!} action={adminUnlinkGame} hidden={{ playerId: p.id, back: id }} />}
+                {games[i]!.length > 0 && <LinkedGames games={games[i]!} action={adminUnlinkGame} hidden={{ playerId: p.id, back: id }} manages="show" />}
                 <form action={adminLinkGame} className="flex flex-wrap items-center gap-2">
                   <input type="hidden" name="playerId" value={p.id} />
                   <input type="hidden" name="back" value={id} />

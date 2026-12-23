@@ -8,12 +8,14 @@ import { OPEN_PHASES, type PlayerState, type RunPhase, type State, type ToViewer
 export interface Presence {
   isOnline(playerId: string): boolean;
   percent(runId: string, playerId: string): number | null;
+  /** Whether this game is there to hear something now. */
+  hears(deviceId: string | null): boolean;
 }
 
 const HOUR = 3_600_000;
 
 const matchInclude = {
-  tournament: { select: { id: true, name: true, defaultFormat: true } },
+  tournament: { select: { id: true, name: true, defaultFormat: true, isPublic: true, unlisted: true, modAllowed: true, captainsPullScores: true, captainsEnterScores: true } },
   teamA: { include: { members: { orderBy: { order: 'asc' }, include: { player: true } } } },
   teamB: { include: { members: { orderBy: { order: 'asc' }, include: { player: true } } } },
   bracketNode: { select: { scheduledAt: true } },
@@ -29,12 +31,12 @@ const matchInclude = {
   },
 } satisfies Prisma.MatchInclude;
 
-type LoadedMatch = Prisma.MatchGetPayload<{ include: typeof matchInclude }> & { aliases: Map<string, { nickname: string | null; avatar: string | null }> };
+export type LoadedMatch = Prisma.MatchGetPayload<{ include: typeof matchInclude }> & { aliases: Map<string, { nickname: string | null; avatar: string | null }> };
 
 /** Matches read once per round of updates, however many of their players are connected. */
 export type MatchCache = Map<string, Promise<LoadedMatch | null>>;
 
-function loadMatch(id: string, cache: MatchCache): Promise<LoadedMatch | null> {
+export function loadMatch(id: string, cache: MatchCache): Promise<LoadedMatch | null> {
   let match = cache.get(id);
   if (!match) {
     match = (async () => {
@@ -46,6 +48,18 @@ function loadMatch(id: string, cache: MatchCache): Promise<LoadedMatch | null> {
     cache.set(id, match);
   }
   return match;
+}
+
+/** What a match's place among others is worked out from. */
+export const rankSelect = { state: true, createdAt: true, startedAt: true, completedAt: true, scheduledAt: true, bracketNode: { select: { scheduledAt: true } }, actions: { orderBy: { createdAt: 'desc' }, take: 1, select: { createdAt: true } } } as const satisfies Prisma.MatchSelect;
+/** Under way 0, to come 1, over 2, and 3 for one nobody closed or came back to. Within each, the lower second number first. */
+export function rankOf(m: Prisma.MatchGetPayload<{ select: typeof rankSelect }>, now: number): [number, number] {
+  const touched = Math.max(m.createdAt.getTime(), m.startedAt?.getTime() ?? 0, m.actions[0]?.createdAt.getTime() ?? 0);
+  const due = (m.scheduledAt ?? m.bracketNode?.scheduledAt)?.getTime();
+  if (m.state === 'COMPLETE') return [2, -(m.completedAt?.getTime() ?? 0)];
+  if (m.state !== 'SETUP' && now - touched < 12 * HOUR) return [0, -touched];
+  if (m.state === 'SETUP' && (due ? now - due < 12 * HOUR : now - touched < 12 * HOUR)) return [1, due ?? touched];
+  return [3, -touched];
 }
 
 /**
@@ -65,17 +79,9 @@ export async function matchOf(playerId: string, now = Date.now()): Promise<strin
   const on = { members: { some: { playerId, available: true } } };
   const matches = await prisma.match.findMany({
     where: { tournament: { modAllowed: true }, OR: [{ teamA: on }, { teamB: on }], AND: { OR: [{ state: { not: 'COMPLETE' } }, { completedAt: { gt: new Date(now - HOUR) } }] } },
-    select: { id: true, state: true, createdAt: true, startedAt: true, completedAt: true, scheduledAt: true, bracketNode: { select: { scheduledAt: true } }, actions: { orderBy: { createdAt: 'desc' }, take: 1, select: { createdAt: true } } },
+    select: { id: true, ...rankSelect },
   });
-  const rank = (m: (typeof matches)[number]): [number, number] => {
-    const touched = Math.max(m.createdAt.getTime(), m.startedAt?.getTime() ?? 0, m.actions[0]?.createdAt.getTime() ?? 0);
-    const due = (m.scheduledAt ?? m.bracketNode?.scheduledAt)?.getTime();
-    if (m.state === 'COMPLETE') return [2, -(m.completedAt?.getTime() ?? 0)];
-    if (m.state !== 'SETUP' && now - touched < 12 * HOUR) return [0, -touched];
-    if (m.state === 'SETUP' && (due ? now - due < 12 * HOUR : now - touched < 12 * HOUR)) return [1, due ?? touched];
-    return [3, -touched];
-  };
-  const [best] = matches.map((m) => ({ id: m.id, rank: rank(m) })).sort((a, b) => a.rank[0] - b.rank[0] || a.rank[1] - b.rank[1]);
+  const [best] = matches.map((m) => ({ id: m.id, rank: rankOf(m, now) })).sort((a, b) => a.rank[0] - b.rank[0] || a.rank[1] - b.rank[1]);
   return best?.id ?? null;
 }
 
@@ -108,37 +114,30 @@ export async function watchedRun(matchId: string, presence: Presence, cache: Mat
   };
 }
 
-/** Everything one player's game shows. */
-export async function buildState(playerId: string, presence: Presence, cache: MatchCache = new Map()): Promise<Omit<State, 'rev' | 'active'> | null> {
-  const [me, matchId, stopped] = await Promise.all([
-    prisma.player.findUnique({ where: { id: playerId }, include: { teamMembers: { where: { team: { playerPool: false, adHoc: false, division: { tournament: { modAllowed: true } } } }, orderBy: { createdAt: 'desc' }, include: { team: { include: { division: { include: { tournament: { select: { id: true, name: true } } } } } } } } } }),
-    matchOf(playerId),
-    prisma.modRunPlayer.findMany({ where: { playerId, run: { phase: 'stopped', endedAt: { gt: new Date(Date.now() - HOUR) } } }, select: { runId: true }, orderBy: { run: { createdAt: 'asc' } } }),
-  ]);
-  if (!me) return null;
-  const match = matchId ? await loadMatch(matchId, cache) : null;
+/** How the scores of a match are counted, as it was made. */
+export const scoringOf = (m: Pick<LoadedMatch, 'scoring' | 'pointsCurve' | 'replayCounting' | 'doubleFailedRuns'>): Scoring => ({ mode: parseScoringMode(m.scoring), curve: parsePointsCurve(m.pointsCurve), replays: parseReplayCounting(m.replayCounting), doubleFails: m.doubleFailedRuns });
 
-  const show = (p: { id: string; name: string; avatar: string | null }) => {
-    const alias = match?.aliases.get(p.id);
-    return { id: p.id, name: alias?.nickname || p.name, avatar: alias?.avatar || p.avatar };
-  };
-  const mine = match && [match.teamA, match.teamB].find((t) => t.members.some((m) => m.playerId === playerId));
-  const team = mine ?? me.teamMembers[0]?.team ?? null;
-  const base = {
-    type: 'state' as const,
-    you: { ...show(me), teamId: team?.id ?? null, teamName: team?.name ?? null, teamColor: team?.color ?? null },
-    event: match ? { id: match.tournament.id, name: match.tournament.name } : (me.teamMembers[0]?.team.division.tournament ?? null),
-    stopped: stopped.map((s) => s.runId),
-  };
-  if (!match) return { ...base, match: null, run: null };
+/** A player as this match's tournament calls and shows them. */
+const showIn = (match: LoadedMatch | null, p: { id: string; name: string; avatar: string | null }) => {
+  const alias = match?.aliases.get(p.id);
+  return { id: p.id, name: alias?.nickname || p.name, avatar: alias?.avatar || p.avatar };
+};
+const teamIn = (match: LoadedMatch, playerId: string) => [match.teamA, match.teamB].find((t) => t.members.some((m) => m.playerId === playerId));
 
+/**
+ * A match as a game shows it: its player's own (`state`), or one they look at (`page`), where the run is nothing to act on.
+ * What is hidden from them on the site is left out of both.
+ */
+export function viewOf(match: LoadedMatch, playerId: string, presence: Presence, looking = false): { match: NonNullable<State['match']>; run: State['run'] } {
+  const mine = teamIn(match, playerId);
+  const show = (p: { id: string; name: string; avatar: string | null }) => showIn(match, p);
   const format = parseFormat(match.format ?? match.tournament.defaultFormat);
   const ctx = buildPickBanContext(match, format);
   const plan = new Map(resolveMapPlan(ctx).map((p) => [p.poolMapId, p]));
   const step = currentStep(ctx);
   const actions = new Map(match.actions.map((a) => [a.poolMapId, a]));
   const played = new Map(match.maps.map((m) => [m.poolMapId, m]));
-  const scoring: Scoring = { mode: parseScoringMode(match.scoring), curve: parsePointsCurve(match.pointsCurve), replays: parseReplayCounting(match.replayCounting), doubleFails: match.doubleFailedRuns };
+  const scoring = scoringOf(match);
   const sides = [match.teamAId, match.teamBId] as [string, string];
   const wins = tallyMaps(match.maps.map((m) => ({ isTiebreaker: m.isTiebreaker, perfectAcc: null, attempts: m.attempts })), ...sides, scoring);
 
@@ -166,13 +165,13 @@ export async function buildState(playerId: string, presence: Presence, cache: Ma
     };
   });
 
-  // the open run, or the last one that ended, so a finished map does not blink away
+  // the player's own room: the open run. To look at: the newest that was not stopped, so a finished map does not blink away
   const runs = match.maps.flatMap((m) => m.modRuns.map((r) => ({ ...r, poolMapId: m.poolMapId })));
-  const current = runs.filter((r) => OPEN_PHASES.includes(r.phase as RunPhase)).sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())[0];
+  const current = runs.filter((r) => (looking ? r.phase !== 'stopped' : OPEN_PHASES.includes(r.phase as RunPhase))).sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())[0];
   let run: State['run'] = null;
   if (current) {
     const map = maps.find((m) => m.id === current.poolMapId)!;
-    const own = current.players.find((p) => p.playerId === playerId);
+    const own = looking ? undefined : current.players.find((p) => p.playerId === playerId);
     const phase = current.phase as RunPhase;
     const players = current.players.map((p) => ({
       id: p.playerId, name: show({ ...p.player, avatar: null }).name, teamId: p.teamIds[0]!, state: p.state as PlayerState,
@@ -194,7 +193,6 @@ export async function buildState(playerId: string, presence: Presence, cache: Ma
     players: t.members.filter((m) => m.available || match.state === 'COMPLETE').map((m) => show(m.player)).map((p) => ({ ...p, picture: pictureId('player', p.avatar) })),
   });
   return {
-    ...base,
     match: {
       id: match.id, name: match.name, state: match.state,
       scheduledAt: (match.scheduledAt ?? match.bracketNode?.scheduledAt)?.getTime() ?? null,
@@ -205,4 +203,27 @@ export async function buildState(playerId: string, presence: Presence, cache: Ma
     },
     run,
   };
+}
+
+/** Everything one player's game shows. */
+export async function buildState(playerId: string, presence: Presence, cache: MatchCache = new Map()): Promise<Omit<State, 'rev' | 'active'> | null> {
+  const [me, matchId, stopped] = await Promise.all([
+    prisma.player.findUnique({ where: { id: playerId }, include: { teamMembers: { where: { team: { playerPool: false, adHoc: false, division: { tournament: { modAllowed: true } } } }, orderBy: { createdAt: 'desc' }, include: { team: { include: { division: { include: { tournament: { select: { id: true, name: true } } } } } } } } } }),
+    matchOf(playerId),
+    prisma.modRunPlayer.findMany({ where: { playerId, run: { phase: 'stopped', endedAt: { gt: new Date(Date.now() - HOUR) } } }, select: { runId: true }, orderBy: { run: { createdAt: 'asc' } } }),
+  ]);
+  if (!me) return null;
+  const match = matchId ? await loadMatch(matchId, cache) : null;
+
+  const mine = match && teamIn(match, playerId);
+  const team = mine ?? me.teamMembers[0]?.team ?? null;
+  const base = {
+    type: 'state' as const,
+    you: { ...showIn(match, me), teamId: team?.id ?? null, teamName: team?.name ?? null, teamColor: team?.color ?? null },
+    event: match ? { id: match.tournament.id, name: match.tournament.name } : (me.teamMembers[0]?.team.division.tournament ?? null),
+    stopped: stopped.map((s) => s.runId),
+  };
+  if (!match) return { ...base, match: null, run: null };
+
+  return { ...base, ...viewOf(match, playerId, presence) };
 }

@@ -137,7 +137,16 @@ export async function deviceSeen(deviceId: string, game: Partial<Game> = {}): Pr
 }
 
 export async function unlinkDevice(deviceId: string): Promise<boolean> {
-  const { count } = await prisma.modDevice.updateMany({ where: { id: deviceId, unlinkedAt: null }, data: { unlinkedAt: new Date() } });
+  const { count } = await prisma.modDevice.updateMany({ where: { id: deviceId, unlinkedAt: null }, data: { unlinkedAt: new Date(), managedByUserId: null, managedAt: null } });
+  return count > 0;
+}
+
+/** Let one game run matches with this account's rights, or not any more. Only a game of the account's own player. */
+export async function setManaging(deviceId: string, userId: string, on: boolean): Promise<boolean> {
+  const { count } = await prisma.modDevice.updateMany({
+    where: { id: deviceId, unlinkedAt: null, player: { userId } },
+    data: on ? { managedByUserId: userId, managedAt: new Date() } : { managedByUserId: null, managedAt: null },
+  });
   return count > 0;
 }
 

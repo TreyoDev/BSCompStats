@@ -7,9 +7,9 @@ import { Redis } from 'ioredis';
 import { WebSocketServer, type WebSocket } from 'ws';
 import { prisma } from '@bscs/db';
 import {
-  advance, buildState, createLink, deviceInSong, deviceOf, deviceSeen, fromGame, keepModReplay, linkStatus, looksLikeDeviceKey, matchOf, MAX_REPLAY_BYTES,
-  MOD_CHANNEL, MOD_LIVE_CHANNEL, MOD_ONLINE_KEY, OLDEST_PROTOCOL, pictureFor, pictureRun, PROTOCOL, reconcile, recordProgress, recordResult, replayWanted, tryAgain,
-  unlinkDevice, useDevice, type Answer, type FromGame, type FromServer, type Game, type Hello, type Live, type MatchCache, type State,
+  advance, buildPage, buildState, createLink, deviceInSong, deviceOf, deviceSeen, fromGame, keepModReplay, linkStatus, lookersOf, looksLikeDeviceKey, matchOf, MAX_REPLAY_BYTES,
+  MOD_CHANNEL, MOD_LIVE_CHANNEL, MOD_ONLINE_KEY, OLDEST_PROTOCOL, PageCache, pictureFor, pictureRun, press, PROTOCOL, reconcile, recordProgress, recordResult, replayWanted, tryAgain,
+  unlinkDevice, useDevice, type Act, type Answer, type FromGame, type FromServer, type Game, type Hello, type Live, type LookAt, type MatchCache, type PictureSource, type State,
 } from '@bscs/mod';
 import { serveFile } from './files.js';
 import { servePicture } from './images.js';
@@ -34,6 +34,16 @@ const UPLOADING = 128 * 1024 * 1024;
 const VIEWERS = 50;
 /** Of those, for the keys of one user: nobody can take every place. */
 const VIEWERS_EACH = 5;
+/** Games that watch, beside those: they never take an overlay's place. */
+const WATCHING_GAMES = 100;
+/** A page that changes is sent again this often at most; opening one after another is answered this fast. */
+const PAGE_MS = 1000, PAGE_BEAT = 250, OPEN_MS = 200;
+/** An organiser's press is answered the same for this long, should it come again. */
+const PRESS_MS = 10 * 60_000;
+/** Presses of one game in ten seconds. */
+const PRESSES = 15;
+/** Pictures of the pages a game has had open, for when it asks for them. */
+const PAGE_PICTURES = 2000;
 /** A game with this much waiting to be sent does not read. It is let go, and gets everything when it comes back. */
 const UNREAD = 1024 * 1024;
 
@@ -63,6 +73,13 @@ interface Conn {
   /** The live picture it was asked for. */
   picture: Picture | null;
   /** Messages are handled one at a time, in the order they came. */
+  /** The page it has open: what it was last told of it, whether there may be news, and when it may be told again. */
+  look: { at: LookAt; told: string; stale: boolean; next: number } | null;
+  /** When a page was last read for it. */
+  pagedAt: number;
+  /** Its player is in the run that is on: their own match comes first, and no page is sent. */
+  ownRun: boolean;
+  pictures: Map<string, PictureSource>;
   queue: Promise<void>;
   waiting: number;
 }
@@ -74,6 +91,8 @@ export interface Options {
   filesDir: string;
   /** Where kept replays go. Without it none are taken in, and games keep theirs. */
   replays?: { dir: string; minFreeGb: number };
+  /** What this site calls itself, and its address as players know it. */
+  site?: { name: string; host: string };
   /** Whose pictures a game may have. Another one only in tests that show made-up matches. */
   pictureFor?: typeof pictureFor;
 }
@@ -83,6 +102,7 @@ export async function startServer(options: Options): Promise<{ port: number; sto
   const percents = new Map<string, number>();
   const lives = new Map<string, Live & { playerId: string; at: number }>();
   let stopping = false;
+  const site = options.site ?? { name: 'One Fifteen', host: 'bs.treyo.dev' };
 
   const pub = new Redis(options.redisUrl, { maxRetriesPerRequest: 1, enableOfflineQueue: false });
   const sub = new Redis(options.redisUrl, { maxRetriesPerRequest: null });
@@ -102,6 +122,7 @@ export async function startServer(options: Options): Promise<{ port: number; sto
   const presence = {
     isOnline: (playerId: string) => activeOf(playerId) !== undefined,
     percent: (runId: string, playerId: string) => percents.get(`${runId}:${playerId}`) ?? null,
+    hears: (deviceId: string | null) => linked().some((c) => c.active && c.device!.id === deviceId),
   };
 
   const pictures = new Pictures((p) => viewers.batch(p));
@@ -139,6 +160,8 @@ export async function startServer(options: Options): Promise<{ port: number; sto
         const cache: MatchCache = new Map();
         await Promise.all(linked().map((c) => sendState(c, cache)));
         await viewers.refresh(cache);
+        for (const c of conns) if (c.look) c.look.stale = true;
+        showPages();
       } while (again && !stopping);
     })()
       .catch((err) => log.error('could not send the current state', err))
@@ -150,6 +173,7 @@ export async function startServer(options: Options): Promise<{ port: number; sto
     const state = await buildState(c.device!.playerId, presence, cache);
     if (!state || !c.device) return;
     const full = { ...state, active: c.active };
+    c.ownRun = full.run?.mine === true;
     // a game that is not in use has nothing to do
     if (!c.active && full.run) full.run = { ...full.run, mine: false, enter: false };
     // held for a run that is not there any more (deleted, or over without them): nothing else would let them out
@@ -163,6 +187,97 @@ export async function startServer(options: Options): Promise<{ port: number; sto
     if (text === c.lastState) return;
     c.lastState = text;
     send(c, { ...full, rev: ++c.rev });
+  }
+
+  // ------------------------------------------------------------ pages: looking around
+
+  /** Nothing goes to a game in a song, or whose player's own map is on. What it has open waits. */
+  const mayLook = (c: Conn) => c.look !== null && c.device !== null && !c.held && !c.playing && !c.ownRun;
+  let paging = false;
+  let pageTimer: NodeJS.Timeout | undefined;
+  /** Send every open page that may have changed, all in one round as soon as one is due. */
+  function showPages(): void {
+    clearTimeout(pageTimer);
+    if (paging || stopping) return;
+    const due = [...conns].filter((c) => c.look?.stale && mayLook(c)).map((c) => c.look!.next);
+    if (due.length) pageTimer = setTimeout(() => void pageRound(), Math.max(0, Math.min(...due) - Date.now()));
+  }
+
+  async function pageRound(): Promise<void> {
+    paging = true;
+    const now = Date.now();
+    const due = [...conns].filter((c) => c.look?.stale && mayLook(c) && c.look.next <= now);
+    // on a common beat, so games that opened something at different moments share what is read from then on
+    const next = Math.ceil((now + PAGE_MS) / PAGE_BEAT) * PAGE_BEAT;
+    const looks = due.map((c) => ({ c, look: c.look! }));
+    for (const { c, look } of looks) {
+      c.pagedAt = now;
+      look.stale = false;
+      look.next = next;
+    }
+    try {
+      const cache = new PageCache();
+      const who = await lookersOf(due.map((c) => c.device!.id));
+      await Promise.all(looks.map(async ({ c, look }) => {
+        const looker = c.device && who.get(c.device.id);
+        if (!looker) return;
+        const { page, pictures } = await buildPage(looker, look.at, presence, cache);
+        // it opened something else, or went into a song, while this was read
+        if (c.look !== look) return;
+        if (!mayLook(c)) return void (look.stale = true);
+        const text = JSON.stringify(page);
+        if (text === look.told) return;
+        look.told = text;
+        for (const [id, source] of pictures) {
+          c.pictures.delete(id);
+          c.pictures.set(id, source);
+        }
+        for (const id of c.pictures.keys()) if (c.pictures.size > PAGE_PICTURES) c.pictures.delete(id);
+        send(c, { type: 'page', at: look.at, page });
+      }));
+    } catch (err) {
+      log.error('could not send the open pages', err);
+      for (const { look } of looks) look.stale = true;
+    } finally {
+      paging = false;
+      showPages();
+    }
+  }
+
+  function onLook(c: Conn, at: LookAt | null): void {
+    // the same page once more waits its second; another one is there at once, unless they come very fast
+    const same = c.look && JSON.stringify(c.look.at) === JSON.stringify(at);
+    c.look = at && { at, told: '', stale: true, next: same ? c.look!.next : c.pagedAt + OPEN_MS };
+    showPages();
+  }
+
+  // ------------------------------------------------------------ organisers' presses
+
+  const presses = new Map<string, { at: number; deviceId: string; done: Promise<{ ok: boolean; error: string | null }> }>();
+  /** Do what an organiser pressed, once. One at a time for each game: messages of a connection are, and a game has one. */
+  async function onAct(c: Conn, act: Act): Promise<void> {
+    const { id, playerId } = c.device!;
+    const key = `${id} ${act.id}`;
+    const now = Date.now();
+    for (const [k, p] of presses) if (now - p.at > PRESS_MS) presses.delete(k);
+    let pressed = presses.get(key);
+    if (!pressed) {
+      const refuse = (error: string) => send(c, { type: 'done', id: act.id, ok: false, error });
+      if (c.held || c.playing) return refuse('Not during a song.');
+      if ([...presses.values()].filter((p) => p.deviceId === id && now - p.at < 10_000).length >= PRESSES) return refuse('Too many presses at once. Wait a moment.');
+      const done = press(id, act, presence.hears).then(async (d) => {
+        log.info(`${act.action} from the game of player ${playerId}, match ${act.matchId}: ${d.ok ? `done as user ${d.userId}` : d.error}`);
+        return { ok: d.ok, error: d.ok ? null : d.error };
+      });
+      pressed = { at: now, deviceId: id, done };
+      presses.set(key, pressed);
+      // not known whether it was done: another try is another press
+      done.catch(() => presses.delete(key));
+      if ((await done).ok) tell(SITE_MATCH_CHANNEL, { matchId: act.matchId, at: Date.now() });
+    }
+    send(c, { type: 'done', id: act.id, ...(await pressed.done) });
+    await step();
+    await refresh();
   }
 
   // ------------------------------------------------------------ the live picture
@@ -194,7 +309,7 @@ export async function startServer(options: Options): Promise<{ port: number; sto
 
   async function onHello(c: Conn, msg: Hello): Promise<void> {
     if (msg.protocol < OLDEST_PROTOCOL) {
-      send(c, { type: 'update', message: 'This version of One Fifteen is too old for the tournament. Get the new one at bs.treyo.dev.' });
+      send(c, { type: 'update', message: `This version of One Fifteen is too old for the tournament. Get the new one at ${site.host}.` });
       c.ws.close(4000, 'too old');
       return;
     }
@@ -202,12 +317,16 @@ export async function startServer(options: Options): Promise<{ port: number; sto
       platform: msg.mod.platform, modVersion: msg.mod.version, gameVersion: msg.mod.gameVersion,
       reportedId: msg.account?.id ?? null, reportedName: msg.account?.name ?? null,
     };
-    send(c, { type: 'welcome', protocol: PROTOCOL, linked: c.device !== null, time: Date.now() });
+    c.protocol = msg.protocol;
+    send(c, {
+      // (a game from before 3 hears exactly what it always did)
+      type: 'welcome', protocol: msg.protocol >= 3 ? PROTOCOL : 2, linked: c.device !== null, time: Date.now(),
+      ...(msg.protocol >= 3 ? { site: { name: site.name.slice(0, 40), can: ['look', 'watch', 'manage'] } } : {}),
+    });
     if (!c.device) {
       if (c.hadKey) send(c, { type: 'unlinked' });
       return;
     }
-    c.protocol = msg.protocol;
     const { id, playerId } = c.device;
     await deviceSeen(id, c.game);
     // the same game on a new connection: the old one is dead, whether or not we have noticed
@@ -272,7 +391,13 @@ export async function startServer(options: Options): Promise<{ port: number; sto
     if (!c.device) return;
     const { id, playerId } = c.device;
 
+    if ((msg.type === 'look' || msg.type === 'act') && c.protocol < 3) return send(c, { type: 'error', message: 'That message could not be read.' });
+
     switch (msg.type) {
+      case 'look':
+        return onLook(c, msg.at);
+      case 'act':
+        return onAct(c, msg);
       case 'take':
         c.activeAt = (await useDevice(id)).activeAt!.getTime();
         await settle(playerId);
@@ -303,6 +428,7 @@ export async function startServer(options: Options): Promise<{ port: number; sto
         if (c.active && c.playing === msg.runId) viewers.live(playerId, msg);
         return;
       case 'result': {
+        if (c.playing === msg.runId) c.playing = null;
         // from whichever of the player's games: it is about the run, not about which game is in use now
         const ack = await recordResult(id, playerId, msg);
         send(c, { type: 'ack', id: msg.id, counted: ack.counted, reason: ack.reason });
@@ -346,6 +472,7 @@ export async function startServer(options: Options): Promise<{ port: number; sto
       } else send(c, { type: 'unlinked' });
       c.held = c.playing = c.picture = null;
       c.device = null;
+      c.look = null;
       c.hadKey = false;
       c.active = false;
       c.lastState = '';
@@ -376,7 +503,8 @@ export async function startServer(options: Options): Promise<{ port: number; sto
     const device = key && looksLikeDeviceKey(key) ? await deviceOf(key) : null;
     if (!device) return reply(401, { error: 'Link this game first.' });
     const picture = file[3];
-    const from = picture ? await (options.pictureFor ?? pictureFor)(device.playerId, picture) : null;
+    const opened = picture && [...conns].find((c) => c.device?.id === device.id)?.pictures.get(picture);
+    const from = picture ? opened || (await (options.pictureFor ?? pictureFor)(device.playerId, picture)) : null;
     const served = picture ? from && (await servePicture(options.filesDir, picture, from)) : await serveFile(options.filesDir, file[1] as 'maps' | 'covers', file[2]!);
     if (!served) return reply(404, { error: picture ? 'There is no such picture.' : 'That map could not be found.' });
     res.writeHead(200, { 'content-type': served.type, 'content-length': served.bytes, 'cache-control': 'private, max-age=86400' });
@@ -461,12 +589,23 @@ export async function startServer(options: Options): Promise<{ port: number; sto
     };
     if (path === '/mod/watch' && !stopping) {
       const tooMany = () => void socket.end('HTTP/1.1 429 Too Many Requests\r\n\r\n');
-      if (viewers.all.size >= VIEWERS) return tooMany();
+      const key = keyFrom(req);
+      if (key && looksLikeDeviceKey(key)) {
+        if (viewers.games() >= WATCHING_GAMES) return tooMany();
+        return void viewers.gameKey(key).then((by) => {
+          if (!by) socket.end('HTTP/1.1 401 Unauthorized\r\n\r\n');
+          else if (stopping) socket.destroy();
+          else if (by === 'in a song') socket.end('HTTP/1.1 409 Conflict\r\n\r\n');
+          else if (viewers.games(by.device.id) >= WATCHING_GAMES) tooMany();
+          else wss.handleUpgrade(req, socket, head, (ws) => viewers.add(ws, by));
+        }).catch(failed);
+      }
+      if (viewers.overlays() >= VIEWERS) return tooMany();
       return void viewerKey(req).then((by) => {
         if (!by) socket.end('HTTP/1.1 401 Unauthorized\r\n\r\n');
         else if (stopping) socket.destroy();
         // counted here, where nothing comes between this and taking the place
-        else if (viewers.all.size >= VIEWERS || viewers.of(by.userId) >= VIEWERS_EACH) tooMany();
+        else if (viewers.overlays() >= VIEWERS || viewers.of(by.userId) >= VIEWERS_EACH) tooMany();
         else wss.handleUpgrade(req, socket, head, (ws) => viewers.add(ws, by));
       }).catch(failed);
     }
@@ -481,7 +620,8 @@ export async function startServer(options: Options): Promise<{ port: number; sto
       wss.handleUpgrade(req, socket, head, (ws) => {
         const c: Conn = {
           ws, ip, device: found && { id: found.id, playerId: found.playerId }, known: false, hadKey: key !== null, game: null, link: null,
-          activeAt: found?.activeAt?.getTime() ?? 0, active: false, heard: Date.now(), rev: 0, lastState: '', lastCode: 0, protocol: 0, held: null, playing: null, begins: null, picture: null, queue: Promise.resolve(), waiting: 0,
+          activeAt: found?.activeAt?.getTime() ?? 0, active: false, heard: Date.now(), rev: 0, lastState: '', lastCode: 0, protocol: 0, held: null, playing: null, begins: null, picture: null,
+          look: null, pagedAt: 0, ownRun: false, pictures: new Map(), queue: Promise.resolve(), waiting: 0,
         };
         conns.add(c);
         ws.on('message', (raw, binary) => (binary ? onBatch(c, raw as Buffer) : onMessage(c, String(raw))));
@@ -590,6 +730,7 @@ export async function startServer(options: Options): Promise<{ port: number; sto
       stopping = true;
       clearInterval(everySecond);
       clearInterval(everyQuarter);
+      clearTimeout(pageTimer);
       for (const c of conns) c.ws.close(1012, 'restarting');
       viewers.close();
       await new Promise((r) => setTimeout(r, 100));

@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { WebSocket } from 'ws';
-import { BATCH_WINDOW, fromServer, replayAnswer, writePlayBatch, type FromServer, type PlayBatch, type PlayNumbers, type ReplayAnswer, type State } from '@bscs/mod';
+import { BATCH_WINDOW, fromServer, replayAnswer, writePlayBatch, type Act, type FromServer, type LookAt, type Page, type PlayBatch, type PlayNumbers, type ReplayAnswer, type State } from '@bscs/mod';
 import type { Replay } from './replay.js';
 
 /**
@@ -51,8 +51,16 @@ export class FakeGame {
   /** A real player's replay: its song has their picture, numbers and result, and their replay is what it sends. */
   real: Replay | null = null;
   autoReconnect = true;
-  /** 1: a mod from before the live picture and replays. */
-  protocol = 2;
+  /** 1: a mod from before the live picture and replays; 2: before looking around. */
+  protocol = 3;
+  /** What the site says it is and has; null on one from before 3. */
+  site: { name: string; can: string[] } | null = null;
+  /** What is open besides its own match, and the newest page of that. */
+  at: LookAt | null = null;
+  page: Page | null = null;
+  /** When each page came. */
+  pages: Array<{ at: number; page: Page }> = [];
+  private waiting = new Map<string, (d: { ok: boolean; error: string | null }) => void>();
   /** The live picture of the song it is in or was in last: every batch of it, in memory. */
   picture: { runId: string; batches: Uint8Array[] } | null = null;
   /** Real ones close a batch every 250 ms; songs here are short. */
@@ -115,6 +123,7 @@ export class FakeGame {
     this.loaded = null;
     this.song = null;
     this.state = null;
+    this.at = this.page = null;
     this.fresh = true;
   }
 
@@ -144,6 +153,19 @@ export class FakeGame {
       this.ws?.close();
     }
     if (m.type === 'unlinked') this.disk.key = null;
+    if (m.type === 'welcome') {
+      this.site = m.site ?? null;
+      if (this.at && m.linked && this.site?.can.includes('look')) this.say({ type: 'look', at: this.at });
+    }
+    // one for something it has left again is nothing to it
+    if (m.type === 'page' && JSON.stringify(m.at) === JSON.stringify(this.at)) {
+      this.page = m.page;
+      this.pages.push({ at: Date.now(), page: m.page });
+    }
+    if (m.type === 'done') {
+      this.waiting.get(m.id)?.(m);
+      this.waiting.delete(m.id);
+    }
     if (m.type === 'ack') {
       this.disk.unsent = this.disk.unsent.filter((r) => r.id !== m.id);
       if (this.uploads) void this.sendReplays();
@@ -158,8 +180,36 @@ export class FakeGame {
     }
     if (m.type === 'state') {
       this.state = m;
-      this.act();
+      // its own match comes first: whatever is open closes
+      if (m.run?.mine && this.at) this.look(null);
+      this.follow();
     }
+  }
+
+  /** Open something, or nothing. */
+  look(at: LookAt | null) {
+    this.at = at;
+    this.page = null;
+    if (this.site?.can.includes('look')) this.say({ type: 'look', at });
+  }
+
+  /** Press a button of the open match page, as an organiser would: the first of this kind, or the one for this map or run. */
+  act(action: Act['action'], on?: string): Promise<{ ok: boolean; error: string | null }> {
+    const { page } = this;
+    const manage = page?.page === 'match' ? page.manage : null;
+    const button = manage?.can.find((b) => b.action === action && (!on || b.mapId === on || b.runId === on));
+    if (page?.page !== 'match' || !button) throw new Error(`no button "${action}": ${manage ? manage.can.map((b) => b.action).join(', ') : 'none at all'}`);
+    return this.press({
+      type: 'act', id: randomUUID(), matchId: page.match.id, action, ...(button.mapId ? { mapId: button.mapId } : {}), ...(button.runId ? { runId: button.runId } : {}),
+      ...(action === 'pick' || action === 'ban' || action === 'undo' ? { after: manage!.after } : {}),
+    } as Act);
+  }
+  /** The message itself, whatever the page says. */
+  press(act: Act): Promise<{ ok: boolean; error: string | null }> {
+    return new Promise((resolve) => {
+      this.waiting.set(act.id, resolve);
+      this.say(act);
+    });
   }
 
   private sendPicture() {
@@ -232,7 +282,7 @@ export class FakeGame {
   }
 
   /** Everything the game does follows from the newest state alone. */
-  private act() {
+  private follow() {
     const s = this.state!;
     if (this.song && s.stopped.includes(this.song.runId)) this.end('stopped');
     const run = s.run;
@@ -250,7 +300,7 @@ export class FakeGame {
       this.after(this.loadMs, () => {
         this.loaded = run.id;
         this.progress(run.id, 'loaded');
-        this.act();
+        this.follow();
       });
       return;
     }

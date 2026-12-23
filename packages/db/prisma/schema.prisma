@@ -44,7 +44,8 @@ model User {
   actionsPerformed   MatchAction[]      @relation("ActingUser")
   actionsOnBehalfOf  MatchAction[]      @relation("OnBehalfOfUser")
   mapStartsRequested MatchMap[]         @relation("StartRequestedBy")
-  modDevicesLinked   ModDevice[]
+  modDevicesLinked   ModDevice[]        @relation("ModDeviceLinkedBy")
+  modDevicesManaging ModDevice[]        @relation("ModDeviceManagedBy")
   modLinksRequested  ModLink[]          @relation("ModLinkRequestedBy")
   modLinksClaimed    ModLink[]          @relation("ModLinkClaimedBy")
   modRunsStarted     ModRun[]
@@ -1372,7 +1373,13 @@ model ModDevice {
 
   /// Who linked it: the player's own account, or an organiser.
   linkedById String?
-  linkedBy   User?   @relation(fields: [linkedById], references: [id], onDelete: SetNull)
+  linkedBy   User?   @relation("ModDeviceLinkedBy", fields: [linkedById], references: [id], onDelete: SetNull)
+
+  /// This game may run matches with this account's rights: set by the account's own person, for a game of their own
+  /// player, and by nobody else. Counts only while the player is still that account's. See packages/mod manage.ts.
+  managedByUserId String?
+  managedBy       User?     @relation("ModDeviceManagedBy", fields: [managedByUserId], references: [id], onDelete: SetNull)
+  managedAt       DateTime?
 
   createdAt   DateTime  @default(now())
   /// Null until the game has used its key: it may never have received it.

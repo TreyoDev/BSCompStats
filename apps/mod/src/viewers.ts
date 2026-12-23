@@ -3,11 +3,11 @@ import type { WebSocket } from 'ws';
 import { apiKeyFromHeaders, hashApiKey } from '@bscs/core';
 import { can, type Actor } from '@bscs/core/match';
 import { prisma } from '@bscs/db';
-import { fromViewer, watchedRun, type Live, type MatchCache, type Presence, type ToViewer } from '@bscs/mod';
+import { deviceOf, fromViewer, lookersOf, maySee, playersInSong, watchedRun, type Live, type MatchCache, type Presence, type ToViewer } from '@bscs/mod';
 import type { Picture, Pictures } from './live.js';
 
 /**
- * Who watches: an overlay's server, with a site API key. PROTOCOL.md, "Viewers".
+ * Who watches: an overlay's server, with a site API key, or a game, with its own. PROTOCOL.md, "Viewers".
  *
  * A viewer never holds up a game or another viewer: everything for it is
  * already in memory, and it gets more only when it has taken what it was sent.
@@ -19,8 +19,13 @@ const UNREAD = 2 * 1024 * 1024;
 interface Viewer {
   ws: WebSocket;
   key: string;
-  userId: string;
+  /** Whose API key it is. A game has none. */
+  userId: string | null;
+  /** The game it is. */
+  device: { id: string; playerId: string } | null;
   heard: number;
+  /** Batches too, not only the numbers. */
+  picture: boolean;
   matchId: string | null;
   run: Extract<ToViewer, { type: 'watching' }>['run'];
   told: string;
@@ -50,6 +55,16 @@ async function mayWatch(key: string, matchId?: string): Promise<string | null> {
   return can(actor, 'VIEW', { isPublic: match.tournament.isPublic }) ? k.user.id : null;
 }
 
+/** The same for a game: it may watch what it could open the page of. */
+async function gameMayWatch(key: string, matchId?: string): Promise<boolean> {
+  const device = await deviceOf(key);
+  if (!device) return false;
+  if (!matchId) return true;
+  const who = (await lookersOf([device.id])).get(device.id);
+  return who !== undefined && maySee(who, matchId);
+}
+const mayStill = async (v: Pick<Viewer, 'key' | 'device'>, matchId?: string): Promise<boolean> => (v.device ? gameMayWatch(v.key, matchId) : (await mayWatch(v.key, matchId)) !== null);
+
 /** The API key of a request to watch and whose it is, when it is a good one. */
 export async function viewerKey(req: IncomingMessage): Promise<{ key: string; userId: string } | null> {
   const key = apiKeyFromHeaders({ get: (name) => (req.headers[name] as string | undefined) ?? null });
@@ -69,8 +84,29 @@ export class Viewers {
     return [...this.all].filter((v) => v.userId === userId).length;
   }
 
-  add(ws: WebSocket, by: { key: string; userId: string }): void {
-    const v: Viewer = { ws, ...by, heard: Date.now(), matchId: null, run: null, told: '', next: new Map(), full: false, checked: Date.now(), queue: Promise.resolve(), waiting: 0 };
+  overlays(): number {
+    return [...this.all].filter((v) => !v.device).length;
+  }
+  /** Games that watch, this one aside: it has one place, and takes it again when it comes back. */
+  games(except?: string): number {
+    return [...this.all].filter((v) => v.device && v.device.id !== except).length;
+  }
+
+  /** The game with this key, when it may watch at all. Not while its player is in a song: nothing may come beside that. */
+  async gameKey(key: string): Promise<{ key: string; userId: null; device: { id: string; playerId: string } } | 'in a song' | null> {
+    const device = await deviceOf(key);
+    if (!device) return null;
+    if ((await playersInSong([device.playerId])).size) return 'in a song';
+    return { key, userId: null, device: { id: device.id, playerId: device.playerId } };
+  }
+
+  add(ws: WebSocket, by: { key: string; userId: string | null; device?: Viewer['device'] }): void {
+    for (const old of this.all) {
+      if (!by.device || old.device?.id !== by.device.id) continue;
+      this.all.delete(old);
+      old.ws.close(4001, 'connected again');
+    }
+    const v: Viewer = { ws, device: null, ...by, picture: true, heard: Date.now(), matchId: null, run: null, told: '', next: new Map(), full: false, checked: Date.now(), queue: Promise.resolve(), waiting: 0 };
     this.all.add(v);
     ws.on('error', () => {});
     ws.on('close', () => this.all.delete(v));
@@ -93,12 +129,13 @@ export class Viewers {
     }
     if (msg.type === 'ping') return this.say(v, { type: 'pong', t: msg.t, time: Date.now() });
     if (v.waiting > 20) return void v.ws.close(1008, 'too many messages');
-    const { matchId, have } = msg;
+    const { matchId, have, picture = true } = msg;
     v.waiting++;
     v.queue = v.queue
       .then(async () => {
-        if (!(await mayWatch(v.key, matchId))) return this.say(v, { type: 'error', message: 'There is no such match, or this key may not see it.' });
+        if (!(await mayStill(v, matchId))) return this.say(v, { type: 'error', message: 'There is no such match, or this key may not see it.' });
         v.matchId = matchId;
+        v.picture = picture;
         v.checked = Date.now();
         v.told = '';
         v.run = null;
@@ -114,6 +151,13 @@ export class Viewers {
 
   /** Which run to show may have changed for any of them. */
   async refresh(cache: MatchCache): Promise<void> {
+    const games = [...this.all].filter((v) => v.device);
+    const busy = await playersInSong(games.map((v) => v.device!.playerId));
+    for (const v of games) {
+      if (!busy.has(v.device!.playerId)) continue;
+      this.all.delete(v);
+      v.ws.close(4002, 'in a song');
+    }
     await Promise.all([...this.all].map((v) => this.update(v, cache)));
   }
 
@@ -140,7 +184,7 @@ export class Viewers {
 
   /** Send a viewer what it lacks, a batch of each player in turn, for as long as its connection takes it. */
   private pump(v: Viewer): void {
-    if (!v.run || v.full) return;
+    if (!v.run || v.full || !v.picture) return;
     const pictures = v.run.players.flatMap((p) => this.pictures.get(v.run!.id, p.id) ?? []);
     for (let sent = true; sent; ) {
       sent = false;
@@ -198,7 +242,7 @@ export class Viewers {
       if (now - v.heard > silentMs) v.ws.terminate();
       if (now - v.checked < 60_000) continue;
       v.checked = now;
-      mayWatch(v.key, v.matchId ?? undefined).then((good) => { if (!good) v.ws.close(4003, 'this key may not see that'); }, (err) => this.onError('could not look a key up again', err));
+      mayStill(v, v.matchId ?? undefined).then((good) => { if (!good) v.ws.close(4003, 'this key may not see that'); }, (err) => this.onError('could not look a key up again', err));
     }
   }
 

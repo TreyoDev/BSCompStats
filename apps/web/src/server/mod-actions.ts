@@ -3,12 +3,12 @@
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { prisma } from '@bscs/db';
-import { approveRequest, claimLink, loadMap, NOT_ALLOWED, requestLink, startRun, stopRun, unlinkDevice, type LinkOutcome, type Outcome } from '@bscs/mod';
+import { approveRequest, claimLink, loadMap, NOT_ALLOWED, requestLink, setManaging, startRun, stopRun, unlinkDevice, type LinkOutcome, type Outcome } from '@bscs/mod';
 import { announceMatchChange, getPublisher } from '@/lib/redis';
 import { onlineGames, pokeGames as poke } from './mod';
 import { can } from './match-helpers';
 import { failBack } from './form-errors';
-import { currentUser, getActor, realUser } from './session';
+import { currentUser, getActor, realUser, viewingAs } from './session';
 
 /** The One Fifteen mod: tying a game to a player, and running a map in everyone's game. */
 
@@ -54,6 +54,20 @@ export async function unlinkMyGame(formData: FormData): Promise<void> {
   if (device) await unlinkDevice(device.id);
   await poke();
   revalidatePath('/account/game');
+}
+
+/**
+ * Let one of your own games run matches with your rights, or stop that. Only the person signed in can: neither an organiser
+ * who linked the game nor a site admin looking at the site as someone else.
+ */
+export async function setGameManages(formData: FormData): Promise<void> {
+  const back = '/account/game';
+  const user = await currentUser();
+  if (!user) redirect('/signin');
+  if (await viewingAs()) failBack(back, 'Only they can change this, not someone viewing the site as them.');
+  if (!(await setManaging(String(formData.get('deviceId')), user.id, formData.get('on') === 'true'))) failBack(back, 'That game is not linked to you any more.');
+  await poke();
+  revalidatePath(back);
 }
 
 // ---- an organiser, for a player on a team of their tournament

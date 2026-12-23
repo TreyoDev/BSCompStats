@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { afterAll, afterEach, beforeAll, beforeEach } from 'vitest';
 import { Redis } from 'ioredis';
 import { prisma } from '@bscs/db';
-import { MOD_CHANNEL, newDeviceKey, pictureFor, sha256 } from '@bscs/mod';
+import { MOD_CHANNEL, newDeviceKey, pictureFor, setManaging, sha256 } from '@bscs/mod';
 import { startServer } from '../src/server.js';
 import { FakeGame, until } from './fake-game.js';
 import { makeGame } from './sim-game.js';
@@ -44,6 +44,18 @@ export async function device(playerId: string) {
   const d = await prisma.modDevice.create({ data: { playerId, keyHash: sha256(key), platform: 'pc', modVersion: '0', gameVersion: '0' } });
   return { id: d.id, key };
 }
+/** A game its player's own account lets run matches. The account is the player's from then on, and what it may do is its own. */
+export async function managingGame(playerId: string, userId: string, name = playerId) {
+  await prisma.player.update({ where: { id: playerId }, data: { userId } });
+  const d = await device(playerId);
+  if (!(await setManaging(d.id, userId, true))) throw new Error('not theirs');
+  return { id: d.id, key: d.key, game: game(d.key, name).connect() };
+}
+/** Press a button, which has to work. */
+export const pressed = async (done: Promise<{ ok: boolean; error: string | null }>) => {
+  const d = await done;
+  if (!d.ok) throw new Error(d.error ?? 'refused');
+};
 export const linkedGame = async (playerId: string, name = playerId) => game((await device(playerId)).key, name).connect();
 export const inState = (g: FakeGame, what: string, check: (s: NonNullable<FakeGame['state']>) => unknown) => until(what, () => g.state && check(g.state));
 export const run = (id: string) => prisma.modRun.findUniqueOrThrow({ where: { id }, include: { players: true } });

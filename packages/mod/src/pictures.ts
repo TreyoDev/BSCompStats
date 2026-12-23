@@ -2,8 +2,8 @@ import { prisma } from '@bscs/db';
 import { sha256 } from './secrets.js';
 import { matchOf } from './state.js';
 
-/** A team's logo or a player's picture, and where the site has it: "/api/img/<Upload id>", "msu", or an address elsewhere. */
-export interface PictureSource { kind: 'team' | 'player'; source: string }
+/** A team's logo, a player's picture or the cover a tournament is shown with, and where the site has it: "/api/img/<Upload id>", "msu", or an address elsewhere. */
+export interface PictureSource { kind: 'team' | 'player' | 'cover'; source: string }
 
 /** What a picture is called in `state` and at GET /mod/pictures/<id>. It says nothing about where it comes from, and a new picture has a new one. */
 export const pictureId = (kind: PictureSource['kind'], source: string | null | undefined): string | null => (source ? sha256(`${kind} ${source}`).slice(0, 32) : null);

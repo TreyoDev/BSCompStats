@@ -6,21 +6,17 @@ import { parseTaMode } from '@/lib/ta-mode';
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { prisma, Prisma } from '@bscs/db';
-import { mapInGame, OPEN_PHASES, stopWaiting } from '@bscs/mod';
+import { closeScores, loadForStep, mapInGame, mayClose, NO_START, OPEN_PHASES, pickOrBan, reopenScores, stopWaiting, undoLast } from '@bscs/mod';
 import {
   assertCan,
   can,
   canOverrideViolations,
   parseFormat,
-  prepareAction,
-  PickBanError,
-  resolveMapPlan,
   validateLineups,
   isCaptainOf,
   isStaff,
   type LineupInput,
 } from './match-helpers';
-import { buildPickBanContext } from './matches';
 import { getActor, realUser } from './session';
 import { failBack } from './form-errors';
 import { announceMatchChange } from '@/lib/redis';
@@ -101,73 +97,12 @@ export async function submitPickBan(formData: FormData): Promise<void> {
     throw new Error(match.taMode ? TA_PICKS : 'It is not your place to make this pick.');
   }
 
-  const format = parseFormat(match.format ?? match.tournament.defaultFormat);
-  const ctx = buildPickBanContext(match, format);
-
-  // Out of turn, already used, or finished. Almost always a tab that is a
-  // step behind - the other captain just acted - so the honest response is to
-  // show the match as it now stands, not an error page.
-  let action: ReturnType<typeof prepareAction>;
-  try {
-    action = prepareAction(ctx, { teamId, poolMapId });
-  } catch (err) {
-    if (!(err instanceof PickBanError)) throw err;
-    await matchChanged(match.tournament.slug, matchId);
-    return;
-  }
-
-  const actingForSomeoneElse = !isCaptainOf(actor, teamId);
-  const captainSeat = actingForSomeoneElse
-    ? await prisma.teamMember.findFirst({
-        where: { teamId, role: 'CAPTAIN', player: { userId: { not: null } } },
-        orderBy: { order: 'asc' },
-        select: { player: { select: { userId: true } } },
-      })
-    : null;
-
-  // (matchId, seq) is unique - that is what stops two captains both taking
-  // the same step. An undone action still holds its seq as a tombstone, so it
-  // has to make way before the step can be retaken, or the insert collides.
   // While an admin is viewing as someone, the record should still say who was
   // really at the keyboard.
-  const operator = (await realUser())?.id ?? actor.userId;
-
-  try {
-    await prisma.$transaction([
-      // Checked again as it is written, and the match row held: a match completed between the read above and this
-      // write takes no pick or ban (the update finds no row: P2025).
-      prisma.match.update({
-        where: { id: matchId, state: { not: 'COMPLETE' } },
-        data: { updatedAt: new Date() },
-        select: { id: true },
-      }),
-      prisma.matchAction.deleteMany({
-        where: { matchId, seq: action.seq, undoneAt: { not: null } },
-      }),
-      prisma.matchAction.create({
-        data: {
-          matchId,
-          seq: action.seq,
-          type: action.type,
-          teamId: action.teamId,
-          poolMapId: action.poolMapId,
-          actingUserId: operator,
-          // Recorded so the timeline reads honestly when an organiser stands in.
-          onBehalfOfUserId: captainSeat?.player.userId ?? actor.userId,
-        },
-      }),
-    ]);
-  } catch (err) {
-    // The unique (matchId, seq) did its job: someone else took this step a
-    // moment earlier (P2002). Or the match was completed meanwhile (P2025).
-    // Same answer as a stale tab.
-    const code = (err as { code?: string }).code;
-    if (code !== 'P2002' && code !== 'P2025') throw err;
-    await matchChanged(match.tournament.slug, matchId);
-    return;
-  }
-
-  await materializeMaps(matchId);
+  const operatorId = (await realUser())?.id ?? actor.userId;
+  // Refused, it is a tab that is a step behind - the other captain just acted -
+  // so the honest response is to show the match as it now stands, not an error page.
+  await pickOrBan(match, { teamId, poolMapId }, { actor, operatorId });
   await matchChanged(match.tournament.slug, matchId);
 }
 
@@ -178,48 +113,11 @@ export async function undoLastAction(formData: FormData): Promise<void> {
   if (!actor) throw new Error('Sign in first.');
   assertCan(actor, 'UNDO_ACTION');
 
-  // Undoing under a final result would delete the maps that justify it while
-  // leaving the winner in place. Reopen the match first.
-  if (match.state === 'COMPLETE') return;
-
-  const last = await prisma.matchAction.findFirst({
-    where: { matchId, undoneAt: null },
-    orderBy: { seq: 'desc' },
-  });
-  if (!last) return;
-
-  // Taking back a pick takes its map off the card, with its lineups and scores. One press must not wipe a map that
-  // has been played (or is being played): it happened to the map just finished, whose pick is the "last" one while
-  // the next team is choosing.
-  // Nor one that is up in the players' games: a run goes with its map, and they would be left in a song nobody can start
-  // or stop. (The tiebreaker too: any step taken back can take it off the card.)
-  const inGame = await prisma.modRun.count({
-    where: { phase: { in: OPEN_PHASES }, matchMap: { matchId, OR: [{ poolMapId: last.poolMapId }, { isTiebreaker: true }] } },
-  });
-  if (inGame) failBack(`/t/${match.tournament.slug}/match/${matchId}`, 'That map is loaded in the players\' games. Stop it there first, then undo.');
-  if (last.type === 'PICK') {
-    const picked = await prisma.matchMap.findFirst({
-      where: { matchId, poolMapId: last.poolMapId },
-      select: { startRequestedAt: true, _count: { select: { attempts: true } } },
-    });
-    if (picked && (picked._count.attempts > 0 || picked.startRequestedAt)) {
-      failBack(
-        `/t/${match.tournament.slug}/match/${matchId}`,
-        picked._count.attempts > 0
-          ? 'The last pick has been played: undoing it would delete that map and its scores. To play it over, restart the map or call a replay instead.'
-          : 'The last pick is being started in TournamentAssistant: cancel that first.',
-      );
-    }
+  const done = await undoLast(match);
+  if (!done.ok) {
+    if (done.stale) return;
+    failBack(`/t/${match.tournament.slug}/match/${matchId}`, done.error);
   }
-
-  // Tombstoned rather than deleted, so a step that was taken back stays on
-  // record until someone retakes it (see submitPickBan).
-  await prisma.matchAction.update({
-    where: { id: last.id },
-    data: { undoneAt: new Date() },
-  });
-
-  await materializeMaps(matchId);
   await matchChanged(match.tournament.slug, matchId);
 }
 
@@ -590,109 +488,8 @@ export async function cancelReplay(formData: FormData): Promise<void> {
   await matchChanged(match.tournament.slug, matchId);
 }
 
-/** Write the MatchMap rows implied by the current pick/ban state. */
-async function materializeMaps(matchId: string): Promise<void> {
-  const match = await loadForMutation(matchId);
-  const format = parseFormat(match.format ?? match.tournament.defaultFormat);
-  const plan = resolveMapPlan(buildPickBanContext(match, format));
-
-  // An undo can shorten the plan, so anything no longer in it goes - along with
-  // its lineups, which were chosen for a map that is not being played.
-  await prisma.matchMap.deleteMany({
-    where: { matchId, poolMapId: { notIn: plan.map((p) => p.poolMapId) } },
-  });
-
-  const current = new Map(
-    (await prisma.matchMap.findMany({ where: { matchId }, select: { order: true, poolMapId: true } })).map((m) => [
-      m.order,
-      m.poolMapId,
-    ]),
-  );
-  for (const entry of plan) {
-    // An undo and a different pick put another map in a slot: its run opens now.
-    const replaced = current.has(entry.order) && current.get(entry.order) !== entry.poolMapId;
-    await prisma.matchMap.upsert({
-      where: { matchId_order: { matchId, order: entry.order } },
-      create: {
-        matchId,
-        order: entry.order,
-        poolMapId: entry.poolMapId,
-        isTiebreaker: entry.isTiebreaker,
-        pickedById: entry.pickedByTeamId,
-      },
-      update: {
-        poolMapId: entry.poolMapId,
-        isTiebreaker: entry.isTiebreaker,
-        pickedById: entry.pickedByTeamId,
-        // ...and any TA start asked for the map that was there is not for this one.
-        ...(replaced ? { runOpenedAt: new Date(), scoresClosedAt: null, ...NO_START } : {}),
-      },
-    });
-  }
-
-  await fillForcedLineups(matchId, [match.teamAId, match.teamBId], format.playersPerMap);
-
-  const complete = plan.length >= format.pickBanSequence.filter((s) => s.action === 'PICK').length;
-  // Both directions: an undo that reopens pick/ban has to say so.
-  await prisma.match.updateMany({
-    where: { id: matchId, state: complete ? 'PICKBAN' : 'PLAYING' },
-    data: { state: complete ? 'PLAYING' : 'PICKBAN' },
-  });
-}
-
-/**
- * A team with exactly as many players as a map needs has nothing to choose:
- * everyone plays every map. Their lineups are set as each map is picked, so
- * nobody has to click through a choice that is not one.
- */
-async function fillForcedLineups(matchId: string, teamIds: string[], playersPerMap: number): Promise<void> {
-  const [maps, rosters] = await Promise.all([
-    prisma.matchMap.findMany({ where: { matchId }, select: { id: true, lineups: { select: { teamId: true } } } }),
-    prisma.teamMember.findMany({
-      where: { teamId: { in: teamIds }, available: true },
-      orderBy: { order: 'asc' },
-      select: { teamId: true, playerId: true },
-    }),
-  ]);
-  for (const teamId of teamIds) {
-    const players = rosters.filter((r) => r.teamId === teamId).map((r) => r.playerId);
-    if (players.length !== playersPerMap) continue;
-    for (const map of maps) {
-      if (map.lineups.some((l) => l.teamId === teamId)) continue;
-      await prisma.lineup.create({
-        data: {
-          matchMapId: map.id,
-          teamId,
-          slots: { create: players.map((playerId, slot) => ({ playerId, slot })) },
-        },
-      });
-    }
-  }
-}
-
 async function loadForMutation(matchId: string) {
-  const match = await prisma.match.findUnique({
-    where: { id: matchId },
-    include: {
-      tournament: {
-        select: {
-          slug: true,
-          defaultFormat: true,
-          captainsEnterScores: true,
-          captainsPullScores: true,
-          perfectFromBeatLeader: true,
-        },
-      },
-      pool: { select: { maps: { orderBy: { order: 'asc' }, select: { id: true, isTiebreaker: true } } } },
-      actions: {
-        where: { undoneAt: null },
-        orderBy: { seq: 'asc' },
-        select: { seq: true, type: true, teamId: true, poolMapId: true },
-      },
-      // Which picked maps are finished: play-each-pick holds the next step until they are.
-      maps: { select: { poolMapId: true, scoresClosedAt: true, isTiebreaker: true } },
-    },
-  });
+  const match = await loadForStep(matchId);
   if (!match) throw new Error('Match not found.');
   return match;
 }
@@ -1017,23 +814,10 @@ export async function closeMapScores(formData: FormData): Promise<void> {
   const match = await loadForMutation(matchId);
   const actor = await getActor(match.tournamentId);
   if (!actor) throw new Error('Sign in first.');
-  const context = {
-    captainsPullScores: match.tournament.captainsPullScores,
-    captainsEnterScores: match.tournament.captainsEnterScores,
-    matchTeamIds: [match.teamAId, match.teamBId],
-  };
-  const mayFill =
-    can(actor, 'PULL_SCORES', context) ||
-    [match.teamAId, match.teamBId].some((teamId) => can(actor, 'ENTER_SCORE', { ...context, teamId }));
-  if (!mayFill) throw new Error('You cannot close these scores.');
-  // A map nobody has a score on is closed by the organisers only (it then counts as played, with no winner).
-  if (!can(actor, 'MANAGE_TOURNAMENT') && (await prisma.matchMapAttempt.count({ where: { matchMapId } })) === 0) {
-    failBack(`/t/${match.tournament.slug}/match/${matchId}`, 'This map has no scores yet: only an organiser can close it.');
-  }
-  await prisma.matchMap.updateMany({
-    where: { id: matchMapId, matchId, scoresClosedAt: null },
-    data: { scoresClosedAt: new Date() },
-  });
+  const may = mayClose(actor, match);
+  if (!may) throw new Error('You cannot close these scores.');
+  const done = await closeScores(matchId, matchMapId, may);
+  if (!done.ok && !done.stale) failBack(`/t/${match.tournament.slug}/match/${matchId}`, done.error);
   await matchChanged(match.tournament.slug, matchId);
 }
 
@@ -1045,8 +829,8 @@ export async function reopenMapScores(formData: FormData): Promise<void> {
   const actor = await getActor(match.tournamentId);
   if (!actor) throw new Error('Sign in first.');
   assertCan(actor, 'UNDO_ACTION');
-  if (match.state === 'COMPLETE') failBack(`/t/${match.tournament.slug}/match/${matchId}`, 'Reopen the match first.');
-  await prisma.matchMap.updateMany({ where: { id: matchMapId, matchId }, data: { scoresClosedAt: null } });
+  const done = await reopenScores(match, matchMapId);
+  if (!done.ok) failBack(`/t/${match.tournament.slug}/match/${matchId}`, done.error);
   await matchChanged(match.tournament.slug, matchId);
 }
 
@@ -1068,7 +852,6 @@ const TA_PICKS =
 const TA_NO_PULL =
   'This match runs through TournamentAssistant: its scores come from TA, not BeatLeader. An organiser can type them in if TA did not report them.';
 
-/** Clears a start request and whatever was said about it. */
 /** Is this map's start, in TournamentAssistant or in the mod, under way? "playing": in the song; "loading": asked for, loading or ready. */
 async function underWay(matchMapId: string): Promise<'playing' | 'loading' | null> {
   const inMod = await mapInGame(matchMapId);
@@ -1079,8 +862,6 @@ async function underWay(matchMapId: string): Promise<'playing' | 'loading' | nul
   if (phase === 'playing') return 'playing';
   return phase === 'finished' || phase === 'error' ? inMod : 'loading';
 }
-
-const NO_START = { startRequestedAt: null, startRequestedById: null, playRequestedAt: null, taStatus: Prisma.DbNull };
 
 /** A TA step's outcome. `status` is the HTTP status the API answers a refusal with. */
 export type TaOutcome = { ok: true } | TaRefusal;

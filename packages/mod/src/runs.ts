@@ -51,6 +51,49 @@ async function stopWithin(tx: Tx, runId: string): Promise<void> {
   await tx.modRunPlayer.updateMany({ where: { runId, counted: true }, data: { counted: false, notCounted: 'An organiser stopped this map.' } });
 }
 
+/** What decides whether a map can be loaded, as the database has it. */
+export interface Loadable {
+  scoresClosedAt: Date | null;
+  replayCalledByTeamIds: string[];
+  lineups: Array<{ teamId: string; slots: Array<{ playerId: string }> }>;
+  modRuns: Array<{ id: string; attempt: number; phase: string; createdAt: Date; endedAt: Date | null }>;
+  attempts: Array<{ attempt: number; source: string; createdAt: Date }>;
+}
+const isOpen = (r: { phase: string }) => (OPEN_PHASES as string[]).includes(r.phase);
+/** Runs a restart puts an end to: those of this go, and any still open. */
+const currentRuns = <R extends Loadable['modRuns'][number]>(map: { replayCalledByTeamIds: string[]; modRuns: R[] }): R[] =>
+  map.modRuns.filter((r) => r.phase !== 'stopped' && (r.attempt === 1 + map.replayCalledByTeamIds.length || isOpen(r)));
+
+/** Why this map cannot be loaded (or, with `restart`, played again) now. Null: it can, unless one of its players is busy (`busyPlayer`). */
+export function whyNotLoad(map: Loadable, match: { state: string; teamAId: string; teamBId: string; tournament: { modAllowed: boolean } }, restart: boolean): string | null {
+  if (!match.tournament.modAllowed) return NOT_ALLOWED;
+  if (match.state === 'COMPLETE') return 'This match is complete.';
+  if (map.scoresClosedAt) return "This map's scores are final. Reopen them to play it again.";
+  if (!restart) {
+    const attempt = 1 + map.replayCalledByTeamIds.length;
+    const current = currentRuns(map);
+    if (current.some(isOpen)) return 'This map is already loaded for the players.';
+    if (current.length) return 'This map has been played. Restart it to play it again.';
+    // Scores a stopped start left behind (typed in, or final when it was stopped): those players would play the whole map
+    // and find it does not count. One TournamentAssistant reported is different: someone may be playing it there.
+    const left = map.modRuns.some((r) => r.attempt === attempt && map.attempts.some((a) => a.source !== 'TA' && a.attempt === attempt && a.createdAt >= r.createdAt && a.createdAt <= r.endedAt!));
+    if (left) return 'This map still has scores. Restart it to play it again.';
+  }
+  if ([match.teamAId, match.teamBId].some((teamId) => !map.lineups.find((l) => l.teamId === teamId)?.slots.length)) return 'Both teams need a lineup for this map first.';
+  return null;
+}
+
+/** Why these players cannot be given this map now: one of them is still in another. Null: they can. */
+export async function busyPlayer(db: Tx | typeof prisma, playerIds: string[], matchMapId: string, matchId: string): Promise<string | null> {
+  const elsewhere = await db.modRunPlayer.findFirst({
+    where: { playerId: { in: playerIds }, run: { phase: { in: OPEN_PHASES }, matchMapId: { not: matchMapId }, matchMap: { match: { state: { not: 'COMPLETE' } } }, OR: [{ phase: 'playing' }, { matchMap: { match: { tournament: { modAllowed: true } } } }] }, state: { notIn: [...FINAL_STATES] } },
+    include: { player: { select: { name: true } }, run: { select: { matchMap: { select: { match: { select: { id: true, name: true } } } } } } },
+  });
+  if (!elsewhere) return null;
+  const where = elsewhere.run.matchMap.match;
+  return where.id === matchId ? 'Another map of this match is still going. Stop it first.' : `${elsewhere.player.name} is still playing in ${where.name}.`;
+}
+
 /**
  * Ask everyone in the map's lineups to load it. With `restart`, whatever was
  * going on with this map is stopped first, and every score of this go is
@@ -64,42 +107,22 @@ export function loadMap(matchMapId: string, byUserId: string | null, restart = f
         match: { select: { id: true, state: true, teamAId: true, teamBId: true, tournament: { select: { modAllowed: true } } } },
         lineups: { include: { slots: true } },
         modRuns: { orderBy: { createdAt: 'desc' } },
-        attempts: { where: { source: { not: 'TA' } } },
+        attempts: true,
       },
     });
     if (!map) return no('That map is not part of a match.');
-    if (!map.match.tournament.modAllowed) return no(NOT_ALLOWED);
-    if (map.match.state === 'COMPLETE') return no('This match is complete.');
-    if (map.scoresClosedAt) return no("This map's scores are final. Reopen them to play it again.");
+    const refused = whyNotLoad(map, map.match, restart);
+    if (refused) return no(refused);
 
     const attempt = 1 + map.replayCalledByTeamIds.length;
-    const current = map.modRuns.filter((r) => r.phase !== 'stopped' && (r.attempt === attempt || (OPEN_PHASES as string[]).includes(r.phase)));
-    if (!restart) {
-      if (current.some((r) => (OPEN_PHASES as string[]).includes(r.phase))) return no('This map is already loaded for the players.');
-      if (current.length) return no('This map has been played. Restart it to play it again.');
-      // Scores a stopped start left behind (typed in, or final when it was stopped): those players would play the whole map
-      // and find it does not count. One TournamentAssistant reported is different: someone may be playing it there.
-      const left = map.modRuns.some((r) => r.attempt === attempt && map.attempts.some((a) => a.attempt === attempt && a.createdAt >= r.createdAt && a.createdAt <= r.endedAt!));
-      if (left) return no('This map still has scores. Restart it to play it again.');
-    }
-
     const teams = new Map<string, string[]>();
     for (const teamId of [map.match.teamAId, map.match.teamBId]) {
-      const slots = map.lineups.find((l) => l.teamId === teamId)?.slots ?? [];
-      if (!slots.length) return no('Both teams need a lineup for this map first.');
-      for (const s of slots) teams.set(s.playerId, [...(teams.get(s.playerId) ?? []), teamId]);
+      for (const s of map.lineups.find((l) => l.teamId === teamId)!.slots) teams.set(s.playerId, [...(teams.get(s.playerId) ?? []), teamId]);
     }
+    const busy = await busyPlayer(tx, [...teams.keys()], matchMapId, map.match.id);
+    if (busy) return no(busy);
 
-    const elsewhere = await tx.modRunPlayer.findFirst({
-      where: { playerId: { in: [...teams.keys()] }, run: { phase: { in: OPEN_PHASES }, matchMapId: { not: matchMapId }, matchMap: { match: { state: { not: 'COMPLETE' } } }, OR: [{ phase: 'playing' }, { matchMap: { match: { tournament: { modAllowed: true } } } }] }, state: { notIn: [...FINAL_STATES] } },
-      include: { player: { select: { name: true } }, run: { select: { matchMap: { select: { match: { select: { id: true, name: true } } } } } } },
-    });
-    if (elsewhere) {
-      const where = elsewhere.run.matchMap.match;
-      return no(where.id === map.match.id ? 'Another map of this match is still going. Stop it first.' : `${elsewhere.player.name} is still playing in ${where.name}.`);
-    }
-
-    for (const r of current) await stopWithin(tx, r.id);
+    for (const r of currentRuns(map)) await stopWithin(tx, r.id);
     if (restart) await tx.matchMapAttempt.deleteMany({ where: { matchMapId, attempt } });
     const run = await tx.modRun.create({
       data: {
@@ -111,6 +134,28 @@ export function loadMap(matchMapId: string, byUserId: string | null, restart = f
   });
 }
 
+/** What decides whether a run can be started. */
+export interface Startable {
+  phase: string;
+  players: Array<{ playerId: string; state: string; waived: boolean; deviceId: string | null; player: { name: string } }>;
+}
+/** Those a start is waiting for and does not have; for `anyway` that is also who is ready but not connected. */
+export function notReady(run: Startable, anyway: boolean, isOnline: (deviceId: string | null) => boolean) {
+  const good = run.phase === 'loading' ? 'loaded' : 'ready';
+  return run.players.filter((p) => !p.waived && (p.state !== good || (anyway && !isOnline(p.deviceId))));
+}
+/** Why this run cannot be started now. Null: it can. */
+export function whyNotStart(run: Startable, modAllowed: boolean, anyway: boolean, isOnline: (deviceId: string | null) => boolean): string | null {
+  if (!modAllowed) return NOT_ALLOWED;
+  if (run.phase === 'stopped') return 'This map was stopped. Load it again.';
+  if (run.phase === 'playing' || run.phase === 'done') return 'This map has already started.';
+  if (run.phase === 'entering' && !anyway) return 'The players are going into the song. It starts when all of them are there.';
+  const late = notReady(run, anyway, isOnline);
+  if (late.length && !anyway) return `${names(late.map((p) => p.player.name))} ${late.length > 1 ? 'have' : 'has'} not loaded the map yet.`;
+  if (late.length === run.players.filter((p) => !p.waived).length) return 'Nobody is ready to play.';
+  return null;
+}
+
 /**
  * Start the loaded map. Everyone goes into the song and holds; it begins for
  * all of them together once the last one is there. `anyway` stops waiting for
@@ -120,17 +165,10 @@ export function startRun(runId: string, anyway = false, isOnline: (deviceId: str
   return locked(async (tx) => {
     const run = await tx.modRun.findUnique({ where: { id: runId }, include: { players: { include: { player: { select: { name: true } } } }, matchMap: { select: { match: { select: { tournament: { select: { modAllowed: true } } } } } } } });
     if (!run) return no('That start is gone.');
-    if (!run.matchMap.match.tournament.modAllowed) return no(NOT_ALLOWED);
-    if (run.phase === 'stopped') return no('This map was stopped. Load it again.');
-    if (run.phase === 'playing' || run.phase === 'done') return no('This map has already started.');
+    const refused = whyNotStart(run, run.matchMap.match.tournament.modAllowed, anyway, isOnline);
+    if (refused) return no(refused);
 
-    const good = run.phase === 'loading' ? 'loaded' : 'ready';
-    const waitedFor = run.players.filter((p) => !p.waived);
-    const late = waitedFor.filter((p) => p.state !== good || (anyway && !isOnline(p.deviceId)));
-    if (run.phase === 'entering' && !anyway) return no('The players are going into the song. It starts when all of them are there.');
-    if (late.length && !anyway) return no(`${names(late.map((p) => p.player.name))} ${late.length > 1 ? 'have' : 'has'} not loaded the map yet.`);
-    if (late.length === waitedFor.length) return no('Nobody is ready to play.');
-
+    const late = notReady(run, anyway, isOnline);
     if (late.length) await tx.modRunPlayer.updateMany({ where: { runId, playerId: { in: late.map((p) => p.playerId) } }, data: { waived: true } });
     if (run.phase === 'loading') await tx.modRun.update({ where: { id: runId }, data: { phase: 'entering' } });
     return { ok: true, runId };
@@ -330,6 +368,16 @@ async function closeClean(tx: Tx, run: { matchMapId: string; attempt: number; pl
       run.players.some((p) => p.playerId === playerId && p.state === 'finished' && p.counted) && map.attempts.some((a) => a.playerId === playerId && a.teamId === teamId && a.source === 'MOD'));
   });
   if (clean) await tx.matchMap.update({ where: { id: map.id }, data: { scoresClosedAt: at } });
+}
+
+/** Which of these players are in a song of ours right now, or held before one. */
+export async function playersInSong(playerIds: string[]): Promise<Set<string>> {
+  if (!playerIds.length) return new Set();
+  const rows = await prisma.modRunPlayer.findMany({
+    where: { playerId: { in: playerIds }, state: { in: ['entering', 'ready', 'playing'] }, run: { phase: { in: ['entering', 'playing'] } } },
+    select: { playerId: true },
+  });
+  return new Set(rows.map((r) => r.playerId));
 }
 
 /** The device a player is playing a song on right now: no other game of theirs may take over from it. */

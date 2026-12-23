@@ -107,6 +107,54 @@ describe('linking on the site', () => {
   });
 });
 
+describe('"Let this game run matches"', () => {
+  const isSwitch = (f: ReturnType<typeof forms>[number]) => f.has('on') && f.has('deviceId');
+  const linkedTo = async (playerId: string, linkedById: string) => (await prisma.modDevice.create({ data: { playerId, keyHash: `switch ${Math.random()}`, platform: 'pc', modVersion: '0', gameVersion: '0', linkedById } })).id;
+  const stateOf = (id: string) => prisma.modDevice.findUniqueOrThrow({ where: { id }, select: { managedByUserId: true, managedAt: true } });
+  const OFF = { managedByUserId: null, managedAt: null };
+
+  it('only its owner turns it on, for that one game; seen there and by site admins, and gone with the link', async () => {
+    const erin = (await prisma.player.findUniqueOrThrow({ where: { id: Erin } })).userId!;
+    const [id, second] = [await linkedTo(Erin, F.users.organiser), await linkedTo(Erin, erin)];
+    // an organiser's doing gives it nothing
+    expect(await stateOf(id)).toEqual(OFF);
+    const of = (which: string) => (f: ReturnType<typeof forms>[number]) => isSwitch(f) && f.fields.deviceId === which;
+    const { html } = await page('/account/game', player);
+    expect(html).toContain('Let this game run matches');
+    expect(html).toContain('Linked by Org Anizer');
+    // someone else sends her form
+    const form = forms(html).find(of(id))!;
+    const send = async (cookie: string) => {
+      const body = new FormData();
+      for (const [k, v] of Object.entries(form.fields)) body.append(k, v);
+      return decodeURIComponent((await fetch(`${BASE}/account/game`, { method: 'POST', body, headers: { cookie, origin: BASE }, redirect: 'manual' })).headers.get('location') ?? '');
+    };
+    const admin = await signIn(F.users.admin);
+    for (const cookie of [organiser, stranger, admin]) expect(await send(cookie)).toContain('not linked to you');
+    await send('');
+    // a site admin looking at the site as her: neither the button nor the form
+    const asHer = `${admin}; bscs-view-as=${erin}`;
+    const seen = (await page('/account/game', asHer)).html;
+    expect(seen).toContain(id);
+    expect(forms(seen).some(isSwitch)).toBe(false);
+    expect(await send(asHer)).toContain('Only they can change this');
+    expect(await stateOf(id)).toEqual(OFF);
+
+    await press('/account/game', player, of(id));
+    expect(await stateOf(id)).toMatchObject({ managedByUserId: erin, managedAt: expect.any(Date) });
+    expect(await stateOf(second)).toEqual(OFF);
+    expect((await page('/account/game', player)).html).toContain('This game runs matches');
+    expect((await page(`/admin/users/${erin}`, admin)).html).toContain('Runs matches');
+    expect((await page(teamPage, organiser)).html).not.toContain('Runs matches');
+    await press('/account/game', player, of(id));
+    expect(await stateOf(id)).toEqual(OFF);
+    await press('/account/game', player, of(id));
+    await press('/account/game', player, (f) => f.fields.deviceId === id && !f.has('on'));
+    expect(await stateOf(id)).toEqual(OFF);
+    await prisma.modDevice.deleteMany({ where: { id: { in: [id, second] } } });
+  });
+});
+
 describe('an organiser on match day', () => {
   it('links a dozen games in a row: only wrong codes count as tries', async () => {
     for (let i = 0; i < 12; i++) {

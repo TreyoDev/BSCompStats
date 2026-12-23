@@ -1,5 +1,5 @@
 import { prisma } from '@bscs/db';
-import { MOD_CHANNEL, MOD_ONLINE_KEY } from '@bscs/mod';
+import { managed, MOD_CHANNEL, MOD_ONLINE_KEY } from '@bscs/mod';
 import { getPublisher } from '@/lib/redis';
 
 /** Tell the game server something changed, so games hear of it now rather than at its next look. */
@@ -14,7 +14,10 @@ export async function onlineGames(): Promise<Set<string>> {
   }
 }
 
-const GAME = { id: true, playerId: true, platform: true, modVersion: true, gameVersion: true, reportedName: true, lastSeenAt: true, activeAt: true } as const;
+const GAME = {
+  id: true, playerId: true, platform: true, modVersion: true, gameVersion: true, reportedName: true, lastSeenAt: true, activeAt: true, managedByUserId: true,
+  linkedBy: { select: { id: true, name: true } }, player: { select: { userId: true } },
+} as const;
 
 /** Games linked to these players, the one in use first. */
 export async function gamesOf(playerIds: string[]) {
@@ -22,7 +25,14 @@ export async function gamesOf(playerIds: string[]) {
     prisma.modDevice.findMany({ where: { playerId: { in: playerIds }, unlinkedAt: null }, orderBy: [{ activeAt: { sort: 'desc', nulls: 'last' } }, { createdAt: 'desc' }], select: GAME }),
     onlineGames(),
   ]);
-  return devices.map((d) => ({ ...d, online: online.has(d.id) }));
+  return devices.map(({ player, managedByUserId, linkedBy, ...d }) => ({
+    ...d,
+    online: online.has(d.id),
+    /** It may run matches, by its owner's word. */
+    manages: managed({ managedByUserId }, player),
+    /** Who linked it, when that was not the player. */
+    linkedByOther: linkedBy && linkedBy.id !== player.userId ? (linkedBy.name ?? 'someone else') : null,
+  }));
 }
 export type LinkedGame = Awaited<ReturnType<typeof gamesOf>>[number];
 

@@ -3,7 +3,7 @@ import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
-import type { FromServer, State } from '@bscs/mod';
+import type { Act, FromServer, LookAt, Page, State } from '@bscs/mod';
 import type { FakeGame, Song } from './fake-game.js';
 
 /**
@@ -19,6 +19,10 @@ export class SimGame {
   song: Song | null = null;
   songs: Song[] = [];
   errors = '';
+  site: { name: string; can: string[] } | null = null;
+  page: Page | null = null;
+  pages: Array<{ at: number; page: Page }> = [];
+  private waiting: Array<(d: { ok: boolean; error: string | null }) => void> = [];
   private child: ChildProcess | null = null;
   private readonly dir = mkdtempSync(join(tmpdir(), 'sim-'));
   private readonly values: Record<string, unknown> = {};
@@ -68,6 +72,11 @@ export class SimGame {
       this.seen.push(message);
       if (message.type === 'state') this.state = message;
       if (message.type === 'unlinked') this.state = null;
+      if (message.type === 'welcome') this.site = message.site ?? null;
+      if (message.type === 'done') this.waiting.shift()?.(message);
+    } else if (n.ev === 'page') {
+      this.page = n.page;
+      this.pages.push({ at: Date.now(), page: n.page });
     } else if (n.ev === 'began') {
       this.song = { runId: n.runId, began: n.at, ended: null };
       this.songs.push(this.song);
@@ -79,6 +88,24 @@ export class SimGame {
     } else if (n.ev === 'key') {
       this.disk.key = n.key || null;
     }
+  }
+
+  look(at: LookAt | null) {
+    this.page = null;
+    this.tell(`look ${at ? `${at.page}${'id' in at ? ` ${at.id}` : ''}` : 'nothing'}`);
+  }
+  /** The mod's own code presses the button of the page it has. */
+  act(action: Act['action'], on?: string): Promise<{ ok: boolean; error: string | null }> {
+    return new Promise((resolve) => {
+      this.waiting.push(resolve);
+      this.tell(`act ${action}${on ? ` ${on}` : ''}`);
+    });
+  }
+  press(act: Act): Promise<{ ok: boolean; error: string | null }> {
+    return new Promise((resolve) => {
+      this.waiting.push(resolve);
+      this.say(act);
+    });
   }
 
   say(message: unknown) {

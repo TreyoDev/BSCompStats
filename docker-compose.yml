@@ -134,6 +134,9 @@ services:
       DATABASE_URL: postgresql://${POSTGRES_USER:-bscs}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-bscompstats}?schema=public&connection_limit=10
       REDIS_URL: redis://redis:6379
       MOD_PORT: 3003
+      # What the mod shows as this site's name, and where it says a newer mod is to be had. docs/own-site.md.
+      SITE_NAME: ${SITE_NAME:-One Fifteen}
+      APP_URL: ${APP_URL:-}
       MOD_FILES_DIR: /mod-files
       # The same folder as the worker's: replays the mod sends are kept beside the others.
       REPLAY_DIR: /replays
