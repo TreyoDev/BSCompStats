@@ -59,7 +59,11 @@ export class SimGame {
     child.stderr.on('data', (d) => { this.errors += d; });
     createInterface({ input: child.stdout }).on('line', (line) => {
       const at = line.indexOf('@@');
-      if (at >= 0 && this.child === child) this.news(JSON.parse(line.slice(at + 2)));
+      if (at < 0 || this.child !== child) return;
+      let news;
+      // a game that was killed may have been in the middle of a line
+      try { news = JSON.parse(line.slice(at + 2)); } catch (e) { if (child.killed) return; throw e; }
+      this.news(news);
     });
     for (const [k, v] of Object.entries(this.values)) this.tell(`set ${k} ${v}`);
     return this;
