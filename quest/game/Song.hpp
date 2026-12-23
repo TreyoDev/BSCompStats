@@ -75,6 +75,7 @@ namespace OneFifteen {
         LoadedMap map;
         Game& game;
         double beginAt = INFINITY, nextLive = 0, askedAt = 0;
+        int liveSlot = -1;
         bool ready = false, asked = false, begun = false, over = false, leaving = false, paused = false, recording = false, broken = false, asleep = false;
         int combo = 0, misses = 0, bombs = 0, walls = 0, pauses = 0, multiplier = 1;
         float progress = 0, menuHeld = 0;

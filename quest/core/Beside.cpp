@@ -69,20 +69,43 @@ namespace OneFifteen::Core {
         guard = Guard(hz);
     }
 
+    // ------------------------------------------------------------ everybody's scores of one moment
+
+    bool Together::Step(double own, std::span<const double> others) {
+        if (std::isnan(own)) return false;
+        auto to = Slot(own);
+        for (auto o : others) if (o >= own - Patience) to = std::min(to, Slot(o));
+        if (to <= at) return false;
+        at = to;
+        return true;
+    }
+
+    void Late::Known(int slot, double ms) {
+        if (slot < 0 || of[slot % of.size()] == slot) return;
+        of[slot % of.size()] = slot;
+        known[slot % known.size()] = ms;
+    }
+    void Late::Showed(int slot, double ms) {
+        if (slot < 0 || of[slot % of.size()] != slot) return;
+        tens[static_cast<size_t>(std::clamp((ms - known[slot % known.size()]) / 10, 0.0, static_cast<double>(tens.size() - 1)))]++;
+        n++;
+    }
+    Text Late::Tell() const {
+        if (!n) return "never shown";
+        auto under = [&](double part) {
+            auto sum = 0;
+            size_t i = 0;
+            while (i < tens.size() - 1 && (sum += tens[i]) < n * part) i++;
+            return std::to_string((i + 1) * 10) + " ms";
+        };
+        return "shown " + std::to_string(n) + " times, half within " + under(0.5) + ", 95 of 100 within " + under(0.95);
+    }
+
     // ------------------------------------------------------------ the others
 
-    bool Beside::Past::At(double time, WatchPlayer& to) const {
-        for (auto i = n; i-- > 0 && i + all.size() >= n;) {
-            auto& o = all[i % all.size()];
-            if (o.time > time) continue;
-            to.score = o.score;
-            to.misses = o.misses;
-            to.failed = o.failed;
-            to.accuracy = o.most > 0 ? static_cast<double>(o.score) / o.most : 0;
-            return true;
-        }
-        return false;
-    }
+    Beside::Shown Beside::Next(Shown s) { return s == Shown::Off ? Shown::Scores : s == Shown::Scores ? Shown::Lanes : Shown::Off; }
+    Text Beside::Word(Shown s) { return s == Shown::Lanes ? "lanes" : s == Shown::Scores ? "scores" : "off"; }
+    Beside::Shown Beside::Of(const Text& word) { return word == "off" ? Shown::Off : word == "lanes" ? Shown::Lanes : Shown::Scores; }
 
     Timeline Beside::Rehearsal() {
         auto p = std::make_unique<Piece>();
@@ -124,8 +147,8 @@ namespace OneFifteen::Core {
     /// Minutes of three players. What was shown is not looked at again.
     static constexpr size_t Room = 4 << 20;
 
-    Beside::Beside(std::vector<Spot> s, Text run, std::pair<Text, Text> teams, const Text& server, const Text& key, const Text& matchId, std::vector<int> waits)
-        : spots(std::move(s)), run(std::move(run)), teams(std::move(teams)), rehearsal(Rehearsal()) {
+    Beside::Beside(Shown what, std::vector<Spot> s, Text run, std::pair<Text, Text> teams, const Text& server, const Text& key, const Text& matchId, std::vector<int> waits)
+        : scores(what == Shown::Scores), spots(std::move(s)), run(std::move(run)), teams(std::move(teams)), rehearsal(Rehearsal()), newest(spots.size(), NAN), playing(spots.size()) {
         for (size_t i = 0; i < spots.size(); i++) {
             auto& w = then.emplace_back();
             w.id = spots[i].who.id;
@@ -134,7 +157,13 @@ namespace OneFifteen::Core {
             w.waiting = true;
             if (!spots[i].at) me = i;
         }
-        watch = std::make_unique<Watch>(server, key, matchId, std::move(waits), Room, true);
+        watch = std::make_unique<Watch>(server, key, matchId, std::move(waits), Room, scores ? Watch::For::Scores : Watch::For::Lanes);
+    }
+    Beside::~Beside() { if (scores && begun) Log::Info("Everybody's scores: " + late.Tell()); }
+
+    void Beside::Mine(double time, int score, int most, int misses, bool failed) {
+        past.Add(time, score, most, misses, failed);
+        if (scores && !Rehearsing()) late.Known(Together::Slot(time), Clock::Local());
     }
 
     void Beside::Take(const std::optional<double>& t, const std::function<const Timeline*(size_t)>& line) {
@@ -158,21 +187,49 @@ namespace OneFifteen::Core {
     }
 
     void Beside::Rehearse(IBeside& to) {
-        if (!shown) to.Small(true);
-        auto t = static_cast<double>(shown) / Rehearsed * 1.9;
-        Mine(t, shown * 98765, shown * 123456, shown / 9, false);
+        if (!drawn) to.Small(true);
+        auto t = static_cast<double>(drawn) / Rehearsed * 1.9;
+        Mine(t, drawn * 98765, drawn * 123456, drawn / 9, false);
         Take(t, [this](size_t) { return &rehearsal; });
-        Say(static_cast<size_t>(shown) % (then.size() + 1), to);
-        to.Fresh();
-        for (size_t i = 0; i < spots.size(); i++) if (i != me) to.Lane(i, &rehearsal, t);
-        to.Drawn();
-        if (++shown < Rehearsed) return;
+        Say(static_cast<size_t>(drawn) % (then.size() + 1), to);
+        if (!scores) {
+            to.Fresh();
+            for (size_t i = 0; i < spots.size(); i++) if (i != me) to.Lane(i, &rehearsal, t);
+            to.Drawn();
+        }
+        if (++drawn < Rehearsed) return;
         // and now for real
         past.Clear();
         rehearsal = {};
         Take({}, {});
         for (size_t i = 0; i <= then.size(); i++) Say(i, to);
         to.Small(false);
+    }
+
+    /// Everybody's as soon as they are here, and all of the same moment.
+    void Beside::Scores(double now, IBeside& to) {
+        // (while something is told to it: in the next frame)
+        auto look = watch->Try(now);
+        if (!look) return;
+        auto ours = look.Run() == run;
+        std::array<const Past*, Lane::Most> told{};
+        for (size_t i = 0; i < spots.size(); i++) {
+            auto p = i == me || !ours ? std::nullopt : look.Told(spots[i].who.id);
+            told[i] = p ? p->first : nullptr;
+            playing[i] = p && p->second;
+            newest[i] = playing[i] ? told[i]->Newest() : NAN;
+        }
+        if (!together.Step(past.Newest(), newest)) return;
+        auto end = Together::End(together.At());
+        for (size_t i = 0; i < then.size(); i++) {
+            if (i == me) then[i].waiting = !past.At(end, then[i]);
+            // (one who is not in the run any more stands as they were)
+            else if (told[i]) then[i].waiting = !together.Has(told[i]->Newest(), playing[i]) || !told[i]->At(end, then[i]);
+        }
+        look = {};
+        // all of them now: they are of one moment, and there is nothing else to draw
+        for (size_t i = 0; i <= then.size(); i++) Say(i, to);
+        late.Showed(together.At(), Clock::Local());
     }
 
     void Beside::Frame(double now, double ms, IBeside& to) {
@@ -187,6 +244,7 @@ namespace OneFifteen::Core {
             watch.reset();
             return to.Hide();
         }
+        if (scores) return Scores(now, to);
         // (while something is added to it the last picture is good for another frame)
         if (auto look = watch->Try(now)) {
             auto& t = look.Time();

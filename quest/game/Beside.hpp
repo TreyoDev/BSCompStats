@@ -7,7 +7,7 @@ namespace OneFifteen {
     class Neighbours : Core::IBeside {
     public:
         /// Before the song begins, for it takes a while. Null: nobody to show. Throws when the game has not what it takes.
-        static std::unique_ptr<Neighbours> Make(const Core::Run& run, const Core::Match& match, const Text& you, const Text& server, const Text& key,
+        static std::unique_ptr<Neighbours> Make(Core::Beside::Shown what, const Core::Run& run, const Core::Match& match, const Text& you, const Text& server, const Text& key,
                                                 std::array<UnityEngine::Color, 2> colors, float speed, float distance);
 
         bool Rehearsing() const { return others->Rehearsing(); }

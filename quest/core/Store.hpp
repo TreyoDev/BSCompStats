@@ -12,17 +12,18 @@ namespace OneFifteen::Core {
     /// Writes a file beside the old one and moves it over, so a crash leaves one or the other and never half of one. Throws.
     void Replace(const std::filesystem::path& path, std::span<const uint8_t> bytes);
 
-    /// A choice of the player's for this game, whatever the site. Off until they turn it on, and kept over restarts. For the game's thread.
-    class Switch {
+    /// A choice of the player's for this game, whatever the site: one word, kept over restarts. For the game's thread.
+    class Choice {
         std::filesystem::path file;
-        bool on = false;
+        Text word;
         Worker worker;
 
     public:
-        explicit Switch(std::filesystem::path file);
-        bool On() const { return on; }
+        explicit Choice(std::filesystem::path file);
+        /// Empty: they have not chosen.
+        const Text& Word() const { return word; }
         /// Written down in the background.
-        void Set(bool on);
+        void Set(const Text& to);
     };
 
     /// What outlives the game: this device's key, and results the server has not confirmed.

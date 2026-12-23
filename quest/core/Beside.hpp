@@ -1,4 +1,7 @@
 #pragma once
+#include <cmath>
+#include <span>
+
 #include "Watch.hpp"
 
 namespace OneFifteen::Core {
@@ -51,7 +54,42 @@ namespace OneFifteen::Core {
         virtual void Hide() = 0;
     };
 
-    /// The others of the player's own run beside them while they play. Off until the player turns it on. The song knows nothing of it: it is made before
+    /// Which moment to show when only the scores are: the newest that everybody's are known of. Every game tells its own at the same moments of the song, ten in
+    /// a second, so nobody's are ever set against another moment of somebody else's. Who is further behind than Patience is not waited for, and comes back once
+    /// they have caught up. It never goes back.
+    class Together {
+        int at = -1;
+
+    public:
+        static constexpr int PerSecond = 10;
+        static constexpr double Patience = 1.5;
+        /// The moment a song time belongs to.
+        static int Slot(double time) { return static_cast<int>(std::floor(time * PerSecond + 1e-6)); }
+        /// The end of a moment: what was told last before this is of it.
+        static double End(int slot) { return (slot + 1 - 1e-5) / PerSecond; }
+        /// -1: none yet.
+        int At() const { return at; }
+        /// With the player's own newest and that of each other who still plays (NaN: nothing yet, or they do not play). True: it has gone on.
+        bool Step(double own, std::span<const double> others);
+        /// Whether theirs of this moment are known. Who does not play any more stands where they ended.
+        bool Has(double newest, bool playing) const { return !std::isnan(newest) && (!playing || Slot(newest) >= at); }
+    };
+
+    /// For the log: how long after the player's own game knew a moment everybody's scores of it were shown.
+    class Late {
+        std::array<double, 64> known{};
+        std::array<int, 64> of;
+        std::array<int, 200> tens{};
+        int n = 0;
+
+    public:
+        Late() { of.fill(-1); }
+        void Known(int slot, double ms);
+        void Showed(int slot, double ms);
+        Text Tell() const;
+    };
+
+    /// The others of the player's own run beside them while they play. Their scores unless the player wants more or nothing. The song knows nothing of it: it is made before
     /// the first moment, everything that comes is read on another thread, which is never waited for, and when it is lost the song is as without it.
     /// For the game's thread. Nothing is made in its frames once it is rehearsed.
     class Beside {
@@ -60,40 +98,35 @@ namespace OneFifteen::Core {
         static constexpr double Behind = 2;
         static constexpr int Rehearsed = 60;
 
+        /// What a player has asked for. Scores: only how everybody stands, over the player's own lane, and nothing else is drawn.
+        enum class Shown { Off, Lanes, Scores };
+        /// What the button does: from the least to the most, and around.
+        static Shown Next(Shown s);
+        static Text Word(Shown s);
+        /// The scores until something else is asked for.
+        static Shown Of(const Text& word);
+
         /// One lane: whose, and how many lanes from the player's own. Left is less than 0.
         struct Spot { RunPlayer who; int at = 0; };
         /// The player's own team on their left and the other on their right, so nobody is further away than needed. The player themselves is at 0.
         static std::vector<Spot> Spots(const std::vector<RunPlayer>& run, const Text& you);
 
-        /// The player's own numbers so far, for the moment the others are at. Room for them is made before the song.
-        class Past {
-            struct One { double time = 0; int score = 0, most = 0, misses = 0; bool failed = false; };
-            std::vector<One> all = std::vector<One>(4096);
-            size_t n = 0;
-
-        public:
-            void Add(double time, int score, int most, int misses, bool failed) { all[n++ % all.size()] = {time, score, most, misses, failed}; }
-            void Clear() { n = 0; }
-            /// The last known at that moment. False: it is before all of them.
-            bool At(double time, WatchPlayer& to) const;
-        };
-
         /// Two seconds of nobody, with everything in them that a song can have. Shown once before the player is ready: whatever is slow the first time
         /// (the game's shaders, letters, code that runs for the first time) has then been slow before the song and not in it.
         static Timeline Rehearsal();
 
-        /// Connects at once. `run`: whose others they are. `teams`: the two of the match, for who leads.
-        Beside(std::vector<Spot> spots, Text run, std::pair<Text, Text> teams, const Text& server, const Text& key, const Text& matchId, std::vector<int> waits = {1000, 2000, 4000, 5000});
+        /// Connects at once. `what`: not Off. `run`: whose others they are. `teams`: the two of the match, for who leads.
+        Beside(Shown what, std::vector<Spot> spots, Text run, std::pair<Text, Text> teams, const Text& server, const Text& key, const Text& matchId, std::vector<int> waits = {1000, 2000, 4000, 5000});
         /// Nothing is waited for here either.
-        ~Beside() = default;
+        ~Beside();
 
-        bool Rehearsing() const { return shown < Rehearsed; }
+        bool Rehearsing() const { return drawn < Rehearsed; }
         /// Time is up: the rest of it is left out.
-        void EnoughRehearsed() { if (Rehearsing()) shown = Rehearsed - 1; }
+        void EnoughRehearsed() { if (Rehearsing()) drawn = Rehearsed - 1; }
         /// The song begins: from here the frames are looked at. `hz`: the headset's rate, 0 when it does not say: then it is what came while the song was held.
         void Began(double hz);
-        /// Four times a second, from the song.
-        void Mine(double time, int score, int most, int misses, bool failed) { past.Add(time, score, most, misses, failed); }
+        /// At every moment of Together, from the song.
+        void Mine(double time, int score, int most, int misses, bool failed);
         /// Every frame. `now`: Clock::Local. `ms`: how long the last one took.
         void Frame(double now, double ms, IBeside& to);
         /// It was too much for this headset, and is over for this song.
@@ -101,10 +134,12 @@ namespace OneFifteen::Core {
 
     private:
         void Rehearse(IBeside& to);
+        void Scores(double now, IBeside& to);
         /// All numbers of one moment. Those of who is not known then are waited for.
         void Take(const std::optional<double>& t, const std::function<const Timeline*(size_t)>& line);
         void Say(size_t i, IBeside& to);
 
+        const bool scores;
         std::vector<Spot> spots;
         Text run;
         std::pair<Text, Text> teams;
@@ -113,13 +148,17 @@ namespace OneFifteen::Core {
         std::unique_ptr<Watch> watch;
         Timeline rehearsal;
         Past past;
+        Together together;
+        Late late;
+        std::vector<double> newest;
+        std::vector<char> playing;
         Guard guard;
         /// How long the last frames before the song took, when there was little to draw.
         std::array<float, 64> held{};
         size_t heldCount = 0;
         bool begun = false;
-        int shown = 0;
-        // one sign at a time: writing all of them anew in one frame is long enough to be felt
+        int drawn = 0;
+        // with lanes one sign at a time: writing all of them anew in one frame is long enough to be felt
         size_t turn = 0;
         double sayAt = 0;
     };

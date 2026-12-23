@@ -59,7 +59,7 @@ namespace OneFifteen {
         Watcher watcher;
         Core::Around around;
         /// The others beside the player while they play.
-        Core::Switch beside;
+        Core::Choice beside;
         std::shared_ptr<Song> song;
 
         /// From any thread: done in the next frame.

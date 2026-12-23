@@ -1,5 +1,6 @@
 #include "Room.hpp"
 
+#include "../core/Beside.hpp"
 #include "Game.hpp"
 #include "../look/Screens.hpp"
 #include "GlobalNamespace/MainFlowCoordinator.hpp"
@@ -111,8 +112,8 @@ namespace OneFifteen {
         void Logs(bool on) override { A().Logs(on); }
         void Beside() override {
             auto& b = Game::Instance->beside;
-            b.Set(!b.On());
-            Log.info("The others beside this player: {}", b.On() ? "on" : "off");
+            b.Set(Core::Beside::Word(Core::Beside::Next(Core::Beside::Of(b.Word()))));
+            Log.info("The others beside this player: {}", b.Word());
             ShowRoom();
         }
     };
@@ -208,7 +209,7 @@ namespace OneFifteen {
             auto& g = *Game::Instance;
             v.site = s.Site(); v.host = g.sites.Host(); v.sites = g.sites.All(); v.removing = g.sites.Removing();
             v.busy = s.Busy(); v.open = g.around.Now(); v.page = s.Page(); v.acting = s.Acting(); v.actError = s.ActError(); v.logs = s.Logs();
-            if (s.Can("beside")) v.beside = g.beside.On() ? "on" : "off";
+            if (s.Can("beside")) v.beside = Core::Beside::Word(Core::Beside::Of(g.beside.Word()));
             v.watch = v.open.watching ? g.watcher.Now() : nullptr; v.sound = g.watcher.Sound();
             if (!again && room.shown && v.Same(*room.shown)) return;
             room.shown = v;

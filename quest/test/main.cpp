@@ -1122,7 +1122,7 @@ static void TestBeside() {
     Yes("one against one, alone, not in it", spots("a1", {"a1", "b1"}) == "a10 b11" && spots("a1", {"a1"}) == "a10" && spots("x", {"a1", "b1"}).empty());
     Yes("no more than there is room for", spots("a1", {"a1", "a2", "a3", "b1", "b2", "b3"}) == "a2-1 a10 b11 b22");
 
-    Beside::Past past;
+    Past past;
     WatchPlayer o;
     Yes("nothing yet", !past.At(5, o));
     for (int i = 0; i < 5000; i++) past.Add(i * 0.25, i * 100, i * 200, i / 10, i > 4990);
@@ -1131,6 +1131,41 @@ static void TestBeside() {
     Yes("so long ago that it is not kept", !past.At(1, o));
     past.Clear();
     Yes("from the beginning again", !past.At(9999, o));
+    // everybody's scores of one moment
+    using S = Beside::Shown;
+    Yes("the button goes off, scores, lanes, off", Beside::Next(S::Off) == S::Scores && Beside::Next(S::Scores) == S::Lanes && Beside::Next(S::Lanes) == S::Off);
+    Yes("scores for who has not chosen", Beside::Of("") == S::Scores && Beside::Of("what") == S::Scores);
+    for (auto x : {S::Off, S::Scores, S::Lanes}) Yes("kept as a word", Beside::Of(Beside::Word(x)) == x);
+    auto none = std::nan("");
+    using Steps = std::vector<std::pair<double, std::vector<double>>>;
+    auto steps = [](const Steps& all) {
+        Together g;
+        string s;
+        for (auto& [own, others] : all) { auto on = g.Step(own, others); s += (s.empty() ? "" : " ") + string(on ? "" : "=") + std::to_string(g.At()); }
+        return s;
+    };
+    Yes("moments", Together::Slot(.3) == 3 && Together::Slot(1.1) == 11 && Together::Slot(.299) == 2 && Together::Slot(-.05) == -1);
+    Yes("the newest that everybody's are known of", steps({{5, {4.9, 4.8}}, {5.1, {4.9, 4.9}}, {5.2, {5, 4.9}}}) == "48 49 =49");
+    Yes("who is far behind is not waited for, and it never goes back", steps({{5, {4.8, 3.6}}, {5.2, {5, 3.6}}, {5.3, {5.1, 4.9}}, {5.4, {5.2, 5.2}}}) == "36 50 =50 52");
+    Yes("nobody known", steps({{5, {none, none}}, {5.1, {none, 4.9}}, {none, {9}}}) == "50 =50 =50");
+    Together tg;
+    tg.Step(5, std::vector{4.9});
+    Yes("whose are known, and who has ended", tg.Has(4.9, true) && !tg.Has(4.8, true) && tg.Has(3, false) && !tg.Has(none, false));
+    Past fast;
+    Yes("none told yet", std::isnan(fast.Newest()));
+    for (int i = 0; i < 100; i++) fast.Add(i * .1 + .007, i, 100, 0, false);
+    auto same = true;
+    for (int i = 0; i < 100; i++) same = same && fast.At(Together::End(i), o) && o.score == i;
+    Yes("each moment gives what was told in it", same && Together::Slot(fast.Newest()) == 99);
+    Late late;
+    Yes("nothing to tell of", late.Tell() == "never shown");
+    for (int i = 0; i < 200; i++) {
+        late.Known(i, i * 100);
+        late.Known(i, i * 100 + 50);
+        if (i >= 2) late.Showed(i - 1, (i - 1) * 100 + (i % 10 == 0 ? 155 : 95));
+    }
+    late.Showed(3, 99999);
+    Yes("how late", late.Tell() == "shown 198 times, half within 100 ms, 95 of 100 within 160 ms");
     auto r = Beside::Rehearsal();
     std::set<int> ends;
     auto n = 0;
@@ -1164,15 +1199,15 @@ static void TestBesideClock() {
     Is("two seconds behind", 20 - c.Time().value_or(0), 2, .1);
 }
 
-static void TestSwitch(const fs::path& temp) {
+static void TestChoice(const fs::path& temp) {
     fs::create_directories(temp);
     auto file = temp / "beside.txt";
-    { Switch s(file); Yes("off until asked for", !s.On() && !fs::exists(file)); s.Set(true); Yes("at once", s.On()); }
-    { Switch s(file); Yes("kept", s.On()); s.Set(false); }
-    { Switch s(file); Yes("off is kept too", !s.On()); s.Set(true); s.Set(false); s.Set(true); }
-    { Switch s(file); Yes("the last one counts", s.On()); }
-    Spill(file, "\x00nonsense");
-    Yes("nonsense is off", !Switch(file).On());
+    { Choice c(file); Yes("not chosen", c.Word().empty() && !fs::exists(file)); c.Set("lanes"); Yes("at once", c.Word() == "lanes"); }
+    { Choice c(file); Yes("kept", c.Word() == "lanes"); c.Set("off"); }
+    { Choice c(file); Yes("off is kept too", c.Word() == "off"); c.Set("scores"); c.Set("off"); c.Set("scores"); }
+    { Choice c(file); Yes("the last one counts", c.Word() == "scores"); }
+    Spill(file, "\x01nonsense");
+    Yes("nonsense is no choice", Choice(file).Word().empty());
 }
 
 int main(int argc, char** argv) {
@@ -1233,7 +1268,7 @@ int main(int argc, char** argv) {
     TestPictureClock();
     TestBeside();
     TestBesideClock();
-    TestSwitch(fs::temp_directory_path() / ("onefifteen-switch-" + std::to_string(getpid())));
+    TestChoice(fs::temp_directory_path() / ("onefifteen-choice-" + std::to_string(getpid())));
     TestReplay(examples);
     TestRecorder();
     TestFrames();

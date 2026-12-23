@@ -196,7 +196,8 @@ namespace OneFifteen {
     /// The others beside them, when they have asked for that. Whatever is wrong with it, the song is as without.
     void Song::Others() {
         auto& s = game.Session();
-        if (!game.beside.On() || !s.Can("beside")) return;
+        auto what = Core::Beside::Of(game.beside.Word());
+        if (what == Core::Beside::Shown::Off || !s.Can("beside")) return;
         if (!Safely("The others are not shown", [&] {
             auto& state = s.State();
             if (!state || !state->match) return;
@@ -204,10 +205,10 @@ namespace OneFifteen {
             if (!colors) throw std::runtime_error("the map has no colours");
             auto level = map.level->GetDifficultyBeatmapData(map.key.beatmapCharacteristic, map.key.difficulty);
             // (who plays may have changed since the map was loaded)
-            neighbours = Neighbours::Make(state->run && state->run->id == run.id ? *state->run : run, *state->match, state->you.id, s.Server(), s.KeyFor(s.Server()),
+            neighbours = Neighbours::Make(what, state->run && state->run->id == run.id ? *state->run : run, *state->match, state->you.id, s.Server(), s.KeyFor(s.Server()),
                                           {colors->get_saberAColor(), colors->get_saberBColor()}, level ? level->noteJumpMovementSpeed : 0, Need<IVariableMovementDataProvider*>(parts.ptr())->get_jumpDistance());
-            if (neighbours) with = " with the others beside";
-            Log.info("{}", neighbours ? "The others are shown beside this player" : "Nobody else to show beside this player");
+            if (neighbours) with = what == Core::Beside::Shown::Scores ? " with the others' scores" : " with the others beside";
+            Log.info("{}", neighbours ? "The others are shown to this player: " + Core::Beside::Word(what) : "Nobody else to show beside this player");
         })) Alone();
     }
     void Song::Alone() { Safely("Taking the others away", [&] { neighbours.reset(); }); }
@@ -261,7 +262,11 @@ namespace OneFifteen {
             }
         }
         auto now = Core::Clock::Local();
-        if (!begun || over || now < nextLive) return;
+        if (!begun || over) return;
+        // at the same moments of the song in every game, so that nobody's score is set against another moment of somebody else's
+        auto slot = Core::Together::Slot(audio->get_songTime());
+        if (slot == liveSlot && now < nextLive) return;
+        liveSlot = slot;
         nextLive = now + 250;
         if (neighbours) neighbours->Mine(audio->get_songTime(), score->get_multipliedScore(), score->get_immediateMaxPossibleMultipliedScore(), misses, Failed());
         game.Session().Say({.songTime = std::round(audio->get_songTime() * 1000.0) / 1000, .score = score->get_multipliedScore(), .maxSoFar = score->get_immediateMaxPossibleMultipliedScore(),

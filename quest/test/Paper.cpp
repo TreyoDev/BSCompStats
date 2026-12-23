@@ -351,7 +351,7 @@ static View ReadView(const rapidjson::Value& v, std::optional<WatchNow>& watch) 
 /// What each word on a button does, wherever it stands. "*": what was pressed has more to say, and `Press` is an organiser's own word.
 static bool Does(const string& word, const string& did) {
     static const std::map<string, std::vector<string>> all{
-        {"Back", {"Back", "HideSites"}}, {"Send logs: on", {"AskLogs"}}, {"Send logs: off", {"AskLogs"}}, {"Opponents: on", {"Beside"}}, {"Opponents: off", {"Beside"}}, {"Matches", {"Home"}}, {"Watch", {"Watch"}}, {"Use this game", {"Take"}}, {"Go back in", {"GoIn"}}, {"Site", {"ShowSites"}}, {"Unlink", {"Unlink"}}, {"Not you?", {""}}, {"Keep", {""}},
+        {"Back", {"Back", "HideSites"}}, {"Send logs: on", {"AskLogs"}}, {"Send logs: off", {"AskLogs"}}, {"Opponents: scores", {"Beside"}}, {"Opponents: lanes", {"Beside"}}, {"Opponents: off", {"Beside"}}, {"Matches", {"Home"}}, {"Watch", {"Watch"}}, {"Use this game", {"Take"}}, {"Go back in", {"GoIn"}}, {"Site", {"ShowSites"}}, {"Unlink", {"Unlink"}}, {"Not you?", {""}}, {"Keep", {""}},
         {"Go in", {"Inside"}}, {"Sound on", {"Sound"}}, {"Sound off", {"Sound"}}, {"Yes", {"Yes", "Logs on"}}, {"No", {"No", "Logs off"}}, {"Delete", {"Erase"}}, {"Add", {"Typed", "Trust", "StartTyping"}}, {"Remove", {"Remove", "AskRemove *"}},
         {"Up", {"Scroll *", "ScrollSites *"}}, {"Down", {"Scroll *", "ScrollSites *"}}, {"(a row or tile)", {"Match *", "Tournament *", "Choose *", "Use *"}}};
     if (word == "Port") return did == "Type :";

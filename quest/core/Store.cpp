@@ -41,10 +41,10 @@ namespace OneFifteen::Core {
         return {std::istreambuf_iterator<char>(f), {}};
     }
 
-    Switch::Switch(fs::path f) : file(std::move(f)), on(ReadAll(file).starts_with("on")) {}
-    void Switch::Set(bool to) {
-        on = to;
-        worker.Do([file = file, to] { Replace(file, Span(to ? "on\n" : "off\n")); });
+    Choice::Choice(fs::path f) : file(std::move(f)), word(ReadAll(file)) { word.resize(std::min(word.size(), word.find_first_not_of("abcdefghijklmnopqrstuvwxyz"))); }
+    void Choice::Set(const Text& to) {
+        word = to;
+        worker.Do([file = file, to] { Replace(file, Span(to + "\n")); });
     }
 
     Store::Store(const fs::path& dir, Worker& worker) : keyFile(dir / "device.key"), results(dir / "results"), worker(worker) {

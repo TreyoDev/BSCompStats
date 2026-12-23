@@ -219,6 +219,10 @@ namespace OneFifteen {
 
         // ---- in a song of the player's own
         int own = -1;
+        bool bare = false;
+        /// What all signs are on: drawn at once, as one is bent and written like the next.
+        SafePtrUnity<GameObject> board;
+        std::unique_ptr<Group> signs;
         bool hidden = false;
         Mat small;
         struct { Heap cube[2], arrow[2], dot[2], link[2], saber[2], bomb; Pile *floor = nullptr, *skin = nullptr, *glass = nullptr; } few;
@@ -270,7 +274,8 @@ namespace OneFifteen {
 
         // ------------------------------------------------------------ names
 
-        static constexpr float SignSize = 2.4f;
+        static constexpr float SignWide = 72, SignHigh = 48, Unit = 0.02f;
+        float SignSize() const { return bare ? 1.8f : 2.4f; }
         /// Over the blocks (and where many have a clock), and far away when somebody plays: the eyes stay where they are.
         Point SignAt() const { return own < 0 ? Point{0, 3.2f, 3} : Point{0, 5.2f, 9}; }
 
@@ -279,14 +284,16 @@ namespace OneFifteen {
             to = screen->get_gameObject();
             auto t = screen->get_transform();
             auto s = t->get_localScale();
-            t->set_localScale({s.x * SignSize, s.y * SignSize, s.z * SignSize});
+            t->set_localScale({s.x * SignSize(), s.y * SignSize(), s.z * SignSize()});
             t->SetParent(object->get_transform(), true);
             return screen->GetComponent<RectTransform*>();
         }
 
         void Sign(Row& r, const Text& name, OneFifteen::Color c) {
             auto over = SignAt();
-            Group g(Board({72, 48}, {r.at.m[12], over.y, over.z}, r.sign), 0, 0);
+            auto alone = own < 0 ? std::make_unique<Group>(Board({SignWide, SignHigh}, {r.at.m[12], over.y, over.z}, r.sign), 0, 0)
+                                 : std::make_unique<Group>(*signs, r.at.m[12] / Unit / SignSize(), 0);
+            auto& g = *alone;
             r.place = std::make_unique<Label>(g, Label::Place{1, 3.5f, 70, 10, 10}, Align::Center, Look::Ink);
             r.name = std::make_unique<Label>(g, Label::Place{1, 15, 70, 10, 10, 5}, Align::Center, c);
             r.numbers = std::make_unique<Label>(g, Label::Place{1, 26, 70, 9, Fits("100.00%   999 misses", 70, 9, 4.5f)}, Align::Center, Look::Ink);
@@ -297,7 +304,10 @@ namespace OneFifteen {
         /// Over the middle of all lanes: who leads.
         void Banner(const Sides& sides) {
             auto over = SignAt();
-            Group g(Board({150, 22}, {(rows.front().at.m[12] + rows.back().at.m[12]) / 2, over.y + (own < 0 ? 1.6f : 1.4f), over.z}, banner), 0, 0);
+            auto middle = (rows.front().at.m[12] + rows.back().at.m[12]) / 2;
+            auto alone = own < 0 ? std::make_unique<Group>(Board({150, 22}, {middle, over.y + 1.6f, over.z}, banner), 0, 0)
+                                 : std::make_unique<Group>(*signs, middle / Unit / SignSize() + (SignWide - 150) / 2, SignHigh / 2 - 11 - (bare ? 1.05f : 1.4f) / Unit / SignSize());
+            auto& g = *alone;
             auto size = 14.0f;
             for (int i = 0; i < 2; i++) {
                 auto name = Label::Clean(sides[i].team.name);
@@ -539,25 +549,34 @@ namespace OneFifteen {
     Hall::Hall(const std::vector<Core::RunPlayer>& players, const Sides* sides, const UnityEngine::Color (&colors)[2], IReadonlyBeatmapData* map, float speed, float distance, const Around* around) : it(std::make_unique<Things>()) {
         it->speed = speed;
         it->distance = distance;
-        if (around) it->own = around->own;
+        if (around) {
+            it->own = around->own;
+            it->bare = around->bare;
+        }
         it->object = GameObject::New_ctor("One Fifteen hall");
-        it->Paint::Plain();
-        if (!it->plain) throw std::runtime_error("the game has nothing to draw with");
-        it->Models();
+        if (!it->bare) {
+            it->Paint::Plain();
+            if (!it->plain) throw std::runtime_error("the game has nothing to draw with");
+            it->Models();
+        }
         if (map) Safely("The map's walls", [&] { it->Walls(map); });
         auto n = std::min<int>(static_cast<int>(players.size()), Lane::Most);
+        if (around) {
+            auto over = it->SignAt();
+            it->signs = std::make_unique<Group>(it->Board({it->SignWide, it->SignHigh}, over, it->board), 0, 0);
+        }
         for (int i = 0; i < n; i++) {
             auto side = sides ? OneFifteen::Of(*sides, players[i].teamId) : nullptr;
             auto& r = it->rows.emplace_back();
             r.id = players[i].id;
-            r.at = Mat::At(around ? Point{around->places[i], 0, Ahead} : Point{Lane::FullX(i, n), 0, 0});
+            r.at = Mat::At(it->bare ? Point{(static_cast<float>(i) - static_cast<float>(n - 1) / 2) * it->SignSize() * 74 * it->Unit, 0, Ahead} : around ? Point{around->places[i], 0, Ahead} : Point{Lane::FullX(i, n), 0, 0});
             r.team = side ? side->line : Look::Muted;
             r.colors[0] = colors[0];
             r.colors[1] = colors[1];
             it->Sign(r, players[i].name, side ? side->name : Look::Ink);
         }
         if (sides && sides->size() == 2 && n) it->Banner(*sides);
-        if (around) it->Few(colors);
+        if (around && !it->bare) it->Few(colors);
     }
 
     Hall::~Hall() = default;

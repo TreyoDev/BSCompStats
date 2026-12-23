@@ -1,5 +1,6 @@
 #include "Connection.hpp"
 
+#include <utility>
 #include <algorithm>
 
 #include "Log.hpp"
@@ -115,18 +116,22 @@ namespace OneFifteen::Core {
             // everything that was said; pings are timed as they leave
             news.Clear();
             std::deque<Text> texts;
+            std::optional<Live> now;
+            Text nowRun;
             {
                 std::lock_guard lock(gate);
                 texts.swap(say);
-                if (live) texts.push_back(live->Json(liveRun));
-                live.reset();
+                now = std::exchange(live, {});
+                if (now) nowRun = liveRun;
             }
+            // (after the lock: the song asks for it ten times a second)
+            if (now) texts.push_back(now->Json(nowRun));
             for (auto& t : texts) socket.Text(t, SilentMs, stop);
-            auto now = Clock::Local();
-            if (now >= nextPing) {
-                socket.Text(Write("ping").Put("t", now).Done(), SilentMs, stop);
+            auto at = Clock::Local();
+            if (at >= nextPing) {
+                socket.Text(Write("ping").Put("t", at).Done(), SilentMs, stop);
                 // a few quick ones first, for a good idea of the server's clock
-                nextPing = now + (pings++ < 5 ? 200 : PingMs);
+                nextPing = at + (pings++ < 5 ? 200 : PingMs);
             }
 
             // one piece of the picture, then whatever else there is to say again

@@ -259,7 +259,7 @@ def after(m, s):
 m = Match(); s = Sim(good, m, songMs=3000); play(m, s); whole(m, 3); after(m, s)
 check('pings are answered', set(m.ws.pongs) == {b'are you there', b'x'}); check('a message in pieces', 'in pieces' in s.end())
 check('hello', m.hellos[0]['protocol'] == 3 and m.hellos[0]['fresh'] and m.hellos[0]['mod']['platform'] == 'quest')
-check('numbers four times a second', 9 <= sum(x['type'] == 'live' for x in m.said) <= 14)
+check('numbers ten times a second', 27 <= sum(x['type'] == 'live' for x in m.said) <= 31)
 
 # the line goes again and again, once for all of the second half; batches get lost on the way
 m = Match(); m.drop_after = 3; s = Sim(good, m, songMs=5000); play(m, s); time.sleep(2.5); s.tell('away'); m.drop_after = None
@@ -533,7 +533,7 @@ i, j = t.index('Began, '), t.index('Over: '); check('nothing while it is on but 
 n = Match(); n.run = False; q = Sim(good, n, s.dir); until('up', lambda: n.hellos); time.sleep(.2); check('it knows of the crash', 'WARN  Last time the game ended without closing' in logged(q)); check('the last one is kept', logged(q, '.1') == t)
 q.p.stdin.close(); q.p.wait(5); check('closed', logged(q).endswith('INFO  closed\n')); q = Sim(good, n, s.dir); time.sleep(.4); check('and this time it was', 'Last time' not in logged(q)); q.end()
 
-# the others beside a player while they play: off by default, a connection of its own from before "ready" to before the result, two seconds behind
+# the others beside a player while they play: their scores by default, their lanes, or nothing; a connection of its own from before "ready" to before the result, two seconds behind
 class Lanes(Site):
     def __init__(self, can=('look', 'watch', 'manage', 'beside'), others=('p2', 'p3', 'p4'), run=R, cut=None, keep=True):
         super().__init__(can); self.others, self.shows, self.cut, self.keep, self.start, self.gone, self.result = others, run, cut, keep, None, [], None
@@ -567,18 +567,18 @@ class Lanes(Site):
                     if i >= have.get(p, 0):
                         with ws.lock: ws.raw(0x82, b'\x02' + bytes([len(p)]) + p.encode() + song[i][:8] + struct.pack('<d', to * 1000) + song[i][16:])
         except OSError: pass
-def lanes(m, songMs=5000, on=True, folder=None, **settings):
+def lanes(m, songMs=5000, on='lanes', folder=None, **settings):
     """A whole song with them, and what is the same however it goes: it begins at its moment, goes on to its end, and its result counts."""
     global s
     m.on_watch = m.on_look; d = folder or tempfile.mkdtemp(dir=tmp); open(d + '/device.key', 'w').write(KEY)
-    if on: open(d + '/beside.txt', 'w').write('on\n')
+    if on: open(d + '/beside.txt', 'w').write(on + '\n')
     s = Sim(good, m, d, songMs=songMs, **settings); met(m); m.state('loading'); until('loaded', lambda: m.says('loaded')); m.state('entering'); until('ready', lambda: m.says('ready')); m.early = len(m.watches); time.sleep(.3)
     m.start = int(time.time() * 1000) + 500; m.state('starting'); b = until('began', lambda: s.has('began')); check('at the moment said', abs(b['at'] - m.start) < 25, b['at'] - m.start)
     e = until('ended', lambda: s.has('ended')); check('as long as it is', abs(e['at'] - b['at'] - songMs) < 60, e['at'] - b['at']); until('the result', lambda: m.of('result')); time.sleep(.2); return s
 seen = lambda s: [n for n in s.news if n['ev'] == 'beside']
-m = Lanes(); d = tempfile.mkdtemp(dir=tmp); lanes(m, 1000, False, d); check('off: no connection', not m.watches and not seen(s) and not os.path.exists(d + '/beside.txt')); m.run = None; m.state()
-check('off', room('sites')['beside'] == 'off'); check('on', room('beside')['beside'] == 'on'); until('kept', lambda: os.path.exists(d + '/beside.txt') and open(d + '/beside.txt').read() == 'on\n'); s.end()
-m = Lanes(); lanes(m, 7000, False, d); w = m.watches[0].head; a = seen(s)
+m = Lanes(); d = tempfile.mkdtemp(dir=tmp); lanes(m, 1000, 'off', d); check('off: no connection', not m.watches and not seen(s)); m.run = None; m.state()
+check('off', room('sites')['beside'] == 'off'); check('then scores', room('beside')['beside'] == 'scores'); check('then lanes', room('beside')['beside'] == 'lanes'); until('kept', lambda: open(d + '/beside.txt').read() == 'lanes\n'); s.end()
+m = Lanes(); lanes(m, 7000, None, d); w = m.watches[0].head; a = seen(s)
 check('on after a restart, before ready', m.early == 1 and len(m.watches) == 1); check('the header', w.get('x-beside') == '1' and w.get('authorization') == 'Bearer ' + KEY and m.watched[0] == {'type': 'watch', 'matchId': 'm1', 'have': []}, w)
 check('each at their place', [l['id'] for l in a[-1]['lanes']] == ['p2-1', 'p0', 'p3+1', 'p4+2'], a[-1]); check('nobody before the song', all(l['numbers'] == 'waiting' for l in a[0]['lanes']) and not any(l['here'] or l['place'] for l in a[0]['lanes']) and a[0]['lead'] == '', a[0])
 late = [n['at'] - m.start - n['time'] * 1000 for n in a if n['time'] > 1.5]; check('two seconds behind', len(late) > 5 and all(1700 < x < 2300 for x in late), late)
@@ -599,7 +599,44 @@ m = Lanes(run='run_2'); lanes(m, 3500); check("another run's are not theirs", le
 m = Lanes(can=('look', 'watch')); lanes(m, 500); check('a site without it', not m.watches and not seen(s)); m.run = None; m.state(); check('nor a button', room('sites')['beside'] is None); s.end()
 m = Lanes(others=()); lanes(m, 500); check('nobody else in it', not m.watches and not seen(s)); s.end()
 # left while it is held
-m = Lanes(); m.on_watch = m.on_look; d = tempfile.mkdtemp(dir=tmp); open(d + '/device.key', 'w').write(KEY); open(d + '/beside.txt', 'w').write('on\n'); s = Sim(good, m, d); met(m); m.state('loading'); until('loaded', lambda: m.says('loaded')); m.state('entering'); until('ready', lambda: m.says('ready')); until('there', lambda: m.watches); s.tell('stepout'); until('left', lambda: s.has('ended')); until('that too', lambda: m.gone, 2); s.end()
+m = Lanes(); m.on_watch = m.on_look; d = tempfile.mkdtemp(dir=tmp); open(d + '/device.key', 'w').write(KEY); open(d + '/beside.txt', 'w').write('lanes\n'); s = Sim(good, m, d); met(m); m.state('loading'); until('loaded', lambda: m.says('loaded')); m.state('entering'); until('ready', lambda: m.says('ready')); until('there', lambda: m.watches); s.tell('stepout'); until('left', lambda: s.has('ended')); until('that too', lambda: m.gone, 2); s.end()
+
+# only the scores, which is what everybody has who has not chosen: no picture, at once, and all of the same tenth of a second
+class Scores(Lanes):
+    """`late`: how long each player's take to come, in seconds. `stops`: who says nothing any more, from when until when in the song."""
+    def __init__(self, late={}, stops={}, **k): super().__init__(**k); self.late, self.stops = late, stops
+    def feed(self, ws, w):
+        try:
+            while not self.start: time.sleep(.005)
+            todo = sorted((n / 10 + .003 + self.late.get(p, .03), n, p) for n in range(200) for p in self.others)
+            for at, n, p in todo:
+                a, b = self.stops.get(p, (99, 99)); wait = self.start / 1000 + at - time.time()
+                if wait < -.3 or a <= n / 10 < b: continue
+                time.sleep(max(0, wait))
+                if self.cut and at > self.cut: self.cut = None; ws.c.shutdown(socket.SHUT_RDWR); return
+                ws.say(type='numbers', time=time.time() * 1000, runId=self.shows, players=[{'playerId': p, 'songTime': n / 10 + .003, 'score': (n + 1) * 1000 + int(p[1]), 'maxSoFar': (n + 1) * 2000, 'combo': n, 'misses': 0, 'health': 1, 'failed': False, 'paused': False}])
+        except OSError: pass
+def moments(m, s):
+    """[(when it was shown, which tenth of a second, who is waiting)], once it is sure that all in it are of that one, the player's own too."""
+    own = {}
+    for l in m.of('live'): own[int(l['songTime'] * 10 + 1e-6)] = l['score']
+    out = []
+    for e in seen(s):
+        n = {l['id'][:2] if l['id'] != 'p0' else 'p': l['numbers'] for l in e['lanes']}; k = {int(v) // 1000 - 1 for p, v in n.items() if p != 'p' and v != 'waiting'}
+        if not k: continue
+        check('all of one moment', len(k) == 1 and (max(k) not in own or n['p'] == str(own[max(k)])), (n, own.get(max(k)))); out.append((e['at'], max(k), [p for p, v in n.items() if v == 'waiting']))
+    check('never back', all(a[1] <= b[1] for a, b in zip(out, out[1:])), out); return out
+m = Scores(); lanes(m, 4000, None); a = moments(m, s); check('without having chosen', len(m.watches) == 1 and m.watches[0].head.get('x-beside') == '1' and m.watched[0] == {'type': 'watch', 'matchId': 'm1', 'have': [], 'picture': False}, m.watched)
+check('nearly every tenth', len({k for _, k, _ in a}) > 30, a); wait = sorted(at - m.start - k * 100 for at, k, _ in a); check('at once', wait[len(wait) // 2] < 70, wait); check('nobody missing', not any(w for _, _, w in a[3:]), a)
+check('no lanes', not any(l['here'] for e in seen(s) for l in e['lanes'])); check('places and a lead', seen(s)[-1]['lead'] != '' and all(l['place'] for l in seen(s)[-1]['lanes']), seen(s)[-1])
+t = [x['songTime'] for x in m.of('live')]; check('live once in every tenth, at its beginning', len(t) > 35 and len({int(x * 10 + 1e-6) for x in t}) == len(t) and sorted(x * 10 % 1 for x in t if x > .05)[len(t) // 2] < .3, t)
+check('gone before the result', m.gone and m.gone[0] < m.result + .02); check('nothing is made in its frames', last(s, 'alone')['made'] == 0, last(s, 'alone')); err = s.end(); check('it is said how late', err.count("Everybody's scores: shown ") == 1 and 'WARN' not in err, err)
+# one is later than the rest: all wait for them. Much later, or silent for a while: nobody does
+m = Scores(late={'p3': .4}); lanes(m, 4000, 'scores'); a = moments(m, s); wait = sorted(at - m.start - k * 100 for at, k, _ in a); check('all as late as the last', 380 < wait[len(wait) // 2] < 480 and not any(w for _, k, w in a if k > 5), a); s.end()
+m = Scores(stops={'p4': (1, 4)}); lanes(m, 6000, 'scores'); a = moments(m, s); check('not waited for, and back again', any(w == ['p4'] for _, k, w in a if 26 < k < 39) and a[-1][1] > 55 and not a[-1][2], a); s.end()
+m = Scores(cut=1.5); lanes(m, 4000, 'scores'); a = moments(m, s); check('lost and found', len(m.watches) == 2 and m.watched[1].get('picture') is False and a[-1][1] > 35 and not a[-1][2], (m.watched, a[-1])); s.end()
+good.instead = lambda h: b'HTTP/1.1 409 Conflict\r\n\r\n' if h[':path'] == '/mod/watch' else None; m = Scores(); lanes(m, 1500, 'scores'); check('409: nobody there', not m.watches and all(l['numbers'] == 'waiting' for e in seen(s) for l in e['lanes'] if l['id'] != 'p0')); s.end(); good.instead = None
+m = Scores(); lanes(m, 5000, 'scores', frameMs=30); check('let go of too', seen(s)[-1]['hidden'] and last(s, 'alone')['letGo']); s.end()
 
 # by itself, once the player has said yes
 class Logs(Site):

@@ -202,8 +202,8 @@ struct Others : IBeside {
     int pictures = 0;
     int64_t news = 0;
 
-    Others(std::vector<Beside::Spot> spots, const Run& run, const Match& m, const Text& server, const Text& key)
-        : beside(spots, run.id, m.teams.size() == 2 ? std::pair(m.teams[0].id, m.teams[1].id) : std::pair<Text, Text>(), server, key, m.id, {50, 50, 100, 200}) {
+    Others(Beside::Shown what, std::vector<Beside::Spot> spots, const Run& run, const Match& m, const Text& server, const Text& key)
+        : beside(what, spots, run.id, m.teams.size() == 2 ? std::pair(m.teams[0].id, m.teams[1].id) : std::pair<Text, Text>(), server, key, m.id, {50, 50, 100, 200}) {
         for (auto& s : spots) lanes.push_back({s.who.id + (s.at > 0 ? "+" : "") + std::to_string(s.at), "?", "?"});
     }
     void Small(bool on) override { small = on; for (auto& l : lanes) { l.here = false; l.t = 0; } }
@@ -233,12 +233,12 @@ struct Others : IBeside {
 
 struct Pretend : IGame {
     std::unique_ptr<Others> others;
-    Switch* beside = nullptr;
+    Choice* beside = nullptr;
     Session* session = nullptr;
     int number = 0;
-    double began = 0, songStart = 0, nextNote = 0, nextLive = 0;
+    double began = 0, songStart = 0, nextNote = 0;
     bool playing = false, asked = false;
-    int cuts = 0;
+    int cuts = 0, liveSlot = -1;
     string runId;
 
     bool CanEnter() override { return true; }
@@ -265,8 +265,8 @@ struct Pretend : IGame {
             if (!others && !asked) {
                 asked = true;
                 auto& s = session->State();
-                if (beside->On() && session->Can("beside") && s && s->run && s->match)
-                    if (auto spots = Beside::Spots(s->run->players, s->you.id); spots.size() > 1) others = std::make_unique<Others>(spots, *s->run, *s->match, session->Server(), session->KeyFor(session->Server()));
+                if (Beside::Of(beside->Word()) != Beside::Shown::Off && session->Can("beside") && s && s->run && s->match)
+                    if (auto spots = Beside::Spots(s->run->players, s->you.id); spots.size() > 1) others = std::make_unique<Others>(Beside::Of(beside->Word()), spots, *s->run, *s->match, session->Server(), session->KeyFor(session->Server()));
             }
             if (others && others->beside.Rehearsing()) return Arrive(mine, 5);
             session->Ready();
@@ -291,7 +291,8 @@ struct Pretend : IGame {
             session->Began(b);
             if (others) others->beside.Began(Int("hz"));
             playing = true;
-            nextNote = nextLive = 0;
+            nextNote = 0;
+            liveSlot = -1;
             cuts = 0;
             After(Int("songMs"), [=, this] { if (mine == number) End("clear"); });
         }});
@@ -322,8 +323,8 @@ struct Pretend : IGame {
             r.Add(n);
         }
         r.Add(Numbers{.time = t, .score = cuts * 115u, .maxSoFar = cuts * 115u, .combo = static_cast<uint16_t>(cuts), .energy = .5f});
-        if (t > nextLive) {
-            nextLive = t + .25;
+        if (auto slot = Together::Slot(t); slot != liveSlot) {
+            liveSlot = slot;
             if (others) others->beside.Mine(t, cuts * 115, cuts * 115, 0, false);
             session->Say(Live{.songTime = t, .score = cuts * 115, .maxSoFar = cuts * 115, .combo = cuts, .health = .5f});
         }
@@ -374,7 +375,7 @@ int main(int argc, char** argv) {
         return std::make_unique<Session>(game, Session::Setup{.dir = dir, .server = server, .mod = {"0.1.1", "quest", "1.40.8_7379"}, .waits = {50, 50, 100, 200}, .replayWaits = {200, 500, 1000}, .actMs = std::atof(env("SIM_ACT_MS", "8000").c_str()),
             .log = &log, .folder = "com.beatgames.beatsaber", .logTimes = {std::atof(env("SIM_LOG_EVERY", "120000").c_str()), std::atof(env("SIM_LOG_GAP", "10000").c_str()), {300, 600, 900}}});
     }, argv[1]);
-    Switch beside(std::filesystem::path(argv[2]) / "beside.txt");
+    Choice beside(std::filesystem::path(argv[2]) / "beside.txt");
     game.beside = &beside;
     std::unique_ptr<Watch> watch;
     // a map that is over: the plays of it that are on their way
@@ -409,7 +410,7 @@ int main(int argc, char** argv) {
         w.Put("ev", "open").OpenList("path");
         for (auto& p : o.path) { w.Open(nullptr).Put("page", p.at.page).Put("id", p.at.id).Put("first", p.first).Close(); }
         w.CloseList().Put("watching", o.watching).Put("sites", o.sites);
-        OrNull(w, "map", o.map); OrNull(w, "sure", o.sure ? o.sure->sure : MaybeText()); OrNull(w, "remove", o.remove); OrNull(w, "typed", o.typed); OrNull(w, "trust", o.trust); OrNull(w, "note", o.note); w.Put("log", o.log); OrNull(w, "logs", sites.Session().Logs()); OrNull(w, "beside", sites.Session().Can("beside") ? MaybeText(beside.On() ? "on" : "off") : MaybeText());
+        OrNull(w, "map", o.map); OrNull(w, "sure", o.sure ? o.sure->sure : MaybeText()); OrNull(w, "remove", o.remove); OrNull(w, "typed", o.typed); OrNull(w, "trust", o.trust); OrNull(w, "note", o.note); w.Put("log", o.log); OrNull(w, "logs", sites.Session().Logs()); OrNull(w, "beside", sites.Session().Can("beside") ? MaybeText(Beside::Word(Beside::Of(beside.Word()))) : MaybeText());
         return w.Done();
     };
     /// The room's buttons, by their names.
@@ -436,7 +437,7 @@ int main(int argc, char** argv) {
         else if (what == "trust") around.Trust();
         else if (what == "asklogs") around.AskLogs();
         else if (what == "logs") around.Logs(on == "on");
-        else if (what == "beside") beside.Set(!beside.On());
+        else if (what == "beside") beside.Set(Beside::Word(Beside::Next(Beside::Of(beside.Word()))));
         Out(open());
     };
     sites.Removed = [was = sites.Removed](const MaybeText& why) { was(why); Out(Write().Put("ev", "removed").Put("why", why).Done()); };

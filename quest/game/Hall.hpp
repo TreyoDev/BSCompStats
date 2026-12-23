@@ -18,7 +18,7 @@ namespace OneFifteen {
 
         /// Where the lanes are when the player is in the map themselves, and which of them is their own: the game draws that one, only the sign is over
         /// it. The signs are far away then, over what comes at them.
-        struct Around { std::vector<float> places; int own; };
+        struct Around { std::vector<float> places; int own; /* only the signs: closer together, in the middle, no lanes and nobody in them */ bool bare; };
 
         /// `colors`: the map's own, left and right. `map`: for its walls. Throws when the game has not what it takes. `around`: for a song of the player's
         /// own. Then nothing is made any more once each thing has been drawn, and it is drawn with Fresh, Lane and Drawn, in as few pieces as possible.

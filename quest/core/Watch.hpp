@@ -1,5 +1,6 @@
 #pragma once
 #include <array>
+#include <cmath>
 #include <mutex>
 
 #include "Timeline.hpp"
@@ -42,6 +43,22 @@ namespace OneFifteen::Core {
         std::optional<std::pair<Text, Text>> colors;
     };
 
+    /// Somebody's numbers so far, for the moment the others are at. Room for them is made before the song.
+    class Past {
+        struct One { double time = 0; int score = 0, most = 0, misses = 0; bool failed = false; };
+        std::vector<One> all;
+        size_t n = 0;
+
+    public:
+        explicit Past(size_t room = 4096) : all(room) {}
+        void Add(double time, int score, int most, int misses, bool failed) { if (!all.empty()) all[n++ % all.size()] = {time, score, most, misses, failed}; }
+        void Clear() { n = 0; }
+        /// The newest moment told. NaN: none yet.
+        double Newest() const { return n ? all[(n - 1) % all.size()].time : NAN; }
+        /// The last known at that moment. False: it is before all of them.
+        bool At(double time, WatchPlayer& to) const;
+    };
+
     /// Somebody else's match, watched: a connection of its own to /mod/watch, and what it brought. PROTOCOL.md, "Viewers". One of these is one
     /// match; when it goes, connection, thread and memory go with it, and the game waits for none of them.
     class Watch {
@@ -62,7 +79,12 @@ namespace OneFifteen::Core {
             const Text& Run() const;
             /// Null: there is no such player.
             const Timeline* Of(const Text& player) const;
+            /// All their game has told so far, when only that is asked for, and whether they still play. None: there is no such player.
+            std::optional<std::pair<const Past*, bool>> Told(const Text& player) const;
         };
+        /// Lanes and Scores are for Beside: the site lets it in while the player is in their song, and says only who else is in that. Lanes: closer behind than
+        /// what is looked at. Scores: only what everybody's game says of their score, at once, and nothing to draw them with.
+        enum class For { Looking, Lanes, Scores };
 
         /// The name of the song's sound file, from a map's Info.dat of any version. Empty when it does not say, or when it is a path.
         static Text SoundFile(std::string_view info);
@@ -70,8 +92,7 @@ namespace OneFifteen::Core {
         /// No more than this is kept.
         static constexpr size_t Room = 40 << 20;
         /// `server`: the session's, with its key. Both are taken now, so that neither can be another site's later.
-        /// `beside`: for Beside. The site lets it in while the player is in their song, and says only who else is in that; it stays closer behind.
-        Watch(const Text& server, const Text& key, const Text& matchId, std::vector<int> waits = {1000, 2000, 4000, 5000}, size_t room = Room, bool beside = false);
+        Watch(const Text& server, const Text& key, const Text& matchId, std::vector<int> waits = {1000, 2000, 4000, 5000}, size_t room = Room, For what = For::Looking);
         /// At once: nothing is read, kept or said after it. One that is beside a song leaves its memory to its own thread.
         ~Watch();
         Watch(const Watch&) = delete;
