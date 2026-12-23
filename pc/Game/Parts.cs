@@ -6,6 +6,7 @@ using BeatSaberMarkupLanguage.Tags;
 using HMUI;
 using TMPro;
 using UnityEngine;
+using UnityEngine.EventSystems;
 using UnityEngine.UI;
 
 namespace OneFifteen
@@ -237,15 +238,15 @@ namespace OneFifteen
             {
                 var face = Font.faceInfo;
                 const float step = 0.92f;
-                // room for two lines at the largest, and not for three at the smallest
-                Put(x, y + size * ((step - face.capLine / face.pointSize) / 2 - (face.ascentLine - face.capLine) / face.pointSize), w, size * (step + 1.64f) + 0.1f);
+                // room for the lines at the largest, and not for one more at the smallest
+                Put(x, y + size * ((step - face.capLine / face.pointSize) / 2 - (face.ascentLine - face.capLine) / face.pointSize), w, size * (step * (lines - 1) + 1.64f) + 0.1f);
                 text.lineSpacing = (step - face.lineHeight / face.pointSize) * 100;
             }
             if (this.lines != lines)
             {
                 this.lines = lines;
                 text.enableWordWrapping = lines > 1;
-                text.alignment = lines > 1 ? TextAlignmentOptions.TopLeft : side == Align.Left ? TextAlignmentOptions.CaplineLeft : side == Align.Right ? TextAlignmentOptions.CaplineRight : TextAlignmentOptions.Capline;
+                text.alignment = lines > 1 ? side == Align.Left ? TextAlignmentOptions.TopLeft : side == Align.Right ? TextAlignmentOptions.TopRight : TextAlignmentOptions.Top : side == Align.Left ? TextAlignmentOptions.CaplineLeft : side == Align.Right ? TextAlignmentOptions.CaplineRight : TextAlignmentOptions.Capline;
             }
             text.fontSize = size;
             text.enableAutoSizing = min > 0;
@@ -274,6 +275,7 @@ namespace OneFifteen
         static bool Has(char c) => Font.HasCharacter(c, true, true);
 
         public static string Initial(string name) => Words.Initial(name, Has);
+        internal static string Fit(string s) => Words.Clean(s, Has);
 
         /// <summary>How wide something is at a size, near enough to place things beside it.</summary>
         public static float Width(string s, float size)
@@ -284,13 +286,16 @@ namespace OneFifteen
         }
     }
 
-    /// <summary>The game's own button, slanted and in capitals: the only thing here that can be pressed.</summary>
+    /// <summary>The game's own button, slanted and in capitals. Words too long for it are made smaller.</summary>
     public sealed class Push : Part
     {
+        readonly Button button;
+        readonly TextMeshProUGUI text;
+        string shown;
+        float wide;
+
         public Push(Group g, string words, float x, float y, float w, float h, bool main, Action pressed) : base(g.Rect, "Button")
         {
-            // the button keeps one unit free above and below itself
-            Put(x, y - 1, w, h + 2);
             On = true;
             var b = (main ? new PrimaryButtonTag() : new ButtonTag()).CreateObject(Rect);
             var fit = b.GetComponent<ContentSizeFitter>();
@@ -300,10 +305,57 @@ namespace OneFifteen
             r.anchorMax = Vector2.one;
             r.pivot = new Vector2(0.5f, 0.5f);
             r.anchoredPosition = r.sizeDelta = Vector2.zero;
-            var button = b.GetComponent<Button>();
-            button.SetButtonText(words);
-            button.SetButtonTextSize(5.2f);
+            button = b.GetComponent<Button>();
+            text = b.transform.Find("Content/Text").GetComponent<TextMeshProUGUI>();
+            text.richText = false;
+            text.parseCtrlCharacters = false;
             button.onClick.AddListener(() => pressed());
+            At(x, y, w, h);
+            Text = words;
+        }
+        // the button keeps one unit free above and below itself
+        public void At(float x, float y, float w, float h) { Put(x, y - 1, w, h + 2); if (wide != w) { wide = w; Fit(); } }
+        public string Text { set { if (shown == value) return; shown = value; text.text = Label.Fit(value); Fit(); } }
+        void Fit() { if (shown != null) text.fontSize = Size(shown, wide); }
+        public static float Size(string words, float w) => Mathf.Clamp((w - 5) / Mathf.Max(0.1f, Label.Width(words.ToUpperInvariant(), 1)), 3.5f, 5.2f);
+        public bool Enabled { set { if (button.interactable != value) button.interactable = value; } }
+    }
+
+    /// <summary>Lies over a tile or a row that can be pressed, and is seen only while it is pointed at.</summary>
+    public sealed class Touch : Part
+    {
+        readonly Shape shape;
+        public Touch(Group g, float round, Action pressed) : base(g.Rect, "Touch")
+        {
+            shape = Thing.AddComponent<Shape>();
+            shape.material = Utilities.ImageResources.NoGlowMat;
+            shape.Round = round;
+            shape.Corners = Corners.All;
+            shape.raycastTarget = true;
+            var p = Thing.AddComponent<Pointed>();
+            p.Shape = shape;
+            p.Pressed = pressed;
+            p.Show(false);
+            On = true;
+        }
+        public void At(float x, float y, float w, float h) => Put(x, y, w, h);
+    }
+
+    sealed class Pointed : MonoBehaviour, IPointerEnterHandler, IPointerExitHandler, IPointerClickHandler
+    {
+        static readonly System.Reflection.MethodInfo click = HarmonyLib.AccessTools.Method(typeof(BasicUIAudioManager), "HandleButtonClickEvent");
+        public Shape Shape;
+        public Action Pressed;
+        // never quite clear, or the canvas might leave it out and nothing could point at it
+        public void Show(bool on) => Shape.color = new Color(1, 1, 1, on ? 0.14f : 0.004f);
+        void OnDisable() => Show(false);
+        public void OnPointerEnter(PointerEventData e) => Show(true);
+        public void OnPointerExit(PointerEventData e) => Show(false);
+        public void OnPointerClick(PointerEventData e)
+        {
+            // the sound the game's own buttons make; without it the press counts all the same
+            try { click?.Invoke(BeatSaberUI.BasicUIAudioManager, null); } catch (Exception x) { Plugin.Log.Warn("No sound for a press: " + x.Message); }
+            Pressed();
         }
     }
 }

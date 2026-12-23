@@ -4,38 +4,6 @@ using System.Linq;
 
 namespace OneFifteen.Core
 {
-    /// <summary>One page on the way from the player's own match to where they are, and how far down its list.</summary>
-    public sealed class Step { public At at; public int first; }
-
-    /// <summary>What is open in the room besides the player's own match. Never changed: every step makes another one.</summary>
-    public sealed class Open
-    {
-        public List<Step> path = new List<Step>();
-        public bool watching;
-        /// <summary>The pool map an organiser has chosen.</summary>
-        public string map;
-        /// <summary>The press that is asked about first.</summary>
-        public Can sure;
-        /// <summary>How many picks and bans there were when it was asked.</summary>
-        internal int after;
-
-        /// <summary>The list of sites, on the left.</summary>
-        public bool sites;
-        public int firstSite;
-        /// <summary>The site that is to be removed: asked about first.</summary>
-        public string remove;
-        /// <summary>What has been typed for another site. Null: no keyboard.</summary>
-        public string typed;
-        /// <summary>The site that is to be added: asked about first.</summary>
-        public string trust;
-        /// <summary>What was wrong with it.</summary>
-        public string note;
-
-        public Step Last => path.Count == 0 ? null : path[path.Count - 1];
-        public At At => Last?.at;
-        internal Open Copy() { var o = (Open)MemberwiseClone(); o.path = path.ToList(); return o; }
-    }
-
     /// <summary>
     /// Going around in the room: what each button does. The screens show `Now`; what a page holds is the session's. It all closes at once when a
     /// run of the player's own comes, and it has no say in that.
@@ -167,8 +135,9 @@ namespace OneFifteen.Core
         public void Remove()
         {
             var host = Now.remove;
-            Set(o => o.remove = null);
-            if (host != null && !sites.Remove(host, session.Mod)) Set(o => o.note = "Not possible now");
+            if (host == null) return;
+            var going = sites.Remove(host, session.Mod);
+            Set(o => { o.remove = null; o.note = going ? null : "Not possible now"; });
         }
 
         public void StartTyping() { if (!session.Busy) Set(o => { o.typed = ""; o.note = null; o.remove = null; }); }

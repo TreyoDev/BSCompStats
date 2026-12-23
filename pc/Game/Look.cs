@@ -65,12 +65,13 @@ namespace OneFifteen
         /// <summary>Your own team, with no match to be in.</summary>
         public static Side Alone(You y) => new Side(new Team { name = y.teamName }, Look.Hex(y.teamColor), true);
 
-        public static Side[] Of(Match m)
+        public static Side[] Of(Match m) => Of(m.teams);
+        public static Side[] Of(List<Team> t)
         {
-            Color a = Look.Hex(m.teams[0].color), b = Look.Hex(m.teams[1].color);
-            if (Look.Alike(a, b)) b = Look.Hex(m.teams[1].color2);
+            Color a = Look.Hex(t[0].color), b = Look.Hex(t[1].color);
+            if (Look.Alike(a, b)) b = Look.Hex(t[1].color2);
             if (Look.Alike(a, b)) b = Look.Light(a) > 0.6f ? Look.Hex("#4db8ff") : Look.Hex("#f5f5f5");
-            return new[] { new Side(m.teams[0], a, true), new Side(m.teams[1], b, false) };
+            return new[] { new Side(t[0], a, true), new Side(t[1], b, false) };
         }
     }
 
@@ -84,7 +85,8 @@ namespace OneFifteen
         public override string ToString() => Who == null ? Text : Who.Team.name + " " + Text;
     }
 
-    public enum Scene { Code, Asked, Connecting, TooOld, Other, NoMatch, Out, Run, Pool, Between, Over }
+    /// <summary>What the centre screen shows. From Out on it is a match, the player's own or the one that is open.</summary>
+    public enum Scene { Code, Asked, Connecting, TooOld, Other, NoMatch, Typing, Trust, Opening, Gone, Home, Tournament, Watching, Out, Run, Pool, Between, Over }
 
     /// <summary>Everything the screens show. Made from the session, or by a test.</summary>
     public sealed class View
@@ -95,18 +97,89 @@ namespace OneFifteen
         public string news;
         public State state;
 
-        public Match Match => state?.match;
+        // ---- since 3
+        /// <summary>The site in use, what it says of itself (null: an older server), and all there are.</summary>
+        public string host = "bs.treyo.dev";
+        public Site site;
+        public List<string> sites = new List<string>();
+        /// <summary>The site that is being forgotten.</summary>
+        public string removing;
+        /// <summary>A run of ours is on: nothing else opens.</summary>
+        public bool busy;
+        public Open open = new Open();
+        public Page page;
+        public WatchNow watch;
+        public bool sound, acting;
+        public string actError;
+
+        public bool Has(string what) => site?.can != null && site.can.Contains(what);
+        /// <summary>Older servers get the screens they know: nothing about sites, unless there is more than ours.</summary>
+        public bool HasSites => site != null || host != "bs.treyo.dev" || sites.Count > 1;
+        /// <summary>Something else than the player's own match is open.</summary>
+        public bool Away => open.path.Count > 0;
+        public Page Opened => Away ? page : null;
+        /// <summary>What an organiser may press in the match that is open.</summary>
+        public Manage Manage => Opened?.match != null && Has("manage") ? page.manage : null;
+        public bool CanLook => linked && tooOld == null && Has("look") && !busy && !Away;
+        public bool CanWatch => Opened?.match != null && Has("watch") && !busy && page.run?.phase == "playing";
+
+        State other;
+        Page otherOf;
+        /// <summary>The match that is open as if it were the player's own, so that the same screens show it.</summary>
+        State Shown
+        {
+            get
+            {
+                if (!Away) return state;
+                if (page?.match == null) return null;
+                if (otherOf == page) return other;
+                otherOf = page;
+                var on = page.run != null && page.run.phase != "done" && page.run.phase != "stopped";
+                return other = new State { active = true, @event = page.tournament, match = page.match, run = on ? page.run : null, you = new You { name = state?.you?.name } };
+            }
+        }
+        public Match Match => Shown?.match;
+        public Run Run => Shown?.run;
+        public string Event => Away ? page?.tournament?.name : state?.@event?.name;
+        /// <summary>The player and their team, in their own match only.</summary>
+        public string You => Shown?.you?.id;
+        public string Mine => Shown?.you?.teamId;
+
         public Scene Scene
+        {
+            get
+            {
+                if (open.trust != null) return Scene.Trust;
+                if (open.typed != null) return Scene.Typing;
+                var s = Story;
+                // an organiser needs the maps to press
+                return s == Scene.Between && Manage != null ? Scene.Pool : s;
+            }
+        }
+
+        /// <summary>What is going on.</summary>
+        public Scene Story
         {
             get
             {
                 if (tooOld != null) return Scene.TooOld;
                 if (!linked) return askedBy != null ? Scene.Asked : code != null ? Scene.Code : Scene.Connecting;
-                if (state == null) return Scene.Connecting;
-                if (!state.active) return Scene.Other;
+                if (Away)
+                {
+                    if (page == null) return Scene.Opening;
+                    if (page.page == "home") return Scene.Home;
+                    if (page.page == "tournament" && page.tournament != null) return Scene.Tournament;
+                    if (page.match == null || page.match.teams.Count < 2) return Scene.Gone;
+                    if (open.watching) return Scene.Watching;
+                }
+                else
+                {
+                    if (state == null) return Scene.Connecting;
+                    if (!state.active) return Scene.Other;
+                }
                 var m = Match;
                 if (m == null || m.teams == null || m.teams.Count < 2) return Scene.NoMatch;
-                if (Now != null) return steppedOut ? Scene.Out : Scene.Run;
+                if (Now != null) return steppedOut && !Away ? Scene.Out : Scene.Run;
                 if (m.state == "COMPLETE") return Scene.Over;
                 if (Map(news) != null) return Scene.Between;
                 if (m.state == "SETUP" || (m.turn != null && Map(m.turn.waitingForMapId) == null)) return Scene.Pool;
@@ -117,11 +190,12 @@ namespace OneFifteen
         public MatchMap Map(string id) => id == null ? null : Match?.maps.FirstOrDefault(m => m.id == id);
         public static bool Done(MatchMap m) => m.winnerId != null || m.played;
         /// <summary>The map of the run that is on.</summary>
-        public MatchMap Now => state?.run == null ? null : Map(state.run.mapId);
+        public MatchMap Now => Run == null ? null : Map(Run.mapId);
         public MatchMap Last => Map(news) ?? Match.maps.Where(m => Done(m) && m.order != null).OrderByDescending(m => m.order).FirstOrDefault();
         public MatchMap Next => (Map(Match.turn?.waitingForMapId) is MatchMap w && !Done(w) ? w : null) ?? Match.maps.Where(m => !Done(m) && m.order != null).OrderBy(m => m.order).FirstOrDefault();
-        public string You => state?.you?.id;
-        public bool Same(View v) => v != null && v.state == state && v.linked == linked && v.connected == connected && v.steppedOut == steppedOut && v.tooOld == tooOld && v.code == code && v.askedBy == askedBy && v.news == news;
+        /// <summary>Watching goes on changing in the same objects: that is never the same.</summary>
+        public bool Same(View v) => v != null && v.state == state && v.linked == linked && v.connected == connected && v.steppedOut == steppedOut && v.tooOld == tooOld && v.code == code && v.askedBy == askedBy && v.news == news
+            && v.host == host && v.site == site && v.sites.SequenceEqual(sites) && v.removing == removing && v.busy == busy && v.open == open && v.page == page && watch == null && v.watch == null && v.sound == sound && v.acting == acting && v.actError == actError;
     }
 
     /// <summary>Notices a map's result when it comes in. What was known before the first state is no news.</summary>
@@ -157,14 +231,15 @@ namespace OneFifteen
         {
             var m = v.Match;
             Side who(string id) => sides.FirstOrDefault(s => s.Team.id == id);
-            switch (v.Scene)
+            switch (v.Story)
             {
                 case Scene.Out: return new Line("Waiting for you");
-                case Scene.Run: return new Line(Waiting(v.state.run, v.You));
+                case Scene.Run: return new Line(Waiting(v.Run, v.You));
                 case Scene.Over: return who(m.winnerId) is Side w ? new Line(w, "won the match") : new Line("Match over");
                 case Scene.Between:
                     var last = v.Last;
-                    if (last == null) return new Line("Next");
+                    // where only the pool is on screen, the map has to be named
+                    if (last == null) return new Line(v.Scene == Scene.Pool && v.Next != null ? "Next: " + v.Next.name : "Next");
                     return who(last.winnerId) is Side won ? new Line(won, "won map " + last.order) : new Line("Map " + last.order + " drawn");
                 default:
                     if (m.state == "SETUP") return new Line(m.scheduledAt is long at ? "Starts " + Time(at, now) : "Not started");
@@ -173,6 +248,29 @@ namespace OneFifteen
         }
 
         public static string Step(Turn t) => t.action == "BAN" ? "to ban" : "to pick";
+
+        /// <summary>What stands before a match in a list.</summary>
+        public static string When(Card c, DateTime now, out Color tint)
+        {
+            tint = c.live ? Look.Good : c.state == "COMPLETE" ? Look.Muted : Look.Ink;
+            if (c.live) return "Live";
+            if (c.state == "COMPLETE") return "Over";
+            if (c.state != "SETUP") return "Now";
+            return c.scheduledAt is long at ? Time(at, now) : "Not started";
+        }
+
+        public static string Matches(Tournament t, out Color tint)
+        {
+            tint = t.live > 0 ? Look.Good : Look.Muted;
+            return t.live > 0 ? t.live + " live" : t.matches == 0 ? "No matches" : t.matches == 1 ? "1 match" : t.matches + " matches";
+        }
+
+        /// <summary>How many of those who are waited for are ready.</summary>
+        public static string Ready(Run run)
+        {
+            var all = run.players.Where(p => p.waived != true).ToList();
+            return all.Count(p => Player(p, out _) == "Ready") + " of " + all.Count + " ready";
+        }
 
         static string Time(long at, DateTime now)
         {

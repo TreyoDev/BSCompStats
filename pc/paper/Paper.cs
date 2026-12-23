@@ -94,7 +94,7 @@ namespace OneFifteen
         string id;
         static int made;
         public Photo(Group g) : base(g) { }
-        public void Show(string id) => this.id = id;
+        public void Show(string id) { this.id = id; On = File.Exists(System.IO.Path.Combine(Paper.Covers, "../pictures", id ?? "none")); }
         internal override void Draw(StringBuilder to)
         {
             var file = System.IO.Path.Combine(Paper.Covers, "../pictures", id ?? "none");
@@ -167,16 +167,44 @@ namespace OneFifteen
             rows.Add(row);
             return rows;
         }
-        static string Escape(string s) => s.Replace("&", "&amp;").Replace("<", "&lt;");
+        internal static string Escape(string s) => s.Replace("&", "&amp;").Replace("<", "&lt;");
     }
 
     public sealed class Push : Part
     {
-        readonly string words;
         readonly bool main;
-        public Push(Group g, string words, float x, float y, float w, float h, bool main, Action pressed) : base(g) { Put(x, y, w, h); this.words = words; this.main = main; }
-        internal override void Draw(StringBuilder to) =>
-            to.Append("<g transform=\"translate(" + N(X + W / 2) + " " + N(Y + H / 2) + ") skewX(-10)\"><rect x=\"" + N(-W / 2) + "\" y=\"" + N(-H / 2) + "\" width=\"" + N(W) + "\" height=\"" + N(H) + "\" rx=\"1.5\" fill=\"" + (main ? "#0f62e6" : "#3c3c3c") + "\"/><text y=\"1.66\" font-family=\"Teko\" font-weight=\"500\" font-size=\"5.2\" text-anchor=\"middle\" fill=\"#fff\">" + words.ToUpperInvariant() + "</text></g>\n");
+        public string Text { get; set; }
+        public bool Enabled { get; set; } = true;
+        public Push(Group g, string words, float x, float y, float w, float h, bool main, Action pressed) : base(g) { Put(x, y, w, h); Text = words; this.main = main; }
+        public void At(float x, float y, float w, float h) => Put(x, y, w, h);
+        public static float Size(string words, float w) => Mathf.Clamp((w - 5) / Mathf.Max(0.1f, Label.Width(words.ToUpperInvariant(), 1)), 3.5f, 5.2f);
+        internal override void Draw(StringBuilder to)
+        {
+            var fs = Size(Text, W);
+            if (Label.Width(Text.ToUpperInvariant(), fs) > W - 4) Paper.Wrong.Add("a button's words are too long: " + Text);
+            to.Append("<g opacity=\"" + (Enabled ? "1" : "0.4") + "\" transform=\"translate(" + N(X + W / 2) + " " + N(Y + H / 2) + ") skewX(-10)\"><rect x=\"" + N(-W / 2) + "\" y=\"" + N(-H / 2) + "\" width=\"" + N(W) + "\" height=\"" + N(H) + "\" rx=\"1.5\" fill=\"" + (main ? "#0f62e6" : "#3c3c3c") + "\"/><text y=\"" + N(fs * 0.32f) + "\" font-family=\"Teko, Noto Sans CJK JP\" font-weight=\"500\" font-size=\"" + N(fs) + "\" text-anchor=\"middle\" fill=\"#fff\">" + Label.Escape(Words.Clean(Text, Label.Has).ToUpperInvariant()) + "</text></g>\n");
+        }
+    }
+
+    public sealed class Touch : Part
+    {
+        readonly float round;
+        public Touch(Group g, float round, Action pressed) : base(g) { this.round = round; }
+        public void At(float x, float y, float w, float h) => Put(x, y, w, h);
+        internal override void Draw(StringBuilder to)
+        {
+            if (++Paper.Touches == Paper.Pointed) to.Append("<rect x=\"" + N(X) + "\" y=\"" + N(Y) + "\" width=\"" + N(W) + "\" height=\"" + N(H) + "\" rx=\"" + N(round) + "\" fill=\"#fff\" opacity=\"0.14\"/>\n");
+        }
+    }
+
+    sealed class Nobody : IRoom
+    {
+        public void Back() { } public void GoIn() { } public void Take() { } public void Unlink() { }
+        public void Home() { } public void Tournament(string id) { } public void Match(string id) { } public void Scroll(int first) { }
+        public void Watch() { } public void Sound() { }
+        public void Choose(string map) { } public void Press(Can what) { } public void Yes() { } public void No() { }
+        public void ShowSites(bool on) { } public void ScrollSites(int first) { } public void Use(string host) { } public void AskRemove(string host) { } public void Remove() { }
+        public void StartTyping() { } public void Type(string what) { } public void Erase() { } public void Typed() { } public void Trust() { }
     }
 
     static class Paper
@@ -188,7 +216,9 @@ namespace OneFifteen
         public static string Data(string file) => files.TryGetValue(file, out var s) ? s : files[file] = "data:image/" + (File.ReadAllBytes(file)[0] == 0xFF ? "jpeg" : "png") + ";base64," + Convert.ToBase64String(File.ReadAllBytes(file));
 
 #pragma warning disable 649
-        sealed class Shown { public string name; public bool sure; public View view; }
+        sealed class Shown { public string name; public bool sure; public int pointed; public View view; }
+        /// <summary>Which of the things that can be pressed is pointed at, counted as they are drawn.</summary>
+        public static int Touches, Pointed;
 
         static int Main(string[] a)
         {
@@ -196,18 +226,19 @@ namespace OneFifteen
             Letters = JsonConvert.DeserializeObject<Dictionary<string, float>>(File.ReadAllText(a[2])).ToDictionary(p => p.Key[0], p => p.Value);
             Covers = Path.Combine(Path.GetDirectoryName(a[0]), "covers");
             Group all = new Group(0, 0, 1), mid = new Group(all, 142, 0), l = new Group(all, 22), r = new Group(all, 302);
-            Action no = () => { };
+            var no = new Nobody();
             // one set of screens for all of them, as in the game: what one leaves behind shows up in the next
-            var centre = new CentreScreen(mid, no, no, no);
+            var centre = new CentreScreen(mid, no);
             var lg = new Group(59, 10, 0.75f); l.Inside.Add(lg);
             var rg = new Group(2.5f, 10, 0.75f); r.Inside.Add(rg);
             var left = new LeftScreen(lg, no);
-            var right = new RightScreen(rg);
+            var right = new RightScreen(rg, no);
             var n = 0;
             foreach (var s in Json.Read<List<Shown>>(File.ReadAllText(a[0])))
             {
                 centre.Show(s.view); left.Show(s.view); right.Show(s.view); left.Ask(s.sure);
                 var to = new StringBuilder("<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"77 -3 290 86\" width=\"1740\" height=\"516\"><rect x=\"77\" y=\"-3\" width=\"290\" height=\"86\" fill=\"#000\"/>\n");
+                Touches = 0; Pointed = s.pointed;
                 all.Draw(to);
                 File.WriteAllText(Path.Combine(a[1], (++n).ToString("00") + "-" + s.name + ".svg"), to.Append("</svg>").ToString());
                 foreach (var c in Cut) Console.WriteLine(s.name + ": cut: " + c);

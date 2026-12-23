@@ -11,7 +11,6 @@ namespace OneFifteen
     [Plugin(RuntimeOptions.SingleStartInit)]
     public sealed class Plugin
     {
-        const string Server = "wss://bs.treyo.dev/mod/ws";
         internal static IPA.Logging.Logger Log;
         internal static string Version;
 
@@ -31,14 +30,14 @@ namespace OneFifteen
             Directory.CreateDirectory(dir);
             // for testing against another server; players have no such file
             var other = Path.Combine(dir, "server.txt");
-            var server = File.Exists(other) ? File.ReadAllText(other).Trim() : Server;
+            var instead = File.Exists(other) ? new Uri(File.ReadAllText(other).Trim()) : null;
             new Harmony("dev.treyo.onefifteen").PatchAll(typeof(Plugin).Assembly);
             var host = new GameObject("One Fifteen");
             UnityEngine.Object.DontDestroyOnLoad(host);
-            host.AddComponent<Host>().Begin(dir, new Uri(server));
+            host.AddComponent<Host>().Begin(dir, instead);
         }
 
         [OnExit]
-        public void Exit() => Host.Instance?.Session?.Stop();
+        public void Exit() => Host.Instance?.Quit();
     }
 }

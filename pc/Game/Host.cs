@@ -15,20 +15,49 @@ namespace OneFifteen
     public sealed class Host : MonoBehaviour, IGame
     {
         public static Host Instance { get; private set; }
-        public Session Session { get; private set; }
+        public Sites Sites { get; private set; }
+        /// <summary>With the site in use: another one after Sites.Moved.</summary>
+        public Session Session => Sites?.Session;
         public Maps Maps { get; private set; }
+        public Watcher Watcher { get; private set; }
+        public Around Around { get; private set; }
+        /// <summary>A picture more is there.</summary>
+        public event Action PictureCame;
+        UserInfo user;
+        volatile bool started;
         Song song;
         GameScenesManager scenes;
 
-        public void Begin(string dir, Uri server)
+        /// <param name="instead">For testing: another address for our own site.</param>
+        public void Begin(string dir, Uri instead)
         {
             Instance = this;
-            Session = new Session(this, dir, server, Plugin.Version, "pc", UnityGame.GameVersion.ToString());
-            Maps = new Maps(Session.FilesAt(server), () => Session.Store.Key, () => CanEnter);
+            var version = UnityGame.GameVersion.ToString();
+            Sites = new Sites(dir, (folder, server) => new Session(this, folder, server, Plugin.Version, "pc", version), instead);
+            Watcher = new Watcher(() => Session.Server, () => Session.Store.Key, () => Session.Page?.match);
+            Around = new Around(Sites, Watcher.Begin, Watcher.End);
+            Sites.Moved += Moved;
+            Moved();
             SceneManager.activeSceneChanged += (from, to) => inGameCore = to.name == "GameCore";
             RoomButton.Add();
             StartCoroutine(Connect());
         }
+
+        /// <summary>The first session, or one with another site: with maps and pictures of its own, asked for with its own key.</summary>
+        void Moved()
+        {
+            var s = Session;
+            Maps?.Close();
+            Maps = new Maps(Session.FilesAt(s.Server), () => s.Store.Key, () => CanEnter);
+            Maps.CoverCame += () => PictureCame?.Invoke();
+            // after Around has closed what was open: pictures of other matches go too, before the map of our own is loaded
+            s.Closing += () => Maps.Keep(s.State?.match);
+            Know(s);
+            if (started) s.Start();
+        }
+
+        // only for organisers to read, and for the replay file: who someone is, the key says
+        void Know(Session s) { if (user != null) s.SetAccount(user.platformUserId, user.userName, user.platform == UserInfo.Platform.Steam ? "steam" : "oculuspc"); }
 
         /// <summary>Once the menu is there: before that nothing can be done anyway, and by then the game knows whose account it runs on.</summary>
         IEnumerator Connect()
@@ -40,13 +69,14 @@ namespace OneFifteen
             catch (Exception e) { Plugin.Log.Warn("The game does not say whose account this is: " + e.Message); }
             var until = Time.realtimeSinceStartup + 10;
             while (who != null && !who.IsCompleted && Time.realtimeSinceStartup < until) yield return null;
-            // only for organisers to read, and for the replay file: who someone is, the key says
-            if (who != null && who.Status == TaskStatus.RanToCompletion && who.Result is UserInfo u)
-                Session.SetAccount(u.platformUserId, u.userName, u.platform == UserInfo.Platform.Steam ? "steam" : "oculuspc");
+            if (who != null && who.Status == TaskStatus.RanToCompletion) user = who.Result;
+            Know(Session);
+            started = true;
             Session.Start();
         }
 
-        void OnApplicationQuit() => Session?.Stop();
+        void OnApplicationQuit() => Quit();
+        public void Quit() { try { Watcher?.End(); } finally { Sites?.Stop(); } }
 
         // after the game has moved everything for this frame: what is taken down is what is seen
         void LateUpdate()
@@ -60,7 +90,7 @@ namespace OneFifteen
             // nothing we do may ever reach into the game's own frame
             try
             {
-                Session.Tick();
+                Sites.Tick();
                 song?.Tick();
             }
             catch (Exception e) { Plugin.Log.Error(e); }
@@ -81,7 +111,12 @@ namespace OneFifteen
             }
         }
 
-        public void Load(Run run, Action<int> percent, Action<string> done) => StartCoroutine(Maps.Load(run, percent, done));
+        public void Load(Run run, Action<int> percent, Action<string> done)
+        {
+            // it has ended by now: this is for the day somebody changes the order
+            Watcher.End();
+            StartCoroutine(Maps.Load(run, percent, done));
+        }
 
         public void Enter(Run run)
         {

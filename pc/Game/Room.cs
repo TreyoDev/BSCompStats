@@ -49,7 +49,7 @@ namespace OneFifteen
         public static void Pretend(View v, bool sure = false) => flow?.Pretend(v, sure);
     }
 
-    public sealed class RoomFlow : FlowCoordinator
+    public sealed class RoomFlow : FlowCoordinator, IRoom
     {
         CentreScreen centre;
         LeftScreen left;
@@ -58,6 +58,7 @@ namespace OneFifteen
         string latest;
         Coroutine old;
         View shown, pretended;
+        At lookedAt;
         Behaviour bar;
 
         // The side screens are 120 units wide, but the outer half of that is out of sight for someone who looks ahead.
@@ -72,17 +73,19 @@ namespace OneFifteen
                 // It hangs on the title: with no title at all the game takes both away.
                 SetTitle(" ");
                 showBackButton = true;
-                Action goIn = () => host.Session.StepIn(), take = () => host.Session.Take(), unlink = () => host.Session.Unlink(), back = () => BackButtonWasPressed(null);
                 float wide = 78 * SideScale, down = (80 - 80 * SideScale) / 2;
                 ProvideInitialViewControllers(
-                    Sheet.Of(r => { centre = new CentreScreen(new Group(r, 0, 0), goIn, take, back); NoBackArrow(); }, this),
-                    Sheet.Of(r => left = new LeftScreen(new Group(r, 120 - SideGap - wide, down, SideScale), unlink), this),
-                    Sheet.Of(r => right = new RightScreen(new Group(r, SideGap, down, SideScale)), this));
+                    Sheet.Of(r => { centre = new CentreScreen(new Group(r, 0, 0), this); NoBackArrow(); }, this),
+                    Sheet.Of(r => left = new LeftScreen(new Group(r, 120 - SideGap - wide, down, SideScale), this), this),
+                    Sheet.Of(r => right = new RightScreen(new Group(r, SideGap, down, SideScale), this), this));
             }
             if (addedToHierarchy)
             {
-                host.Session.Changed += Show;
-                host.Maps.CoverCame += Again;
+                Listen(host.Session);
+                host.Sites.Moved += Moved;
+                host.Around.Changed += Show;
+                host.Watcher.Changed += Show;
+                host.PictureCame += Again;
                 Bar(false);
             }
             Again();
@@ -91,13 +94,60 @@ namespace OneFifteen
         protected override void DidDeactivate(bool removedFromHierarchy, bool screenSystemDisabling)
         {
             if (!removedFromHierarchy) return;
-            Host.Instance.Session.Changed -= Show;
-            Host.Instance.Maps.CoverCame -= Again;
+            Deaf();
+            Host.Instance.Around.Close();
+            Host.Instance.Maps.Keep(Host.Instance.Session.State?.match);
+            lookedAt = null;
             left?.Ask(false);
             Bar(true);
         }
 
-        protected override void BackButtonWasPressed(ViewController top) => BeatSaberUI.MainFlowCoordinator.DismissFlowCoordinator(this);
+        Session heard;
+        void Listen(Session s)
+        {
+            if (heard != null) heard.Changed -= Show;
+            heard = s;
+            if (s != null) s.Changed += Show;
+        }
+        void Moved() { latest = null; Listen(Host.Instance.Session); Again(); }
+        void Deaf()
+        {
+            var host = Host.Instance;
+            Listen(null);
+            host.Sites.Moved -= Moved;
+            host.Around.Changed -= Show;
+            host.Watcher.Changed -= Show;
+            host.PictureCame -= Again;
+        }
+
+        protected override void BackButtonWasPressed(ViewController top) => Back();
+
+        // ---- what the buttons do
+        static Around Around => Host.Instance.Around;
+        public void Back() { if (!Around.Back()) BeatSaberUI.MainFlowCoordinator.DismissFlowCoordinator(this); }
+        public void GoIn() => Host.Instance.Session.StepIn();
+        public void Take() => Host.Instance.Session.Take();
+        public void Unlink() => Host.Instance.Session.Unlink();
+        public void Home() => Around.Home();
+        public void Tournament(string id) => Around.Tournament(id);
+        public void Match(string id) => Around.Match(id);
+        public void Scroll(int first) => Around.Scroll(first);
+        public void Watch() => Around.Watch();
+        public void Sound() { Host.Instance.Watcher.Sound = !Host.Instance.Watcher.Sound; Show(); }
+        public void Choose(string map) => Around.Choose(map);
+        public void Press(Can what) => Around.Press(what);
+        public void Yes() => Around.Yes();
+        public void No() => Around.No();
+        public void ShowSites(bool on) => Around.ShowSites(on);
+        public void ScrollSites(int first) => Around.ScrollSites(first);
+        public void Use(string host) => Around.Use(host);
+        public void AskRemove(string host) => Around.AskRemove(host);
+        public void Remove() => Around.Remove();
+        public void StartTyping() => Around.StartTyping();
+        public void Type(string what) => Around.Type(what);
+        public void Erase() => Around.Erase();
+        public void Typed() => Around.Typed();
+        public void Trust() => Around.Trust();
 
         /// <summary>The game looks at showBackButton only before it makes the screens, so its arrow is there by now and has to be taken away.</summary>
         void NoBackArrow()
@@ -129,7 +179,7 @@ namespace OneFifteen
         void Show()
         {
             // the game makes its menu anew after some settings change, and us with it
-            if (this == null) { Host.Instance.Session.Changed -= Show; Host.Instance.Maps.CoverCame -= Again; return; }
+            if (this == null) { Deaf(); return; }
             var s = Host.Instance.Session;
             // nobody sees the room during a song, and the song is not to notice it
             if (s.InSong) return;
@@ -141,11 +191,21 @@ namespace OneFifteen
                     if (old != null) Host.Instance.StopCoroutine(old);
                     old = Host.Instance.StartCoroutine(Forget());
                 }
-                var v = pretended ?? new View { linked = s.Linked, connected = s.Connected, steppedOut = s.SteppedOut, tooOld = s.TooOld, code = s.Code, askedBy = s.AskedBy, state = s.State, news = latest };
+                var host = Host.Instance;
+                var open = host.Around.Now;
+                var v = pretended ?? new View
+                {
+                    linked = s.Linked, connected = s.Connected, steppedOut = s.SteppedOut, tooOld = s.TooOld, code = s.Code, askedBy = s.AskedBy, state = s.State, news = latest,
+                    site = s.Site, host = host.Sites.Host, sites = host.Sites.All, removing = host.Sites.Removing, busy = s.Busy, open = open, page = s.Page, acting = s.Acting, actError = s.ActError,
+                    watch = open.watching ? host.Watcher.Now : null, sound = host.Watcher.Sound,
+                };
                 if (v.Same(shown)) return;
                 shown = v;
+                // what was on another page is let go of when it is left
+                var at = v.open.At;
+                if (pretended == null && !(at == null ? lookedAt == null : at.Same(lookedAt))) { lookedAt = at; host.Maps.Keep(s.State?.match, v.Match); }
                 // all of them now, so that they are there when their map's turn comes
-                if (v.Match != null) foreach (var m in v.Match.maps) Host.Instance.Maps.Cover(m.hash);
+                if (v.Match != null) foreach (var m in v.Match.maps) host.Maps.Cover(m.hash);
                 centre?.Show(v);
                 left?.Show(v);
                 right?.Show(v);

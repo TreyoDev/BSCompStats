@@ -234,6 +234,27 @@ namespace OneFifteen
             return null;
         }
         public event Action CoverCame;
+
+        /// <summary>Lets go of every picture but those of these matches, and of what was still to be fetched. Before a map of our own is loaded nothing else may stay.</summary>
+        public void Keep(params Match[] matches)
+        {
+            var keep = new HashSet<string>(matches.Where(m => m != null).SelectMany(m => m.maps.Select(x => "covers/" + x.hash).Concat(m.teams.SelectMany(t => t.players.Select(p => p.picture).Append(t.picture)).Where(p => p != null).Select(p => "pictures/" + p))));
+            foreach (var path in asked.Where(p => !keep.Contains(p)).ToList())
+            {
+                asked.Remove(path);
+                missed.Remove(path);
+                if (!pictures.TryGetValue(path, out var t)) continue;
+                pictures.Remove(path);
+                UnityEngine.Object.Destroy(t);
+            }
+            var still = wanted.Where(keep.Contains).ToList();
+            wanted.Clear();
+            foreach (var path in still) wanted.Enqueue(path);
+        }
+
+        /// <summary>Another site is in use now: nothing more is fetched from this one.</summary>
+        public void Close() { newest++; Loaded = null; CoverCame = null; Keep(); }
+
         static bool SongOn => Host.Instance.Session.InSong || Host.Instance.InOtherSong;
 
         /// <summary>One after the other, so that a whole pool of them never comes in one frame.</summary>
@@ -244,6 +265,7 @@ namespace OneFifteen
             {
                 // nothing is fetched, read or made while a song is on
                 while (SongOn) yield return null;
+                if (wanted.Count == 0) break;
                 var path = wanted.Dequeue();
                 var size = path.StartsWith("covers/") ? CoverSize : PhotoSize;
                 var broken = false;
@@ -259,9 +281,12 @@ namespace OneFifteen
                     }
                     if (!broken && r.result == UnityWebRequest.Result.Success) { var file = r.downloadHandler.data; work = Task.Run(() => Pixels(file, size)); }
                 }
+                // (not wanted any more meanwhile)
+                if (!asked.Contains(path)) continue;
                 if (broken) { wanted.Enqueue(path); continue; }
                 while (work != null && !work.IsCompleted) yield return null;
                 while (SongOn) yield return null;
+                if (!asked.Contains(path)) continue;
                 if (work == null || work.IsFaulted)
                 {
                     if (work != null) Plugin.Log.Warn(path + ": " + work.Exception.GetBaseException().Message);
@@ -283,7 +308,7 @@ namespace OneFifteen
             missed.TryGetValue(path, out var n);
             missed[path] = ++n;
             yield return new WaitForSecondsRealtime(Mathf.Min(300, 20 * n));
-            asked.Remove(path);
+            if (!asked.Remove(path)) yield break;
             Picture(path);
         }
 

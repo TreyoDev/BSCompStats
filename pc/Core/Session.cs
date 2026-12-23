@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Text.RegularExpressions;
 
 namespace OneFifteen.Core
 {
@@ -109,6 +110,7 @@ namespace OneFifteen.Core
         public Session(IGame game, string dir, Uri server, string version, string platform, string gameVersion)
         {
             this.game = game;
+            Server = server;
             store = new Store(dir);
             mod = new Mod { version = version, platform = platform, gameVersion = gameVersion };
             connection = new Connection(server, () => store.Key, Hello, Clock);
@@ -124,6 +126,8 @@ namespace OneFifteen.Core
         }
 
         public Connection Connection => connection;
+        /// <summary>The address of the WebSocket.</summary>
+        public Uri Server { get; }
         public Store Store => store;
         public Mod Mod => mod;
         public Replays Replays { get; }
@@ -307,6 +311,8 @@ namespace OneFifteen.Core
                     if (!m.counted) Log.Info("A result was not counted: " + m.reason);
                     break;
                 case "state":
+                    // both become names of files, and not every site is ours
+                    if (state.run != null && !Fit(state.run)) { Log.Warn("A run without a proper id or map is left alone"); state.run = null; }
                     State = state;
                     // once, when it comes: then nothing can be opened until it is over
                     var own = OwnRun ? state.run.id : null;
@@ -319,6 +325,8 @@ namespace OneFifteen.Core
                     break;
             }
         }
+
+        static bool Fit(Run r) => r.id != null && r.hash != null && Regex.IsMatch(r.id, @"^[A-Za-z0-9_-]{1,64}\z") && Regex.IsMatch(r.hash, @"^[0-9A-Fa-f]{40}\z");
 
         void AskForCode()
         {
