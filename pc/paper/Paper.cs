@@ -233,6 +233,7 @@ namespace OneFifteen
             Players("loading", "x", P("a", "failed"), P("b", "loading"), P("c", "loaded", false)); Is(Says(), "Waiting for 3 players", "three late");
             Players("loading", "x", P("a", "loaded"), P("b", "ready")); Is(Says(), "Everyone ready", "all loaded");
             Players("entering", "x", P("a", "loaded"), P("b", "ready")); Is(Says(), "Waiting for a", "going in");
+            Players("entering", "x", P("me", "entering"), P("b", "ready")); Is(Says(), "Getting ready", "going in, only this one still is");
             Players("entering", null, P("a", "loaded"), P("b", "ready")); Is(Says(), "Starting", "started without one, older server");
             Players("entering", "x", P("a", "loaded", false, true), P("b", "ready", true, false)); Is(Says(), "Starting", "started without one");
             Players("entering", "x", P("a", "loaded", false, true), P("b", "entering", true, false)); Is(Says(), "Waiting for b", "started without one, another late");

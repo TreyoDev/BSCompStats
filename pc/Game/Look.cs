@@ -187,6 +187,8 @@ namespace OneFifteen
             if (run.waitingFor == null && run.players.All(p => p.waived == null)) return "Starting";
             var late = run.players.Where(p => p.waived != true && (!p.online || !(p.state == "ready" || (run.phase == "loading" && p.state == "loaded")))).ToList();
             if (late.Count == 0) return run.phase == "loading" ? "Everyone ready" : "Starting";
+            // their own game is still settling: nothing they could do about it
+            if (run.phase == "entering" && late.Count == 1 && late[0].id == you && late[0].online) return "Getting ready";
             if (late.Count > 2) return "Waiting for " + late.Count + " players";
             return "Waiting for " + string.Join(" and ", late.OrderBy(p => p.id != you).Select(p => p.id == you ? "you" : p.name));
         }
