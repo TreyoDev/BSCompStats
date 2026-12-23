@@ -1,0 +1,27 @@
+node_modules/
+dist/
+.next/
+.next-mock/
+.next-redesign/
+out/
+*.tsbuildinfo
+.env
+.env.local
+.env.*.local
+coverage/
+.DS_Store
+*.log
+npm-debug.log*
+.turbo/
+packages/db/generated/
+
+# Claude Code: per-machine settings and session state. .claude/launch.json
+# is deliberately tracked - it is project context.
+.claude/settings.local.json
+.claude/*.local.*
+.claude/scratch/
+.claude/sessions/
+.claude/cache/
+
+# built by hand for the live test
+apps/mod/test/.live-*.mjs
