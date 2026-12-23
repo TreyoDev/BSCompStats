@@ -101,7 +101,7 @@ namespace OneFifteen
             g.At(x, y);
             card.On = !out_;
             card.At(0, 0, w, h);
-            float cw = kind == As.Wide ? 9.4f : w, ch = kind == As.Wide ? 9.4f : kind == As.Tall ? 16.4f : 13, foot_ = kind == As.Wide ? 4.9f : kind == As.Tall ? 6 : 5.6f;
+            float cw = kind == As.Wide ? 9.4f : w, ch = kind == As.Wide ? 9.4f : kind == As.Tall ? 16.4f : 11, foot_ = kind == As.Wide ? 4.9f : kind == As.Tall ? 6 : 5.6f;
             cover.At(0, 0, cw, ch);
             cover.Show(m.hash, out_);
             cross.On = out_;
@@ -124,7 +124,7 @@ namespace OneFifteen
                 difficulty.At(1.2f, ch + 10.2f, w - 2, 4, 4, 3.6f);
                 category.At(1.2f, ch + 14.2f, w - 2, 4, 4, 3.6f);
             }
-            else name.At(1.2f, ch + 0.8f, w - 2, 4.8f, 4.8f, 3.8f);
+            else name.At(1, ch + 0.5f, w - 1.6f, 7.8f, 4.3f, 3.5f, 2);
             name.Text = m.name; name.Color = out_ ? Look.Out : Look.Ink;
             difficulty.Text = Words.Difficulty(m); difficulty.Color = quiet;
             category.Text = m.category ?? ""; category.Color = quiet;
@@ -613,7 +613,10 @@ namespace OneFifteen
                     var say = Label.Width(word.ToString(), 4.4f) <= 24 ? word.ToString() : alone ?? word.Text;
                     var wide = Label.Width(say, 4.4f) + 0.5f;
                     r.word.At(68 - wide, 0, wide, h, 4.4f, 3.6f); r.word.Text = say; r.word.Color = tint;
-                    r.name.At(left, 0, 68 - wide - 2 - left, h, Mathf.Min(5.4f, h * 0.8f), 3.8f);
+                    // a long name goes on two lines where the row is high enough for them
+                    float room = 68 - wide - 2 - left, two = Mathf.Min(4.4f, h * 0.5f);
+                    if (Label.Width(x.name, 3.8f) > room && h >= 6.8f) r.name.At(left, h / 2 - 0.92f * two, room, h, two, 3.2f, 2);
+                    else r.name.At(left, 0, room, h, Mathf.Min(5.4f, h * 0.8f), 3.8f);
                     continue;
                 }
                 r.name.At(20, 2.2f, 48, 5.6f, 5.8f, 4.2f);

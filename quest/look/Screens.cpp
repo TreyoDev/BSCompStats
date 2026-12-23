@@ -88,7 +88,7 @@ namespace OneFifteen {
             g.At(x, y);
             card.On(!out);
             card.At(0, 0, w, h);
-            float cw = wide ? 9.4f : w, ch = wide ? 9.4f : tall ? 16.4f : 13, foot_ = wide ? 4.9f : tall ? 6 : 5.6f;
+            float cw = wide ? 9.4f : w, ch = wide ? 9.4f : tall ? 16.4f : 11, foot_ = wide ? 4.9f : tall ? 6 : 5.6f;
             cover.At(0, 0, cw, ch);
             cover.Show(m.hash, out);
             cross.On(out);
@@ -106,7 +106,7 @@ namespace OneFifteen {
                 name.At(1.2f, ch + 0.8f, w - 1.6f, 9.2f, 5, 4.2f, 2);
                 difficulty.At(1.2f, ch + 10.2f, w - 2, 4, 4, 3.6f);
                 category.At(1.2f, ch + 14.2f, w - 2, 4, 4, 3.6f);
-            } else name.At(1.2f, ch + 0.8f, w - 2, 4.8f, 4.8f, 3.8f);
+            } else name.At(1, ch + 0.5f, w - 1.6f, 7.8f, 4.3f, 3.5f, 2);
             name.Text(m.name); name.Color(out ? Look::Out : Look::Ink);
             difficulty.Text(Words::Difficulty(m)); difficulty.Color(quiet);
             category.Text(m.category.value_or("")); category.Color(quiet);
@@ -556,7 +556,10 @@ namespace OneFifteen {
                     auto say = Label::Width(word.Whole(), 4.4f) <= 24 ? word.Whole() : alone.value_or(word.text);
                     auto wide = Label::Width(say, 4.4f) + 0.5f;
                     r.word.At(68 - wide, 0, wide, h, 4.4f, 3.6f); r.word.Text(say); r.word.Color(tint);
-                    r.name.At(left, 0, 68 - wide - 2 - left, h, std::min(5.4f, h * 0.8f), 3.8f);
+                    // a long name goes on two lines where the row is high enough for them
+                    float room = 68 - wide - 2 - left, two = std::min(4.4f, h * 0.5f);
+                    if (Label::Width(x.name, 3.8f) > room && h >= 6.8f) r.name.At(left, h / 2 - 0.92f * two, room, h, two, 3.2f, 2);
+                    else r.name.At(left, 0, room, h, std::min(5.4f, h * 0.8f), 3.8f);
                     continue;
                 }
                 r.name.At(20, 2.2f, 48, 5.6f, 5.8f, 4.2f);
