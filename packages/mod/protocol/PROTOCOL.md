@@ -76,7 +76,7 @@ is. `link.expired`: ask for a new code. `unlink` is the player's own "Not you?".
 
 ## Looking around (3)
 
-`welcome.site` says what the site is called and what it has: `look`, `watch`, `manage`. A mod shows only those parts, and none when it
+`welcome.site` says what the site is called and what it has: `look`, `watch`, `manage`, `logs`. A mod shows only those parts, and none when it
 is left out. Nothing here has any part in playing a match: `state` alone decides that.
 
 - `look` says what the player has open: `home`, a `tournament`, a `match`, or null for nothing. One at a time; the newest counts. The
@@ -383,12 +383,15 @@ A batch is what "The bytes" says. What a file does not have, or has differently:
 
 ## Logs
 
-`POST /mod/logs`: what the mod has written down, sent only when the player presses "Send log" and says yes. Never by itself.
+`PUT /mod/logs/<id>`: what the mod has written down during one start of the game. Only where the player has said yes to it for this site, and
+only to a site with `logs` in `site.can`. Off until then.
 
-- The body is `text/plain`, UTF-8, with `Content-Length`, at most 512 KB (524288 bytes): the newest part of the log, cut at the start of a line.
-- `X-Game: <platform> <mod version> <game version>`, such as `pc 0.3.0 1.40.8`. The key in the header as always where the game is linked;
-  a game that is not may send one without, for linking may be what goes wrong.
-- 200 with `{"code":"7K2FQX"}`: the player sees the code, to tell whoever looks into it. Otherwise `{"error":"..."}`, one sentence to show:
-  411 without a length, 413 too long, 429 enough for today, 503 busy. It is not tried again by itself.
+- `<id>` is a UUID (lower case) the game makes up when it starts. The same start is sent again as its log grows; the newest one replaces what was there.
+- The body is `text/plain`, UTF-8, with `Content-Length`, at most 2 MB (2097152 bytes): the whole log of that start.
+- `X-Game: <platform> <mod version> <game version>`, such as `pc 0.1.0 1.40.8`. The key in the header as always where the game is linked;
+  a game that is not sends it without, for linking may be what goes wrong. Once it has come with a key it is that player's.
+- 200 with `{"kept":true}`. Otherwise `{"error":"..."}`: 411 without a length, 413 too long, 429 too often or enough for today, 503 busy. 404: this site takes none.
+- When: while no song is loaded, held or playing and none of the player's own is on, broken off when one comes; after connecting, after a result is confirmed, else at most
+  every two minutes, and only when there is more than the server has. After the start of the game also the older ones that were not sent to their end: that is how a crash arrives.
 - Not in it, ever: the key, the secret of a link, or a folder's name above the game's own (it may be a person's). The mod takes them out before sending.
-- Only site admins read it. It is deleted after 30 days.
+- Only site admins read it. It is deleted 30 days after it last grew.

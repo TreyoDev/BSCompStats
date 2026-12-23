@@ -10,7 +10,7 @@ import {
   advance, buildPage, buildState, createLink, deviceInSong, deviceOf, deviceSeen, fromGame, hasRunOn, keepModReplay, linkStatus, lookersOf, looksLikeDeviceKey, matchOf, MAX_REPLAY_BYTES,
   MOD_CHANNEL, MOD_LIVE_CHANNEL, MOD_ONLINE_KEY, OLDEST_PROTOCOL, PageCache, pictureFor, pictureRun, playFor, press, PROTOCOL, reconcile, recordProgress, recordResult, replayWanted, tryAgain,
   unlinkDevice, useDevice, type Act, type Answer, type FromGame, type FromServer, type Game, type Hello, type Live, type LookAt, type MatchCache, type PictureSource, type State,
-  dropOldLogs, keepLog, MAX_LOG_BYTES,
+  dropOldLogs, keepLog, looksLikeLogId, MAX_LOG_BYTES,
 } from '@bscs/mod';
 import { serveFile } from './files.js';
 import { servePicture } from './images.js';
@@ -42,6 +42,8 @@ const WATCHING_GAMES = 100;
 const PLAYS_EACH = 6, PLAYS = 32;
 /** Logs on their way in, of everybody. */
 const LOGS_AT_ONCE = 8;
+/** Of one player, or of one address without a link. */
+const LOGS_AN_HOUR = 200;
 /** A page that changes is sent again this often at most; opening one after another is answered this fast. */
 const PAGE_MS = 1000, PAGE_BEAT = 250, OPEN_MS = 200;
 /** An organiser's press is answered the same for this long, should it come again. */
@@ -339,7 +341,7 @@ export async function startServer(options: Options): Promise<{ port: number; sto
     send(c, {
       // (a game from before 3 hears exactly what it always did)
       type: 'welcome', protocol: msg.protocol >= 3 ? PROTOCOL : 2, linked: c.device !== null, time: Date.now(),
-      ...(msg.protocol >= 3 ? { site: { name: site.name.slice(0, 40), can: ['look', 'watch', 'manage'] } } : {}),
+      ...(msg.protocol >= 3 ? { site: { name: site.name.slice(0, 40), can: ['look', 'watch', 'manage', 'logs'] } } : {}),
     });
     if (!c.device) {
       if (c.hadKey) send(c, { type: 'unlinked' });
@@ -517,7 +519,8 @@ export async function startServer(options: Options): Promise<{ port: number; sto
     if (replay && (req.method === 'GET' || req.method === 'PUT')) return onReplay(req, replay[1]!, ({ http, body }) => reply(http, body));
     const play = /^\/mod\/plays\/([\w-]{1,64})\/([\w-]{1,64})$/.exec(path);
     if (play && req.method === 'GET') return onPlay(req, res, play[1]!, play[2]!, reply);
-    if (path === '/mod/logs' && req.method === 'POST') return onLog(req, reply);
+    const sent = /^\/mod\/logs\/([^/]+)$/.exec(path);
+    if (sent && looksLikeLogId(sent[1]!) && req.method === 'PUT') return onLog(req, sent[1]!, reply);
     const file = /^\/mod\/(?:(maps|covers)\/([0-9a-f]{40})(?:\.zip)?|pictures\/([0-9a-f]{32}))$/.exec(path);
     if (!file || req.method !== 'GET') return reply(404, { error: 'Not found.' });
     const key = keyFrom(req);
@@ -568,8 +571,10 @@ export async function startServer(options: Options): Promise<{ port: number; sto
   }
 
   let logsComing = 0;
-  /** A log somebody sends of their own accord, also from a game that is not linked. PROTOCOL.md, "Logs". */
-  async function onLog(req: IncomingMessage, reply: (status: number, body: unknown) => void): Promise<void> {
+  /** Who sent logs when: of a player, or of an address without a link. */
+  const logged = new Map<string, number[]>();
+  /** The log of a start of a game whose player lets it send them, linked or not. PROTOCOL.md, "Logs". */
+  async function onLog(req: IncomingMessage, id: string, reply: (status: number, body: unknown) => void): Promise<void> {
     const refuse = (status: number, error: string) => { req.resume(); reply(status, { error }); };
     const length = Number(req.headers['content-length'] ?? NaN);
     if (!Number.isInteger(length) || length < 1) return refuse(411, 'Say how long it is.');
@@ -579,6 +584,10 @@ export async function startServer(options: Options): Promise<{ port: number; sto
     try {
       const key = keyFrom(req);
       const device = key && looksLikeDeviceKey(key) ? await deviceOf(key) : null;
+      const who = device?.playerId ?? `at ${ipOf(req)}`;
+      const lately = (logged.get(who) ?? []).filter((t) => t > Date.now() - 60 * 60_000);
+      if (lately.length >= LOGS_AN_HOUR) return refuse(429, 'Too often. Try again later.');
+      logged.set(who, [...lately, Date.now()]);
       req.socket.setTimeout(20_000, () => req.destroy());
       const parts: Buffer[] = [];
       try {
@@ -588,10 +597,8 @@ export async function startServer(options: Options): Promise<{ port: number; sto
       } finally {
         req.socket.setTimeout(0);
       }
-      const code = await keepLog(device?.playerId ?? null, ipOf(req), String(req.headers['x-game'] ?? ''), Buffer.concat(parts));
-      if (!code) return reply(429, { error: 'That is enough for today.' });
-      log.info(`log ${code} of ${device ? `player ${device.playerId}` : 'a game that is not linked'}, ${length} bytes`);
-      reply(200, { code });
+      if (!(await keepLog(id, device?.playerId ?? null, ipOf(req), String(req.headers['x-game'] ?? ''), Buffer.concat(parts)))) return reply(429, { error: 'That is enough for today.' });
+      reply(200, { kept: true });
     } finally {
       logsComing--;
     }
@@ -794,7 +801,10 @@ export async function startServer(options: Options): Promise<{ port: number; sto
       .finally(() => { busy = false; });
   }, 1000);
 
-  const everyHour = setInterval(() => void dropOldLogs().catch((err) => log.error('could not drop old logs', err)), 60 * 60_000);
+  const everyHour = setInterval(() => {
+    for (const [who, when] of logged) if (when.at(-1)! < Date.now() - 60 * 60_000) logged.delete(who);
+    void dropOldLogs().catch((err) => log.error('could not drop old logs', err));
+  }, 60 * 60_000);
   void dropOldLogs().catch(() => {});
 
   const everyQuarter = setInterval(() => {

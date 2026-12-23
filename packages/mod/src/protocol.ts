@@ -319,7 +319,7 @@ export const fromServer = z.discriminatedUnion('type', [
   z.object({
     type: z.literal('welcome'), protocol: z.number().int(), linked: z.boolean(), time: z.number().int(),
     /** Since 3. What the site calls itself, and what it has beyond playing: a mod shows only that. Left out: nothing. */
-    site: z.object({ name: z.string().max(40), can: z.array(z.enum(['look', 'watch', 'manage'])) }).optional(),
+    site: z.object({ name: z.string().max(40), can: z.array(z.enum(['look', 'watch', 'manage', 'logs'])) }).optional(),
   }),
   /** The answer to `look`, now and at every change. */
   z.object({ type: z.literal('page'), at: look.shape.at.unwrap(), page }),
