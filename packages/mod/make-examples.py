@@ -74,6 +74,8 @@ w('server.page.match',{'type':'page','at':AM,'page':mt})
 can=lambda a,l,mapId=None,runId=None,sure=None:{'action':a,'mapId':mapId,'runId':runId,'label':l,'sure':sure}
 mm=copy.deepcopy(mt); mm['manage']={'after':3,'can':[can('anyway','Start without them',runId=R),can('stop','Stop',runId=R),can('restart','Play again','pm1',sure='First Song has been played. Its scores stay until the new ones are in.'),can('reopen','Open scores','pm1'),can('pick','Pick','pm4'),can('undo','Undo last ban',sure='Take back the last ban?')]}
 w('server.page.match.manage',{'type':'page','at':AM,'page':mm})
+mp=copy.deepcopy(mt); mp['match']['maps'][0].update(matchMapId='mm1',plays=['p1','p3'])
+w('server.page.match.plays',{'type':'page','at':AM,'page':mp})
 w('server.page.gone',{'type':'page','at':AM,'page':{'page':'gone'}})
 
 # --- replays: the answers over HTTP, and a small whole .bsor
@@ -106,9 +108,9 @@ def q(p,r): # as the bytes hold them, so the JSON is what a reader gets
     return struct.pack('<7h',*P,*Q),{'position':[v/4000 for v in P],'rotation':[v/32767 for v in Q]}
 def sec(k,b): return struct.pack('<BH',k,len(b))+b
 def head(seq,last,at,f,t,fps,run=R): return struct.pack('<BBBBIdiiHH',1,last,len(run),0,seq,at,TT(f),TT(t),fps,0)+run.encode()
-def batch(n,seq,at,f,t,fps,begin=None,poses=(),notes=(),numbers=(),walls=(),heights=(),pauses=(),end=None,extra=b''):
-    o={'runId':R,'seq':seq,'last':end is not None,'at':at,'from':f,'to':t,'fps':fps,'begin':begin,'poses':[],'notes':[],'numbers':[],'walls':[],'heights':[],'pauses':[],'end':end}
-    b=head(seq,int(end is not None),at,f,t,fps)
+def batch(n,seq,at,f,t,fps,begin=None,poses=(),notes=(),numbers=(),walls=(),heights=(),pauses=(),end=None,extra=b'',run=R):
+    o={'runId':run,'seq':seq,'last':end is not None,'at':at,'from':f,'to':t,'fps':fps,'begin':begin,'poses':[],'notes':[],'numbers':[],'walls':[],'heights':[],'pauses':[],'end':end}
+    b=head(seq,int(end is not None),at,f,t,fps,run)
     if begin: b+=sec(1,json.dumps(begin,separators=(',',':')).encode())
     if poses:
         s=b''
@@ -138,7 +140,8 @@ def batch(n,seq,at,f,t,fps,begin=None,poses=(),notes=(),numbers=(),walls=(),heig
         b+=sec(7,b''.join(struct.pack('<diB3x',x['at'],TT(x['time']),x['paused']) for x in pauses)); o['pauses']=list(pauses)
     b+=extra
     if end: b+=sec(8,json.dumps(end,separators=(',',':')).encode())
-    raw('play.'+n+'.bin',b); w('play.'+n,o); return b
+    if n: raw('play.'+n+'.bin',b); w('play.'+n,o)
+    return b if n else (b,o)
 I=(0,0,0,1)
 hands=lambda t,x:(t,((x,1.72,.05),I),((-.3,1.1,.4),(.1,-.2,.3,.9273618495495704)),((.3,1.1,.4),(-.5,.5,-.5,.5)))
 note=lambda t,nt,end,color,line,layer,cd,cut=None,st=1,gt=0:{'time':t,'noteTime':nt,'end':end,'colorType':color,'lineIndex':line,'lineLayer':layer,'cutDirection':cd,'scoringType':st,'gameplayType':gt,'cut':cut}
@@ -157,6 +160,20 @@ batch('new-section',10,T0+6500,2.2,2.4,90,poses=[hands(2.3,0)],extra=sec(200,b's
 raw('play.bad.cut-short.bin',first[:-5]); raw('play.bad.half-a-pose.bin',head(3,0,T0,1,2,90)+sec(2,bytes(45)))
 raw('play.bad.kind.bin',b'\x09'+first[1:]); raw('play.bad.no-begin.bin',head(0,0,T0,0,1,90)); raw('play.bad.empty.bin',b'')
 raw('viewer.batch.bin',b'\x02\x02p1'+first)
+
+# --- a finished map: replay.bsor above as GET /mod/plays/mm1/p1 gives it. Each batch with its length before it; the JSON is the list of them
+still=lambda t:(t,((0,1.75,0),I),((-.25,1,.5),I),((.25,1,.5),(.5,.5,.5,.5)))
+rc={'saberType':1,'speedOk':True,'directionOk':True,'saberTypeOk':True,'tooSoon':False,'saberSpeed':32.0,'saberDirection':[0.0,-1.0,0.0],'timeDeviation':0.015625,'directionDeviation':-2.5,'point':[0.5,1.0,0.75],'normal':[1.0,0.0,0.0],'distanceToCenter':0.125,'angle':0.125,'before':1.0,'after':1.0}
+parts=[
+  batch(None,0,T0+250,0,.25,90,run='mm1',begin={'mod':{'version':'0.2.0','platform':'pc','gameVersion':'1.40.8'},'hash':H,'difficulty':'ExpertPlus','mode':'Standard','modifiers':['NF'],'startedAt':T0,'leftHanded':False,'height':1.75,'jumpDistance':18.5,'environment':'DefaultEnvironment','colors':None},
+    poses=[still(0)],numbers=[(0,0,0,0,0,.5,1,0,False)],heights=[{'time':.25,'height':1.7265625}]),
+  batch(None,1,T0+500,.25,.5,90,run='mm1',poses=[still(.5)],notes=[note(.5,.515625,'good',1,2,0,1,rc)],numbers=[(.5,109,115,1,0,.51,1,.5,False)]),
+  # four seconds of pause, so the batch was closed that much later
+  batch(None,2,T0+4750,.5,.75,90,run='mm1',notes=[note(.75,.625,'miss',0,1,0,1)],numbers=[(.75,109,345,0,1,.36,1,0,False)],pauses=[{'at':T0+625,'time':.625,'paused':True},{'at':T0+4625,'time':.625,'paused':False}]),
+  # the file says that No Fail was needed, not when: at the latest with the last thing that happened
+  batch(None,3,T0+5000,.75,1,90,run='mm1',poses=[still(1)],notes=[note(.875,.875,'bomb',-1,0,0,9,None,0,1)],numbers=[(.875,109,345,0,1,.21,1,0,False),(.9375,109,345,0,1,0,1,0,True)],
+    walls=[{'time':.9375,'wallTime':.875,'duration':0,'lineIndex':3,'lineLayer':0,'width':1,'height':0,'energy':.25}],end={'end':'clear'})]
+raw('plays.bin',b''.join(struct.pack('<I',len(b))+b for b,_ in parts)); w('plays',[o for _,o in parts])
 
 # --- viewers
 w('viewer.watch',{'type':'watch','matchId':'m1','have':[]})

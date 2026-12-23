@@ -15,7 +15,7 @@ const json = (file: string) => JSON.parse(read(file).toString('utf8'));
 const schemas = { game: fromGame, server: fromServer, replay: replayAnswer, viewer: fromViewer, feed: toViewer };
 
 describe('protocol examples', () => {
-  it.each(files.filter((f) => !f.startsWith('play.')))('%s', (file) => {
+  it.each(files.filter((f) => !/^plays?\./.test(f)))('%s', (file) => {
     const message = json(file);
     const schema = schemas[file.split('.')[0] as keyof typeof schemas];
     // nothing in an example may be a field the schema does not know

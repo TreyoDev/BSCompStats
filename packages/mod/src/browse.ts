@@ -2,6 +2,7 @@ import { can, tallyMaps, type Actor } from '@bscs/core/match';
 import { prisma, type Prisma } from '@bscs/db';
 import { managed, manageOf } from './manage.js';
 import { pictureId, type PictureSource } from './pictures.js';
+import { playsFor } from './plays.js';
 import type { Card, FromGame, Page } from './protocol.js';
 import { loadMatch, rankOf, rankSelect, scoringOf, viewOf, type MatchCache, type Presence } from './state.js';
 
@@ -20,6 +21,8 @@ export interface Looker {
   /** Tournaments with a team of theirs. */
   tournaments: Set<string>;
   account: { id: string; role: string; roles: Map<string, string> } | null;
+  /** The player's account, when it linked this game itself or lets it run matches. Any other game does not speak for it. */
+  user: { id: string; role: string } | null;
 }
 
 /**
@@ -50,6 +53,7 @@ export async function lookersOf(deviceIds: string[]): Promise<Map<string, Looker
       teams: new Set(on.map((m) => m.teamId)),
       tournaments: new Set(on.map((m) => m.team.division.tournamentId)),
       account: managed(device, player) ? { id: player.user!.id, role: player.user!.role, roles: new Map(player.user!.tournamentMembers.map((m) => [m.tournamentId, m.role])) } : null,
+      user: own && player.user ? { id: player.user.id, role: player.user.role } : null,
     }];
   }));
 }
@@ -60,14 +64,14 @@ export async function lookersOf(deviceIds: string[]): Promise<Map<string, Looker
 const runs = (who: Looker, tournamentId: string): boolean =>
   who.account !== null && can({ userId: who.account.id, globalRole: who.account.role, tournamentRole: who.account.roles.get(tournamentId) ?? null } as Actor, 'START_MAP');
 /** Listed on the site for everyone, or theirs. One that opens by its link alone is not listed there, and a game has no link. */
-const seesTournament = (who: Looker, t: { id: string; isPublic: boolean; unlisted: boolean }): boolean =>
+export const seesTournament = (who: Looker, t: { id: string; isPublic: boolean; unlisted: boolean }): boolean =>
   (t.isPublic && !t.unlisted) || who.tournaments.has(t.id) || runs(who, t.id);
 const plays = (who: Looker, m: { teamAId: string; teamBId: string }): boolean => who.teams.has(m.teamAId) || who.teams.has(m.teamBId);
 /** One in a tournament they see. */
-const seesMatch = (who: Looker, m: { tournamentId: string; unlisted: boolean; teamAId: string; teamBId: string }): boolean => !m.unlisted || plays(who, m) || runs(who, m.tournamentId);
+export const seesMatch = (who: Looker, m: { tournamentId: string; unlisted: boolean; teamAId: string; teamBId: string }): boolean => !m.unlisted || plays(who, m) || runs(who, m.tournamentId);
 
 /** What a game sends as an id may be anything, also what the database does not take at all. */
-const isId = (id: string): boolean => /^[\w-]+$/.test(id);
+export const isId = (id: string): boolean => /^[\w-]+$/.test(id);
 
 /** Whether this game may watch this match: when it could open its page. */
 export async function maySee(who: Looker, matchId: string): Promise<boolean> {
@@ -81,12 +85,14 @@ export async function maySee(who: Looker, matchId: string): Promise<boolean> {
 /** What one round of pages has read already. */
 export class PageCache {
   readonly matches: MatchCache = new Map();
+  /** `shows`: whether a stored replay can be shown. Without it none are said to be there. */
+  constructor(readonly shows: (replayId: string) => boolean = () => false) {}
   private readonly kept = new Map<string, Promise<unknown>>();
-  once<T>(key: string, read: () => Promise<T>): Promise<T> {
+  readonly once = <T>(key: string, read: () => Promise<T>): Promise<T> => {
     let found = this.kept.get(key) as Promise<T> | undefined;
     if (!found) this.kept.set(key, (found = read()));
     return found;
-  }
+  };
 }
 
 const allTournaments = () => prisma.tournament.findMany({
@@ -137,8 +143,14 @@ export async function buildPage(who: Looker, at: LookAt, presence: Presence, cac
       pictured('team', t.logo);
       for (const p of t.players) pictured('player', p.avatar);
     }
-    const manage = who.account && (await manageOf(match, who.account, presence, (key, read) => cache.once(key, read)));
-    return { page: { page: 'match', tournament: { id: match.tournament.id, name: match.tournament.name }, match: shown, run, manage }, pictures };
+    const manage = who.account && (await manageOf(match, who.account, presence, cache.once));
+    const stored = await playsFor(who, match, cache.once);
+    const maps = shown.maps.map((m) => {
+      const matchMapId = match.maps.find((x) => x.poolMapId === m.id)?.id;
+      const there = [...(stored.get(matchMapId ?? '') ?? [])].filter(([, file]) => cache.shows(file.id)).map(([playerId]) => playerId);
+      return there.length ? { ...m, matchMapId, plays: there } : m;
+    });
+    return { page: { page: 'match', tournament: { id: match.tournament.id, name: match.tournament.name }, match: { ...shown, maps }, run, manage }, pictures };
   }
 
   const [tournaments, matches] = await Promise.all([cache.once('tournaments', allTournaments), cache.once('matches', () => allMatches(now))]);

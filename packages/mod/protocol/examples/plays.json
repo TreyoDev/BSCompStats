@@ -1,0 +1,372 @@
+[
+  {
+    "runId": "mm1",
+    "seq": 0,
+    "last": false,
+    "at": 1767999600250,
+    "from": 0,
+    "to": 0.25,
+    "fps": 90,
+    "begin": {
+      "mod": {
+        "version": "0.2.0",
+        "platform": "pc",
+        "gameVersion": "1.40.8"
+      },
+      "hash": "a1b2c3d4e5f60718293a4b5c6d7e8f9001122334",
+      "difficulty": "ExpertPlus",
+      "mode": "Standard",
+      "modifiers": [
+        "NF"
+      ],
+      "startedAt": 1767999600000,
+      "leftHanded": false,
+      "height": 1.75,
+      "jumpDistance": 18.5,
+      "environment": "DefaultEnvironment",
+      "colors": null
+    },
+    "poses": [
+      {
+        "time": 0,
+        "head": {
+          "position": [
+            0.0,
+            1.75,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0,
+            1.0
+          ]
+        },
+        "left": {
+          "position": [
+            -0.25,
+            1.0,
+            0.5
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0,
+            1.0
+          ]
+        },
+        "right": {
+          "position": [
+            0.25,
+            1.0,
+            0.5
+          ],
+          "rotation": [
+            0.500015259254738,
+            0.500015259254738,
+            0.500015259254738,
+            0.500015259254738
+          ]
+        }
+      }
+    ],
+    "notes": [],
+    "numbers": [
+      {
+        "time": 0,
+        "score": 0,
+        "maxSoFar": 0,
+        "combo": 0,
+        "misses": 0,
+        "energy": 0.5000076295109483,
+        "multiplier": 1,
+        "progress": 0.0,
+        "failed": false
+      }
+    ],
+    "walls": [],
+    "heights": [
+      {
+        "time": 0.25,
+        "height": 1.7265625
+      }
+    ],
+    "pauses": [],
+    "end": null
+  },
+  {
+    "runId": "mm1",
+    "seq": 1,
+    "last": false,
+    "at": 1767999600500,
+    "from": 0.25,
+    "to": 0.5,
+    "fps": 90,
+    "begin": null,
+    "poses": [
+      {
+        "time": 0.5,
+        "head": {
+          "position": [
+            0.0,
+            1.75,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0,
+            1.0
+          ]
+        },
+        "left": {
+          "position": [
+            -0.25,
+            1.0,
+            0.5
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0,
+            1.0
+          ]
+        },
+        "right": {
+          "position": [
+            0.25,
+            1.0,
+            0.5
+          ],
+          "rotation": [
+            0.500015259254738,
+            0.500015259254738,
+            0.500015259254738,
+            0.500015259254738
+          ]
+        }
+      }
+    ],
+    "notes": [
+      {
+        "time": 0.5,
+        "noteTime": 0.515625,
+        "end": "good",
+        "colorType": 1,
+        "lineIndex": 2,
+        "lineLayer": 0,
+        "cutDirection": 1,
+        "scoringType": 1,
+        "gameplayType": 0,
+        "cut": {
+          "saberType": 1,
+          "speedOk": true,
+          "directionOk": true,
+          "saberTypeOk": true,
+          "tooSoon": false,
+          "saberSpeed": 32.0,
+          "saberDirection": [
+            0.0,
+            -1.0,
+            0.0
+          ],
+          "timeDeviation": 0.015625,
+          "directionDeviation": -2.5,
+          "point": [
+            0.5,
+            1.0,
+            0.75
+          ],
+          "normal": [
+            1.0,
+            0.0,
+            0.0
+          ],
+          "distanceToCenter": 0.125,
+          "angle": 0.125,
+          "before": 1.0,
+          "after": 1.0
+        }
+      }
+    ],
+    "numbers": [
+      {
+        "time": 0.5,
+        "score": 109,
+        "maxSoFar": 115,
+        "combo": 1,
+        "misses": 0,
+        "energy": 0.5100022888532845,
+        "multiplier": 1,
+        "progress": 0.5019607843137255,
+        "failed": false
+      }
+    ],
+    "walls": [],
+    "heights": [],
+    "pauses": [],
+    "end": null
+  },
+  {
+    "runId": "mm1",
+    "seq": 2,
+    "last": false,
+    "at": 1767999604750,
+    "from": 0.5,
+    "to": 0.75,
+    "fps": 90,
+    "begin": null,
+    "poses": [],
+    "notes": [
+      {
+        "time": 0.75,
+        "noteTime": 0.625,
+        "end": "miss",
+        "colorType": 0,
+        "lineIndex": 1,
+        "lineLayer": 0,
+        "cutDirection": 1,
+        "scoringType": 1,
+        "gameplayType": 0,
+        "cut": null
+      }
+    ],
+    "numbers": [
+      {
+        "time": 0.75,
+        "score": 109,
+        "maxSoFar": 345,
+        "combo": 0,
+        "misses": 1,
+        "energy": 0.3600061036087587,
+        "multiplier": 1,
+        "progress": 0.0,
+        "failed": false
+      }
+    ],
+    "walls": [],
+    "heights": [],
+    "pauses": [
+      {
+        "at": 1767999600625,
+        "time": 0.625,
+        "paused": true
+      },
+      {
+        "at": 1767999604625,
+        "time": 0.625,
+        "paused": false
+      }
+    ],
+    "end": null
+  },
+  {
+    "runId": "mm1",
+    "seq": 3,
+    "last": true,
+    "at": 1767999605000,
+    "from": 0.75,
+    "to": 1,
+    "fps": 90,
+    "begin": null,
+    "poses": [
+      {
+        "time": 1,
+        "head": {
+          "position": [
+            0.0,
+            1.75,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0,
+            1.0
+          ]
+        },
+        "left": {
+          "position": [
+            -0.25,
+            1.0,
+            0.5
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0,
+            1.0
+          ]
+        },
+        "right": {
+          "position": [
+            0.25,
+            1.0,
+            0.5
+          ],
+          "rotation": [
+            0.500015259254738,
+            0.500015259254738,
+            0.500015259254738,
+            0.500015259254738
+          ]
+        }
+      }
+    ],
+    "notes": [
+      {
+        "time": 0.875,
+        "noteTime": 0.875,
+        "end": "bomb",
+        "colorType": -1,
+        "lineIndex": 0,
+        "lineLayer": 0,
+        "cutDirection": 9,
+        "scoringType": 0,
+        "gameplayType": 1,
+        "cut": null
+      }
+    ],
+    "numbers": [
+      {
+        "time": 0.875,
+        "score": 109,
+        "maxSoFar": 345,
+        "combo": 0,
+        "misses": 1,
+        "energy": 0.20999465934233616,
+        "multiplier": 1,
+        "progress": 0.0,
+        "failed": false
+      },
+      {
+        "time": 0.9375,
+        "score": 109,
+        "maxSoFar": 345,
+        "combo": 0,
+        "misses": 1,
+        "energy": 0.0,
+        "multiplier": 1,
+        "progress": 0.0,
+        "failed": true
+      }
+    ],
+    "walls": [
+      {
+        "time": 0.9375,
+        "wallTime": 0.875,
+        "duration": 0,
+        "lineIndex": 3,
+        "lineLayer": 0,
+        "width": 1,
+        "height": 0,
+        "energy": 0.25
+      }
+    ],
+    "heights": [],
+    "pauses": [],
+    "end": {
+      "end": "clear"
+    }
+  }
+]

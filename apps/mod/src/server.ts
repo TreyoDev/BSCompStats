@@ -7,14 +7,15 @@ import { Redis } from 'ioredis';
 import { WebSocketServer, type WebSocket } from 'ws';
 import { prisma } from '@bscs/db';
 import {
-  advance, buildPage, buildState, createLink, deviceInSong, deviceOf, deviceSeen, fromGame, keepModReplay, linkStatus, lookersOf, looksLikeDeviceKey, matchOf, MAX_REPLAY_BYTES,
-  MOD_CHANNEL, MOD_LIVE_CHANNEL, MOD_ONLINE_KEY, OLDEST_PROTOCOL, PageCache, pictureFor, pictureRun, press, PROTOCOL, reconcile, recordProgress, recordResult, replayWanted, tryAgain,
+  advance, buildPage, buildState, createLink, deviceInSong, deviceOf, deviceSeen, fromGame, hasRunOn, keepModReplay, linkStatus, lookersOf, looksLikeDeviceKey, matchOf, MAX_REPLAY_BYTES,
+  MOD_CHANNEL, MOD_LIVE_CHANNEL, MOD_ONLINE_KEY, OLDEST_PROTOCOL, PageCache, pictureFor, pictureRun, playFor, press, PROTOCOL, reconcile, recordProgress, recordResult, replayWanted, tryAgain,
   unlinkDevice, useDevice, type Act, type Answer, type FromGame, type FromServer, type Game, type Hello, type Live, type LookAt, type MatchCache, type PictureSource, type State,
 } from '@bscs/mod';
 import { serveFile } from './files.js';
 import { servePicture } from './images.js';
 import { Pictures, type Picture } from './live.js';
 import { log } from './log.js';
+import { Plays } from './plays.js';
 import { viewerKey, Viewers } from './viewers.js';
 
 /**
@@ -36,6 +37,8 @@ const VIEWERS = 50;
 const VIEWERS_EACH = 5;
 /** Games that watch, beside those: they never take an overlay's place. */
 const WATCHING_GAMES = 100;
+/** Finished maps being asked for or sent: to one player, and in all. A game shows four at a time. */
+const PLAYS_EACH = 6, PLAYS = 32;
 /** A page that changes is sent again this often at most; opening one after another is answered this fast. */
 const PAGE_MS = 1000, PAGE_BEAT = 250, OPEN_MS = 200;
 /** An organiser's press is answered the same for this long, should it come again. */
@@ -126,6 +129,7 @@ export async function startServer(options: Options): Promise<{ port: number; sto
   };
 
   const pictures = new Pictures((p) => viewers.batch(p));
+  const plays = new Plays(options.replays?.dir);
   const viewers = new Viewers(pictures, presence, (what, err) => log.error(what, err));
 
   /** Of a player's connected games, the one in use: the one a song is being played on, else the one last started. */
@@ -216,7 +220,7 @@ export async function startServer(options: Options): Promise<{ port: number; sto
       look.next = next;
     }
     try {
-      const cache = new PageCache();
+      const cache = new PageCache(plays.shows);
       const who = await lookersOf(due.map((c) => c.device!.id));
       // each by itself: what fails for one is tried again for that one
       await Promise.all(looks.map(async ({ c, look }) => {
@@ -508,6 +512,8 @@ export async function startServer(options: Options): Promise<{ port: number; sto
     }
     const replay = /^\/mod\/replays\/([\w-]{1,64})$/.exec(path);
     if (replay && (req.method === 'GET' || req.method === 'PUT')) return onReplay(req, replay[1]!, ({ http, body }) => reply(http, body));
+    const play = /^\/mod\/plays\/([\w-]{1,64})\/([\w-]{1,64})$/.exec(path);
+    if (play && req.method === 'GET') return onPlay(req, res, play[1]!, play[2]!, reply);
     const file = /^\/mod\/(?:(maps|covers)\/([0-9a-f]{40})(?:\.zip)?|pictures\/([0-9a-f]{32}))$/.exec(path);
     if (!file || req.method !== 'GET') return reply(404, { error: 'Not found.' });
     const key = keyFrom(req);
@@ -521,6 +527,40 @@ export async function startServer(options: Options): Promise<{ port: number; sto
     res.writeHead(200, { 'content-type': served.type, 'content-length': served.bytes, 'cache-control': 'private, max-age=86400' });
     // (closes the file too when the game goes away half way)
     pipeline(createReadStream(served.path), res, () => {});
+  }
+
+  /** Player -> how many plays are on their way to them. */
+  const playing = new Map<string, number>();
+  /** A finished map as somebody played it, for a game to show. PROTOCOL.md, "Finished maps". */
+  async function onPlay(req: IncomingMessage, res: ServerResponse, matchMapId: string, of: string, reply: (status: number, body: unknown) => void): Promise<void> {
+    const key = keyFrom(req);
+    const device = key && looksLikeDeviceKey(key) ? await deviceOf(key) : null;
+    if (!device) return reply(401, { error: 'Link this game first.' });
+    const { playerId } = device;
+    const own = playing.get(playerId) ?? 0;
+    if (own >= PLAYS_EACH) return reply(429, { error: 'Too many at once. Wait for the others.' });
+    if ([...playing.values()].reduce((a, b) => a + b, 0) >= PLAYS) return reply(503, { error: 'The server is busy. Try again in a moment.' });
+    // gone already: nothing would say so again
+    if (res.destroyed || req.socket.destroyed) return;
+    playing.set(playerId, own + 1);
+    // however it ends, the place is free again when this answer has gone or its game has
+    res.once('close', () => {
+      const left = playing.get(playerId)! - 1;
+      if (left) playing.set(playerId, left);
+      else playing.delete(playerId);
+    });
+    const busy = async () => [...conns].some((c) => c.device?.playerId === playerId && (c.held || c.playing)) || (await hasRunOn(playerId));
+    if (await busy()) return reply(409, { error: 'Not while your own map is on.' });
+    const file = await playFor(device.id, matchMapId, of);
+    const body = file && (await plays.get(file, matchMapId));
+    if (!body) return reply(404, { error: 'There is no such play.' });
+    // (making it may have taken a moment)
+    if (await busy()) return reply(409, { error: 'Not while your own map is on.' });
+    // one that takes nothing for this long is let go
+    req.socket.setTimeout(30_000, () => req.destroy());
+    res.once('finish', () => req.socket.setTimeout(0));
+    res.writeHead(200, { 'content-type': 'application/octet-stream', 'content-length': body.length, 'cache-control': 'no-store' });
+    res.end(body);
   }
 
   /** By player, not by game: with several games linked, one player could take all the room. */
@@ -744,6 +784,7 @@ export async function startServer(options: Options): Promise<{ port: number; sto
       clearTimeout(pageTimer);
       for (const c of conns) c.ws.close(1012, 'restarting');
       viewers.close();
+      plays.stop();
       await new Promise((r) => setTimeout(r, 100));
       for (const s of sockets) s.destroy();
       await Promise.allSettled([...conns].map((c) => c.queue));

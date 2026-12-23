@@ -5,7 +5,7 @@
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
-  "exports": { ".": { "types": "./dist/index.d.ts", "default": "./dist/index.js" } },
+  "exports": { ".": { "types": "./dist/index.d.ts", "default": "./dist/index.js" }, "./convert": { "types": "./dist/convert.d.ts", "default": "./dist/convert.js" } },
   "scripts": { "build": "tsc -b", "test": "vitest run" },
   "dependencies": { "@bscs/core": "*", "@bscs/db": "*", "zod": "^3.24.1" },
   "devDependencies": { "typescript": "^5.7.2", "vitest": "^2.1.8" }

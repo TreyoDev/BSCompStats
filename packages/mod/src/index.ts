@@ -9,6 +9,7 @@ export * from './browse.js';
 export * from './manage.js';
 export * from './pictures.js';
 export * from './replays.js';
+export * from './plays.js';
 
 /** Redis: something about the mod changed on the site, so the server should look again. */
 export const MOD_CHANNEL = 'bscs:mod';

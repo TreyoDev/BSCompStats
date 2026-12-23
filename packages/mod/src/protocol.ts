@@ -292,7 +292,14 @@ const page = z.discriminatedUnion('page', [
   z.object({
     page: z.literal('match'),
     tournament: z.object({ id, name: z.string() }),
-    match: matchShape,
+    match: matchShape.extend({
+      maps: z.array(matchMap.extend({
+        /** Whose play of it can be watched from beginning to end: GET /mod/plays/<matchMapId>/<player id>. Both left out when nobody's. */
+        plays: z.array(id).min(1).optional(),
+        /** The map as this match has it (`id` is the pool's). Only beside `plays`. */
+        matchMapId: id.optional(),
+      })),
+    }),
     /** Its newest run that was not stopped, as in `state`; `mine` and `enter` are always false here. */
     run: run.nullable(),
     /** What this game may press now. Null: nothing, ever. `label` is ready to show. */

@@ -9,6 +9,7 @@ every message, and everyone must read those meant for them. Ignore fields and ty
 | `game.*.json`, `server.*.json` | What a game says, what the server says to a game |
 | `play.*.bin` with a `.json` beside it | A batch of the live picture, and what is in it. `play.bad.*.bin` must be refused, without harm |
 | `replay.*.json`, `replay.bsor` | The server's answers about a replay, and a whole small replay |
+| `plays.bin`, `plays.json` | `replay.bsor` as a finished map to watch, and the list of batches in it |
 | `viewer.*`, `feed.*.json` | What a viewer says and `viewer.batch.bin` it gets, what the server says to it |
 
 `../make-examples.py` writes them all.
@@ -85,6 +86,8 @@ is left out. Nothing here has any part in playing a match: `state` alone decides
   game that is held or playing. When the player's own run appears (`state.run.mine`), the mod leaves whatever is open and shows the room.
 - What is listed: public tournaments, those the player is on a team of, and those this game may run. An unlisted match only to who is in
   it or may run it. A side's lineup that is hidden on the site is hidden here. `gone` stands for "no such thing" and "not for you" alike.
+- A match's page says for each map whose play of it can be watched from beginning to end: `plays`, player ids, and `matchMapId` to ask for
+  them with. Both are left out when there is nobody's. See "Finished maps".
 - Texts come from whoever made the tournament: show them as plain text, never as markup.
 
 ## Organisers (3)
@@ -342,3 +345,38 @@ use. 1011 and 1012 (the server restarts), or no code at all: reconnect, with `ha
 Drawing: the song may be shown up to the last batch's `to`; stay 2 seconds behind that at least, as cuts come late. Sort notes by
 `time`. To line players up, compare song times; `at` and `to` of a batch, and the pauses, tie song time to real time. What to do when a
 player's picture is not there yet is the viewer's business: it waits, a player never does.
+
+## Finished maps (3)
+
+`GET /mod/plays/<matchMapId>/<player id>` with the game's key in the header: somebody's whole play of a map, made from the replay the
+site has kept, as the same batches a live picture has. `matchMapId` and the players are in a match's page, on `maps[]`; `id` there is the
+pool's map, which other matches have too, and does not work here.
+
+- Whose: the run that counts, where the site has a `.bsor` of it, from our mod or BeatLeader. A TournamentAssistant recording
+  is not read, and one that is only linked to on another site is not fetched.
+- For whom: a game that could open the match with `look`, if the site too would show its player the replays. In a private tournament that
+  is only an account on its staff or viewers list (or a site admin's), on a game that account linked itself or lets run matches. Being on a
+  team is not enough.
+- The body is `application/octet-stream`, with `Content-Length`: a u32, little-endian, the length of a batch, then the batch, and so on to
+  the end. Batch 0 has `begin`, the last one, and only that, `end`; nothing is missing between. 4 KB for each second of the song.
+- Up to 6 at once for each player. It can take a second or two to begin. Close them before the player's own run loads.
+
+| HTTP | |
+| --- | --- |
+| 200 | All of it |
+| 401 | No good key. As everywhere, only `unlinked` says it is gone |
+| 404 | No such play, or not for this game |
+| 409 | The player's own run is on, from loading to its end, or they are in a song |
+| 429, 503 | Too many at once, of this player or in all. Try again in some seconds |
+
+A batch is what "The bytes" says. What a file does not have, or has differently:
+
+- The run id is the `matchMapId`, the same for all players of the map. `at` is when it was played, so nothing to set a clock by.
+- A batch is 250 ms of the song, less at its end. Where more happened at one moment than fits, another follows with `from` equal to `to`.
+  A pause does not make batches of its own: its two records are together, and `at` goes on by how long it was.
+- In `begin`: `modifiers` has `NF` only when it was needed, `colors` is null.
+- `score`, `maxSoFar`, `combo`, `misses` and `multiplier` are worked out from the notes and are what the game counted. `energy` is too, but
+  what standing in a wall cost is seldom in a file, so it can be a little high. When No Fail came in is then when that gets to 0, or with
+  the last thing that happened if it never does.
+- A wall's `duration` and `height` are 0, not known; its `energy` is 0 where the file has none that can be right.
+- `end` is `clear`, `fail` or `quit`.

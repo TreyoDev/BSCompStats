@@ -33,6 +33,19 @@ export interface ReplayInfo {
   speed: number;
 }
 
+/** What else the info section says, for showing the run: `readReplayInfo` is what a run is told by. */
+export interface ReplaySetup {
+  modVersion: string;
+  gameVersion: string;
+  /** "steam", "oculuspc" or "oculus" (a Quest). */
+  platform: string;
+  environment: string;
+  jumpDistance: number;
+  leftHanded: boolean;
+  /** The player's, in metres. */
+  height: number;
+}
+
 /** Reads on through a replay from where its info section ended. Each throws a RangeError where the file is cut short. */
 export interface ReplayReader {
   int: () => number;
@@ -52,7 +65,7 @@ export function readReplayInfo(bytes: Uint8Array): ReplayInfo | null {
 }
 
 /** The info section, and a reader standing right after it. */
-export function openReplay(bytes: Uint8Array): { info: ReplayInfo; read: ReplayReader } | null {
+export function openReplay(bytes: Uint8Array): { info: ReplayInfo; setup: ReplaySetup; read: ReplayReader } | null {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const text = new TextDecoder();
   let at = 0;
@@ -88,12 +101,12 @@ export function openReplay(bytes: Uint8Array): { info: ReplayInfo; read: ReplayR
     if (int() !== MAGIC) return null;
     byte(); // format version
     if (byte() !== 0) return null; // the info section comes first
-    str(); // mod version
-    str(); // game version
+    const modVersion = str();
+    const gameVersion = str();
     str(); // timestamp
     const playerId = str();
     str(); // player name
-    str(); // platform
+    const platform = str();
     str(); // tracking system
     str(); // headset
     str(); // controller
@@ -103,11 +116,11 @@ export function openReplay(bytes: Uint8Array): { info: ReplayInfo; read: ReplayR
     const difficulty = str();
     const score = int();
     const mode = str();
-    str(); // environment
+    const environment = str();
     const modifiers = str();
-    float(); // jump distance
-    byte(); // left handed
-    float(); // height
+    const jumpDistance = float();
+    const leftHanded = byte() !== 0;
+    const height = float();
     const startTime = float();
     const failTime = float();
     const speed = float();
@@ -118,6 +131,7 @@ export function openReplay(bytes: Uint8Array): { info: ReplayInfo; read: ReplayR
     };
     return {
       info: { playerId, hash, difficulty, mode, score, modifiers, startTime, failTime, speed },
+      setup: { modVersion, gameVersion, platform, environment, jumpDistance, leftHanded, height },
       read: { int, float, byte, skip, left: () => bytes.byteLength - at },
     };
   } catch (err) {

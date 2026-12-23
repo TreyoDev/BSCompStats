@@ -6,7 +6,38 @@
  *
  * After the info section: 1 frames, 2 notes, 3 walls, 4 heights, 5 pauses. Sections of a kind not known here end it.
  */
-import { openReplay } from './bsor.js';
+import { openReplay, type ReplayInfo, type ReplaySetup } from './bsor.js';
+
+type Vec = [x: number, y: number, z: number];
+/** A note as the file has it, by the numbers the format gives everything. */
+export interface ReplayNote {
+  /** Kind of note, lane, row, colour and direction: (scoring type + 2) x 10000 + lane x 1000 + row x 100 + colour x 10 + direction. */
+  id: number;
+  /** Song seconds it was cut or missed at. */
+  t: number;
+  /** The note's own time. */
+  noteTime: number;
+  /** 0 good, 1 bad, 2 missed, 3 a bomb. */
+  type: number;
+  /** Null for a miss or a bomb. */
+  cut: {
+    speedOk: boolean; directionOk: boolean; saberTypeOk: boolean; tooSoon: boolean;
+    saberSpeed: number; saberDirection: Vec; saberType: number; timeDeviation: number; directionDeviation: number;
+    point: Vec; normal: Vec; distanceToCenter: number; angle: number; before: number; after: number;
+  } | null;
+}
+export interface ReplayFileContent {
+  info: ReplayInfo;
+  setup: ReplaySetup;
+  /** Each FRAME_BYTES long: song time, frames a second, then head, left and right hand (position x y z, rotation x y z w). Empty when there are none. */
+  frames: Uint8Array;
+  /** Notes, walls and the rest are in the order they are in the file. */
+  notes: ReplayNote[];
+  walls: Array<{ id: number; energy: number; t: number; wallTime: number }>;
+  heights: Array<{ height: number; t: number }>;
+  pauses: Array<{ seconds: number; t: number }>;
+}
+export const FRAME_BYTES = 4 + 4 + 3 * 7 * 4;
 
 /** What happened, in the order it did. */
 export type RunEventKind = 'hit' | 'miss' | 'bad' | 'bomb' | 'wall';
@@ -24,6 +55,9 @@ export interface RunEvent {
   max: number;
   combo: number;
   mistakes: number;
+  /** 1, 2, 4 or 8, and how far it is to the next (0 to 1). */
+  multiplier: number;
+  progress: number;
 }
 export interface ReplayRun {
   /** What the file says the result was. `events` adds up to it, or `exact` is false. */
@@ -48,6 +82,8 @@ export interface ReplayRun {
 class Multiplier {
   value = 1;
   private progress = 0;
+  /** Towards the next one. */
+  get way() { return this.progress / (this.value * 2); }
   up() {
     if (this.value < 8 && ++this.progress >= this.value * 2) {
       this.value *= 2;
@@ -60,7 +96,8 @@ class Multiplier {
   }
 }
 
-const clamp = (v: number) => Math.min(1, Math.max(0, v));
+/** (also what is not a number: one broken cut must not take the score with it) */
+const clamp = (v: number) => (v > 0 ? Math.min(1, v) : 0);
 /** Rounds half to even, as the game does. */
 const round = (v: number) => {
   const low = Math.floor(v), rest = v - low;
@@ -80,75 +117,75 @@ const WORTH: Record<number, Worth> = {
   10: { ...FULL, before: 0, after: 0, centre: 0, fixed: 20 },
 };
 
-export function readReplayRun(bytes: Uint8Array): ReplayRun | null {
+/** All of a replay. Null when it is none. Of a file that is cut off, what there is. */
+export function readReplayFile(bytes: Uint8Array): ReplayFileContent | null {
   const file = openReplay(bytes);
   if (!file) return null;
-  const { info, read } = file;
+  const { info, setup, read } = file;
   const { int, float, byte, skip, left: remaining } = read;
-  type Raw = { t: number; kind: RunEventKind; hand: 0 | 1 | null; cut: number; of: number };
-  const raw: Raw[] = [];
-  let pauses = 0;
-  const sums = [{ n: 0, total: 0 }, { n: 0, total: 0 }];
+  const vec = (): Vec => [float(), float(), float()];
+  const yes = () => byte() !== 0;
+  const out: ReplayFileContent = { info, setup, frames: new Uint8Array(0), notes: [], walls: [], heights: [], pauses: [] };
   try {
     while (remaining() > 0) {
       const section = byte();
       if (section === 1) {
-        // a frame: time, fps, then head and two hands (position and rotation)
-        skip(int() * (4 + 4 + 3 * 7 * 4));
+        const length = int() * FRAME_BYTES;
+        const from = bytes.byteLength - remaining();
+        skip(length);
+        out.frames = bytes.subarray(from, from + length);
       } else if (section === 2) {
         for (let n = int(); n > 0; n--) {
-          const id = int();
-          const t = float();
-          float(); // when it appeared
-          const type = int(); // 0 good, 1 bad, 2 missed, 3 a bomb
-          const colour = Math.floor((id % 100) / 10);
-          const worth = WORTH[Math.floor(id / 10_000)] ?? FULL;
-          let cut = 0;
-          if (type === 0 || type === 1) {
-            skip(4 + 4); // speed ok, direction ok, saber type ok, too soon: a byte each; saber speed
-            skip(3 * 4 + 4 + 4 + 4 + 3 * 4 + 3 * 4); // saber direction, saber type, time and direction deviation, cut point, cut normal
-            const centre = float();
-            skip(4); // angle
-            const before = float();
-            const after = float();
-            if (type === 0) {
-              cut = worth.fixed
-                + round(worth.before * (worth.fullBefore ? 1 : clamp(before)))
-                + round(worth.after * (worth.fullAfter ? 1 : clamp(after)))
-                + round(worth.centre * (1 - clamp(centre / 0.3)));
-            }
-          }
-          if (type === 3) raw.push({ t, kind: 'bomb', hand: null, cut: 0, of: 0 });
-          else {
-            const hand = colour === 0 ? 0 : 1;
-            const of = worth.fixed + worth.before + worth.after + worth.centre;
-            raw.push({ t, kind: type === 0 ? 'hit' : type === 1 ? 'bad' : 'miss', hand, cut, of });
-            if (type === 0 && of === 115) {
-              sums[hand]!.n++;
-              sums[hand]!.total += cut;
-            }
-          }
+          const id = int(), t = float(), noteTime = float(), type = int();
+          const cut = type !== 0 && type !== 1 ? null : {
+            speedOk: yes(), directionOk: yes(), saberTypeOk: yes(), tooSoon: yes(),
+            saberSpeed: float(), saberDirection: vec(), saberType: int(), timeDeviation: float(), directionDeviation: float(),
+            point: vec(), normal: vec(), distanceToCenter: float(), angle: float(), before: float(), after: float(),
+          };
+          out.notes.push({ id, t, noteTime, type, cut });
         }
       } else if (section === 3) {
-        for (let n = int(); n > 0; n--) {
-          int(); // which wall
-          float(); // energy
-          const t = float();
-          float(); // when it appeared
-          raw.push({ t, kind: 'wall', hand: null, cut: 0, of: 0 });
-        }
+        for (let n = int(); n > 0; n--) out.walls.push({ id: int(), energy: float(), t: float(), wallTime: float() });
       } else if (section === 4) {
-        skip(int() * 8);
+        for (let n = int(); n > 0; n--) out.heights.push({ height: float(), t: float() });
       } else if (section === 5) {
-        const n = int();
-        pauses = n;
-        skip(n * 12); // how long (int64), when
+        // (an int64: the upper half only says that it is less than nothing)
+        for (let n = int(); n > 0; n--) out.pauses.push({ seconds: (int() >>> 0) + int() * 2 ** 32, t: float() });
       } else break;
     }
   } catch (err) {
     if (!(err instanceof RangeError)) throw err;
-    if (raw.length === 0) return null;
+    if (!out.notes.length && !out.walls.length) return null;
   }
+  return out;
+}
+
+export function readReplayRun(bytes: Uint8Array): ReplayRun | null {
+  const file = readReplayFile(bytes);
+  return file && runOfReplay(file);
+}
+
+/** The run in a replay: what every note was worth, and how things stood after it. */
+export function runOfReplay({ info, notes, walls, pauses }: ReplayFileContent): ReplayRun {
+  type Raw = Pick<RunEvent, 't' | 'kind' | 'hand' | 'cut' | 'of'>;
+  const sums = [{ n: 0, total: 0 }, { n: 0, total: 0 }];
+  const raw = notes.map(({ id, t, type, cut: c }): Raw => {
+    if (type === 3) return { t, kind: 'bomb', hand: null, cut: 0, of: 0 };
+    const worth = WORTH[Math.floor(id / 10_000)] ?? FULL;
+    const of = worth.fixed + worth.before + worth.after + worth.centre;
+    const hand = Math.floor((id % 100) / 10) === 0 ? 0 : 1;
+    if (type !== 0 || !c) return { t, kind: type === 1 ? 'bad' : 'miss', hand, cut: 0, of };
+    const cut = worth.fixed
+      + round(worth.before * (worth.fullBefore ? 1 : clamp(c.before)))
+      + round(worth.after * (worth.fullAfter ? 1 : clamp(c.after)))
+      + round(worth.centre * (1 - clamp(c.distanceToCenter / 0.3)));
+    if (of === 115) {
+      sums[hand]!.n++;
+      sums[hand]!.total += cut;
+    }
+    return { t, kind: 'hit', hand, cut, of };
+  });
+  for (const { t } of walls) raw.push({ t, kind: 'wall', hand: null, cut: 0, of: 0 });
 
   raw.sort((a, b) => a.t - b.t);
   const now = new Multiplier(), best = new Multiplier();
@@ -169,13 +206,13 @@ export function readReplayRun(bytes: Uint8Array): ReplayRun | null {
       combo = 0;
       mistakes++;
     }
-    return { ...e, score, max, combo, mistakes };
+    return { ...e, score, max, combo, mistakes, multiplier: now.value, progress: now.way };
   });
   const average = (s: { n: number; total: number }) => (s.n ? s.total / s.n : null);
   return {
     score: info.score, // No Fail halves the result of someone who died
     exact: score === info.score || (info.failTime > 0 && Math.abs(score / 2 - info.score) <= 1), modifiers: info.modifiers, failTime: info.failTime, events,
-    misses: count.miss, badCuts: count.bad, bombs: count.bomb, walls: count.wall, pauses, maxCombo,
+    misses: count.miss, badCuts: count.bad, bombs: count.bomb, walls: count.wall, pauses: pauses.length, maxCombo,
     left: average(sums[0]!), right: average(sums[1]!),
   };
 }
