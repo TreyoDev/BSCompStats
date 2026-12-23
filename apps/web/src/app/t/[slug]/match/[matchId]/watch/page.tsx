@@ -62,6 +62,11 @@ export default async function WatchPage({ params, searchParams }: Props) {
   }));
 
   const next = maps[maps.indexOf(shown) + 1] ?? null;
+  /** In the order, and at the addresses, they have once that map is chosen. */
+  const viewersOf = (map: typeof shown) => {
+    let n = 0;
+    return [teamA, teamB].flatMap((team) => (map.scores[team.id] ?? []).map((score) => viewerFrame(score, team.players.find((p) => p.id === score.playerId)?.sabers ?? null, n++, map.map.hash)));
+  };
   const link = (map: number, run?: number) => `${at}/watch?map=${map}${run ? `&run=${run}` : ''}`;
   const pill = (on: boolean) => `inline-flex h-9 items-center rounded-lg px-3 text-sm ${on ? 'bg-raised text-ink' : 'text-muted hover:bg-raised hover:text-ink'}`;
   return (
@@ -99,7 +104,7 @@ export default async function WatchPage({ params, searchParams }: Props) {
           </nav>
         )}
       </div>
-      <WatchRoom shown={`${shown.order}:${go ?? 0}`} mapHash={shown.map.hash} next={next && { mapHash: next.map.hash, files: Object.values(next.scores).flat().flatMap((s) => viewerFrame(s, null, 0, next.map.hash)?.load?.replayUrl ?? []) }} teams={teams as [WatchTeam, WatchTeam]} duration={shown.map.duration} from={Math.max(0, Number(query.t) || 0)} share={link(shown.order, go)} />
+      <WatchRoom shown={`${shown.order}:${go ?? 0}`} mapHash={shown.map.hash} next={next && { mapHash: next.map.hash, viewers: viewersOf(next) }} teams={teams as [WatchTeam, WatchTeam]} duration={shown.map.duration} from={Math.max(0, Number(query.t) || 0)} share={link(shown.order, go)} />
     </div>
   );
 }

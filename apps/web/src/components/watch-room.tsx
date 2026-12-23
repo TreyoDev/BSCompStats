@@ -32,6 +32,8 @@ const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60))
 const percent = (v: number) => `${(v * 100).toFixed(2)}%`;
 const small = 'inline-flex h-9 items-center justify-center rounded-lg border border-edge bg-raised/60 px-3 text-sm font-medium hover:border-faint hover:bg-raised aria-pressed:border-faint aria-pressed:bg-raised';
 const WAIT_MS = 25_000;
+/** Slots of the second set of viewers start here. */
+const SET = 100;
 /** Fetched now, so that the viewers find it in the browser's cache. */
 const early = (url: string) => preload(url, { as: 'fetch', crossOrigin: 'anonymous' });
 const mapFile = (hash: string) => `https://r2cdn.beatsaver.com/${hash.toLowerCase()}.zip`;
@@ -45,7 +47,7 @@ export function WatchRoom({ shown, mapHash, next, teams, duration, from, share }
   shown: string;
   mapHash: string;
   /** The map after this one, and its replays. */
-  next: { mapHash: string; files: string[] } | null;
+  next: { mapHash: string; viewers: Array<ViewerFrame | null> } | null;
   teams: [WatchTeam, WatchTeam];
   duration: number;
   from: number;
@@ -70,14 +72,18 @@ export function WatchRoom({ shown, mapHash, next, teams, duration, from, share }
   const [bigKey, setBig] = useState<string | null>(null);
   const [sharp, setSharp] = useState(false);
   const [narrow, setNarrow] = useState<boolean | null>(null);
+  const [roomy, setRoomy] = useState(false);
   const [copied, setCopied] = useState(false);
   const heard = framed.some((p) => p.key === heardKey) ? heardKey : (framed[0]?.key ?? '');
   const big = players.some((p) => p.key === bigKey) ? bigKey : null;
 
-  // Another map or run: from its start, in the viewers that are open.
+  // Another map or run: from its start. There are two sets of viewers, used in turn, so the one before stays as it was,
+  // paused under this one: going back to it takes no loading. (One set where there is little memory, and on a phone.)
+  const [set, setSet] = useState(0);
   const [was, setWas] = useState(shown);
   if (was !== shown) {
     setWas(shown);
+    if (roomy) setSet(set ? 0 : SET);
     setT(start);
     setPlaying(false);
     setWanted(false);
@@ -105,17 +111,20 @@ export function WatchRoom({ shown, mapHash, next, teams, duration, from, share }
   // a phone draws one replay, not four
   useEffect(() => {
     const query = window.matchMedia('(max-width: 767px)');
-    const set = () => setNarrow(query.matches);
-    set();
-    query.addEventListener('change', set);
-    return () => query.removeEventListener('change', set);
+    const look = () => {
+      setNarrow(query.matches);
+      setRoomy(!query.matches && ((navigator as { deviceMemory?: number }).deviceMemory ?? 8) >= 8);
+    };
+    look();
+    query.addEventListener('change', look);
+    return () => query.removeEventListener('change', look);
   }, []);
   // (not all of them on a phone, which shows one)
   if (narrow === false) for (const p of framed) if (p.viewer!.load) early(p.viewer!.load.replayUrl);
   const chosen = narrow ? (big ?? framed[0]?.key ?? players[0]?.key ?? null) : big;
   const active = useMemo(
-    () => (narrow === null ? [] : narrow ? players.filter((p) => p.key === chosen).map((p) => ({ slot: 0, p })) : players.map((p, slot) => ({ slot, p }))).filter(({ p }) => p.viewer),
-    [narrow, players, chosen],
+    () => (narrow === null ? [] : narrow ? players.filter((p) => p.key === chosen).map((p) => ({ slot: 0, p })) : players.map((p, i) => ({ slot: set + i, p }))).filter(({ p }) => p.viewer),
+    [narrow, players, chosen, set],
   );
   const activeRef = useRef(active);
   activeRef.current = active;
@@ -204,8 +213,23 @@ export function WatchRoom({ shown, mapHash, next, teams, duration, from, share }
   // with everything in, the next map can come too
   const settled = active.length > 0 && loading === 0 && !narrow;
   useEffect(() => {
-    if (settled && next) for (const url of [mapFile(next.mapHash), ...next.files]) early(url);
+    if (settled && next) for (const url of [mapFile(next.mapHash), ...next.viewers.flatMap((v) => v?.load?.replayUrl ?? [])]) early(url);
   }, [settled, next]);
+  // and, while nothing plays, the second set opens with it (once: after that it holds the map before this one)
+  useEffect(() => {
+    const other = set ? 0 : SET;
+    if (!settled || playing || !roomy || !next || players.some((_, i) => given.current.has(other + i))) return;
+    const id = setTimeout(() => {
+      const add: Record<number, { page: string; n: number }> = {};
+      next.viewers.slice(0, players.length).forEach((v, i) => {
+        if (!v) return;
+        given.current.set(other + i, { page: v.page, token: 0 });
+        add[other + i] = { page: v.page, n: 1 };
+      });
+      setPages((all) => ({ ...all, ...add }));
+    }, 700);
+    return () => clearTimeout(id);
+  }, [settled, playing, roomy, next, set, players]);
 
   // what the viewers say
   const listeningRef = useRef(listening);
@@ -265,6 +289,8 @@ export function WatchRoom({ shown, mapHash, next, teams, duration, from, share }
   // sound of one, and how well they are drawn
   useEffect(() => {
     for (const slot of frames.current.keys()) {
+      // (two viewers at one address would otherwise be drawn twice as often)
+      tell(slot, { type: 'msu:frameRate', fps: 60 });
       tell(slot, { type: 'msu:settings', settings: { masterVolume: slot === listening ? volume : 0, graphicsQuality: sharp ? 'high' : 'low' } });
     }
   }, [listening, volume, sharp, ready, tell]);
@@ -345,18 +371,19 @@ export function WatchRoom({ shown, mapHash, next, teams, duration, from, share }
         >
           {players.map((p, i) => {
             if (narrow && p.key !== chosen) return null;
-            const slot = narrow ? 0 : i;
-            const page = pages[slot];
+            const slot = narrow ? 0 : set + i;
             const s = p.run && standingAt(p.run.events, t);
             const hit = !!s && s[1] !== 0 && t - s[0] < 0.6;
             return (
-              <figure key={slot} className="m-0 min-w-0 overflow-hidden rounded-xl bg-panel" style={place(p)}>
-                <div className="relative aspect-video bg-black" style={{ borderTop: `3px solid ${p.team.color}` }}>
-                  {page && narrow !== null && <Frame key={page.n} slot={slot} page={page.page} title={`${p.name}'s replay`} onFrame={onFrame} />}
+              <figure key={narrow ? 0 : i} className="m-0 min-w-0 overflow-hidden rounded-xl bg-panel" style={place(p)}>
+                <div className="relative isolate aspect-video bg-black" style={{ borderTop: `3px solid ${p.team.color}` }}>
+                  {narrow !== null && (narrow ? [0] : [i, SET + i]).map((k) => pages[k] && (
+                    <Frame key={`${k}:${pages[k].n}`} slot={k} page={pages[k].page} title={`${p.name}'s replay`} under={k !== slot} onFrame={onFrame} />
+                  ))}
                   {p.viewer ? (
                     <>
                       {!ready.has(slot) && (
-                        <span className="absolute inset-0 grid place-items-center bg-black text-sm text-muted">{waited ? 'This replay did not load' : 'Loading…'}</span>
+                        <span className="absolute inset-0 z-2 grid place-items-center bg-black text-sm text-muted">{waited ? 'This replay did not load' : 'Loading…'}</span>
                       )}
                       {!narrow && (
                         <button
@@ -364,12 +391,12 @@ export function WatchRoom({ shown, mapHash, next, teams, duration, from, share }
                           onClick={() => setBig(big === p.key ? null : p.key)}
                           aria-label={big === p.key ? 'Show everyone the same size' : `Show ${p.name} large`}
                           title={big === p.key ? 'Everyone the same size' : 'Show large'}
-                          className="absolute inset-0 cursor-pointer"
+                          className="absolute inset-0 z-3 cursor-pointer"
                         />
                       )}
                     </>
                   ) : (
-                    <span className="absolute inset-0 grid place-items-center bg-black px-2 text-center text-sm text-muted">No replay of this run</span>
+                    <span className="absolute inset-0 z-2 grid place-items-center bg-black px-2 text-center text-sm text-muted">No replay of this run</span>
                   )}
                 </div>
                 {/* what fits: the name and accuracy always, then mistakes, the score, the combo */}
@@ -566,11 +593,11 @@ function Timeline({ players, teams, lead, length, t, onSeek }: {
   );
 }
 
-function Frame({ slot, page, title, onFrame }: { slot: number; page: string; title: string; onFrame: (slot: number, frame: HTMLIFrameElement | null) => void }) {
+function Frame({ slot, page, title, under, onFrame }: { slot: number; page: string; title: string; /** Behind the one that shows. */ under: boolean; onFrame: (slot: number, frame: HTMLIFrameElement | null) => void }) {
   const frame = useRef<HTMLIFrameElement>(null);
   useEffect(() => {
     onFrame(slot, frame.current);
     return () => onFrame(slot, null);
   }, [slot, onFrame]);
-  return <iframe ref={frame} src={page} title={title} allow="autoplay" className="absolute inset-0 h-full w-full" />;
+  return <iframe ref={frame} src={page} title={title} aria-hidden={under} tabIndex={under ? -1 : undefined} allow="autoplay" className={`absolute inset-0 h-full w-full ${under ? 'z-0' : 'z-1'}`} />;
 }
