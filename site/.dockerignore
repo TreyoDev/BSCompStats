@@ -28,7 +28,6 @@ coverage
 *.log
 **/*.log
 
-.claude
 .vscode
 .idea
 README.md
