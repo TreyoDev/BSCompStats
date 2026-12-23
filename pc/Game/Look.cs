@@ -180,7 +180,7 @@ namespace OneFifteen
             return t.ToString(t.Date == now.Date ? "h:mm tt" : "MMM d, h:mm tt", CultureInfo.InvariantCulture);
         }
 
-        static string Waiting(Run run, string you)
+        public static string Waiting(Run run, string you)
         {
             if (run.phase == "playing") return "Playing now";
             // an older server does not say who is no longer waited for, only that nobody is

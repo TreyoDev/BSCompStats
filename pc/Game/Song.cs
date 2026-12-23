@@ -83,10 +83,10 @@ namespace OneFifteen
             notes.noteWasCutEvent += Cut;
             try { Listen(c); }
             catch (Exception e) { Plugin.Log.Error("This song will not be recorded: " + e); recorder?.Drop(); recorder = null; }
-            sign = FloatingScreen.CreateFloatingScreen(new Vector2(160, 20), false, new Vector3(0, 2.4f, 7), Quaternion.identity);
+            sign = FloatingScreen.CreateFloatingScreen(new Vector2(320, 60), false, new Vector3(0, 2.4f, 7), Quaternion.identity);
             words = BeatSaberUI.CreateText((RectTransform)sign.transform, "", Vector2.zero);
-            words.rectTransform.sizeDelta = new Vector2(160, 20);
-            words.fontSize = 9;
+            words.rectTransform.sizeDelta = new Vector2(320, 60);
+            words.fontSize = 22;
             // names are in it: none of them may be read as markup
             words.parseCtrlCharacters = false;
             words.alignment = TextAlignmentOptions.Center;
@@ -103,7 +103,7 @@ namespace OneFifteen
                 return;
             }
             var say = !double.IsInfinity(beginAt) ? "Get ready" : 
-                (!session.Connected ? "Connection lost. Reconnecting…" : (session.State?.run?.waitingFor ?? "Waiting for the others").Replace("<", "< ")) + "\n<size=55%><color=#aaaaaa>Hold the menu button to leave</color></size>";
+                (!session.Connected ? "Reconnecting" : session.State?.run == null ? "Waiting" : Words.Waiting(session.State.run, session.State.you?.id).Replace("<", "< ")) + "\n<size=50%><color=#aaaaaa>Hold menu to leave</color></size>";
             if (words.text != say) words.text = say;
         }
 
