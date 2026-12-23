@@ -14,6 +14,12 @@ import { makeGame } from './sim-game.js';
 
 const HOST = 'bs.treyo.dev', SITE = `https://${HOST}`, PORT = 18_096;
 const setup = JSON.parse(readFileSync(process.argv[2]!, 'utf8'));
+// POOL=7 or 11 with POOLS=<file>: that match instead, whose map MAP may be out of its order
+if (process.env.POOL) {
+  const p = JSON.parse(readFileSync(process.env.POOLS!, 'utf8')), m = p.matches.find((x: any) => x.pool === Number(process.env.POOL)), odd = Number(process.env.MAP ?? 0) % 2;
+  Object.assign(setup, { matchId: m.matchId, maps: m.maps, songs: m.songs });
+  if (odd) setup.players = p.added;
+}
 const MAP = Number(process.env.MAP ?? 0), SONG_MS = Number(process.env.SONG_MS ?? 30_000);
 const ctl = (op: string) => new Promise<any>((ok, no) => execFile(process.argv[3]!, [op], { maxBuffer: 1e7 }, (e, out, err) => (e ? no(new Error(err.slice(0, 500))) : ok(JSON.parse(out)))));
 const checks: Array<[boolean, string]> = [];
@@ -103,6 +109,8 @@ try {
   check(looked > 200 && worst < 0.5, `scores on the overlay fit the song time on it: ${looked} looked at, worst ${Math.round(worst * 1000)} ms off`);
   check(zeros.size === 1 && scenes.size === 1 && scenes.has('match'), `the overlay went to the match scene by itself and its picture never jumped (scenes: ${[...scenes]}, starts: ${zeros.size})`);
   console.log('the overlay is now on:', states.at(-1)?.show?.scene);
+  const site = (await (await fetch(`${SITE}/api/v1/matches/${setup.matchId}`, { headers: { authorization: `Bearer ${setup.apiKey}` } })).json() as any).match.scoreboard, d = states.at(-1)?.data;
+  check(d?.a.points === site.a && d?.b.points === site.b, `the overlay's score is the site's: ${d?.a.points}-${d?.b.points}, ${site.a}-${site.b}`);
 
   let r: any;
   await until('four replays', async () => (r = await ctl(`results ${setup.maps[MAP]}`)).replays.length === 4, 40_000).catch(() => {});
