@@ -346,7 +346,8 @@ namespace OneFifteen
                     names[k].Color = scores[k].Color = m.winnerId == null || m.winnerId == sides[c].Team.id ? Look.Ink : Look.Muted;
                 }
             var turn = v.Match.turn;
-            var picks = turn != null && turn.waitingForMapId == null ? sides.FirstOrDefault(s => s.Team.id == turn.teamId) : null;
+            // whose turn it is after the map just played is known before anyone has closed its scores
+            var picks = turn != null && !(v.Map(turn.waitingForMapId) is MatchMap w && !View.Done(w)) ? sides.FirstOrDefault(s => s.Team.id == turn.teamId) : null;
             var to = picks == null ? v.Next : null;
             next.On = picks != null || to != null;
             nextStep.On = picks != null;
@@ -585,7 +586,7 @@ namespace OneFifteen
         {
             g = new Group(on);
             new Box(g, 0, 0, 78, 80, Look.Panel, 4);
-            new Label(g, 5, 5, 60, 7, 7).Text = "Order of play";
+            new Label(g, 5, 5, 60, 7, 7).Text = "Maps";
             for (var i = 0; i < rows.Length; i++) rows[i] = new Row(g);
         }
 
