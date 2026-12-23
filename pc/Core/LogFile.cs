@@ -112,6 +112,8 @@ namespace OneFifteen.Core
         static void Put(Stream to, Line l)
         {
             var text = l.text.Length > LongestLine ? l.text.Substring(0, LongestLine) + " ..." : l.text;
+            // (the system's own messages come with empty characters behind them)
+            text = Regex.Replace(text, @"[\x00-\x08\x0b-\x1f\x7f]", "");
             var b = Utf8.GetBytes(l.at.ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'", System.Globalization.CultureInfo.InvariantCulture) + " " + l.level.PadRight(5) + " " + text.TrimEnd().Replace("\r", "").Replace("\n", "\n    ") + "\n");
             to.Write(b, 0, b.Length);
         }

@@ -21,7 +21,7 @@ static class LogTests
         var dir = Path.Combine(Tests.Dir(), "logs");
         var l = New(dir);
         l.Write("INFO", "first");
-        l.Write("WARN", "two\r\nlines");
+        l.Write("WARN", "two\r\nlines\r\n\0\0\0");
         // on the disk by itself, without the game having closed: that is what a crash leaves
         Tests.Is(Soon(() => Text(dir)?.Contains("lines") == true), "written at once");
         Tests.Is(Regex.IsMatch(Text(dir), @"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z INFO  first\n\S+Z WARN  two\n    lines\n\z"), "how a line looks: " + Text(dir));
