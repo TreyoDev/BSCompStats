@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { prisma } from '@bscs/db';
 import { loadMap, startRun, START_LEAD_MS } from '@bscs/mod';
 import { until } from './fake-game.js';
 import { organiser, mapA, mapB, start, run, attempts, ok, four, restart } from './harness.js';
@@ -10,6 +11,11 @@ describe('everything at once', () => {
     const chaos = setInterval(() => all[Math.floor(Math.random() * 4)]!.drop(), 120);
     try {
       for (const [map, restart] of [[mapA, false], [mapA, true], [mapB, false], [mapB, true]] as const) {
+        // it closed by itself after the go before, so an organiser opens it to have it played again
+        if (restart) {
+          expect((await prisma.matchMap.findUniqueOrThrow({ where: { id: map } })).scoresClosedAt).not.toBeNull();
+          await prisma.matchMap.update({ where: { id: map }, data: { scoresClosedAt: null } });
+        }
         const id = await ok(loadMap(map, organiser, restart));
         await until('started', async () => (await startRun(id)).ok || (await run(id)).phase !== 'loading', 20_000);
         await until('done', async () => (await run(id)).phase === 'done', 30_000);

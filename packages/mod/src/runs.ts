@@ -305,11 +305,31 @@ export function advance(isOnline: (deviceId: string | null) => boolean, now = Da
       }
       if (absent.length === going.length) {
         await tx.modRun.update({ where: { id: run.id }, data: { phase: 'done', endedAt: new Date(now) } });
+        if (!absent.length) await closeClean(tx, run, new Date(now));
       }
       if (absent.length || !going.length) changed.push(run.matchMap.matchId);
     }
     return changed;
   });
+}
+
+/**
+ * A map that went as it should closes by itself, which opens the next pick or ban: everyone in both lineups, as they are now, played this run
+ * to the end and has that score. Anything else is left for an organiser. One who reopens it has the last word: a run ends only once.
+ */
+async function closeClean(tx: Tx, run: { matchMapId: string; attempt: number; players: Array<{ playerId: string; state: string; counted: boolean }> }, at: Date): Promise<void> {
+  const map = await tx.matchMap.findUniqueOrThrow({
+    where: { id: run.matchMapId },
+    include: { match: { select: { teamAId: true, teamBId: true } }, lineups: { include: { slots: true } }, attempts: { where: { attempt: run.attempt } } },
+  });
+  // a replay called while this was being played is still to come
+  if (map.scoresClosedAt || run.attempt !== 1 + map.replayCalledByTeamIds.length) return;
+  const clean = [map.match.teamAId, map.match.teamBId].every((teamId) => {
+    const slots = map.lineups.find((l) => l.teamId === teamId)?.slots ?? [];
+    return slots.length > 0 && slots.every(({ playerId }) =>
+      run.players.some((p) => p.playerId === playerId && p.state === 'finished' && p.counted) && map.attempts.some((a) => a.playerId === playerId && a.teamId === teamId && a.source === 'MOD'));
+  });
+  if (clean) await tx.matchMap.update({ where: { id: map.id }, data: { scoresClosedAt: at } });
 }
 
 /** The device a player is playing a song on right now: no other game of theirs may take over from it. */

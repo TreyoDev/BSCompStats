@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { prisma } from '@bscs/db';
 import { loadMap, startRun } from '@bscs/mod';
-import { until } from './fake-game.js';
+import { pause, until } from './fake-game.js';
 import { Maroon, erin, trey, kadence, organiser, games, mapA, mapB, poke, start, inState, run, stateOf, attempts, ok, four, loadedBy } from './harness.js';
 
 describe('playing', () => {
@@ -40,6 +40,8 @@ describe('playing', () => {
     await until('done', async () => (await run(id)).phase === 'done');
     expect((await attempts()).map((a) => a.playerId).sort()).toEqual([erin, trey, kadence].sort());
     expect(all[2].songs).toHaveLength(0);
+    // someone in the lineup has no score: closing it is up to an organiser
+    expect((await prisma.matchMap.findUniqueOrThrow({ where: { id: mapA } })).scoresClosedAt).toBeNull();
   });
 
   it('leaves a score from elsewhere alone, and scores that are final', async () => {
@@ -70,5 +72,12 @@ describe('playing', () => {
     // all four scored the same: the games are told it is over, though nobody has closed its scores
     await inState(all[0], 'the tie', (s) => s.run === null && s.match!.maps[0]!.played && s.match!.maps[0]!.winnerId === null);
     expect(all[0].state!.match!.maps[1]!.played).toBe(false);
+    // and it closed by itself; an organiser who opens it again has the last word
+    const closed = async () => (await prisma.matchMap.findUniqueOrThrow({ where: { id: mapA } })).scoresClosedAt;
+    expect(await closed()).not.toBeNull();
+    await prisma.matchMap.update({ where: { id: mapA }, data: { scoresClosedAt: null } });
+    await poke();
+    await pause(1500);
+    expect(await closed()).toBeNull();
   });
 });
