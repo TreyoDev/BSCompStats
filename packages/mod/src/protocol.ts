@@ -156,7 +156,7 @@ const matchMap = z.object({
   teamId: z.string().nullable(),
   /** Its place in the match: 1 is played first. Null until it is to be played. */
   order: z.number().int().nullable(),
-  /** Its scores are final. */
+  /** Its scores are final, or it is a tie as they stand. */
   played: z.boolean(),
   winnerId: z.string().nullable(),
   /** team id -> player ids. A side that is not to be seen yet is left out. */
