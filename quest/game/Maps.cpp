@@ -266,7 +266,8 @@ namespace OneFifteen {
 
     UnityEngine::Texture2D* Maps::Picture(const std::string& path) {
         if (auto p = pictures.find(path); p != pictures.end() && p->second) return p->second.ptr();
-        if (auto a = askAgain.find(path); songOn || asked.count(path) || (a != askAgain.end() && Core::Clock::Local() < a->second)) return nullptr;
+        // (one that has come and waits for its turn is not asked for again: the second would stay for ever)
+        if (auto a = askAgain.find(path); songOn || asked.count(path) || came.count(path) || (a != askAgain.end() && Core::Clock::Local() < a->second)) return nullptr;
         asked.insert(path);
         From().Picture(path, [this, path, mine = round](std::string picture) {
             game.OnMain([this, path, mine, picture = std::move(picture)] {
