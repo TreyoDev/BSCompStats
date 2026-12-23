@@ -22,12 +22,17 @@ export function standingAt(events: readonly WatchEvent[], t: number): WatchEvent
  * Everyone's score at `t`, counted up to the same note. Players cut the same note some milliseconds apart, and whoever is
  * first is not ahead for it. One whose run is over (they quit, or failed out) keeps the score they had.
  */
-export function scoresTogether(runs: ReadonlyArray<readonly WatchEvent[]>, t: number): number[] {
+export const scoresTogether = (runs: ReadonlyArray<readonly WatchEvent[]>, t: number): number[] => together(runs, t).map((e) => e?.[3] ?? 0);
+
+/** The most one player could have had by the note `scoresTogether` counts to. 0 before the first. */
+export const mostTogether = (runs: ReadonlyArray<readonly WatchEvent[]>, t: number): number => Math.max(0, ...together(runs, t).map((e) => e?.[4] ?? 0));
+
+function together(runs: ReadonlyArray<readonly WatchEvent[]>, t: number): Array<WatchEvent | null> {
   const at = runs.map((r) => standingAt(r, t));
   const going = at.flatMap((e, i) => (t > (runs[i]!.at(-1)?.[0] ?? 0) + 1 ? [] : [e?.[4] ?? 0]));
   const common = going.length ? Math.min(...going) : Infinity;
   return runs.map((run, i) => {
-    if ((at[i]?.[4] ?? 0) <= common) return at[i]?.[3] ?? 0;
+    if ((at[i]?.[4] ?? 0) <= common) return at[i] ?? null;
     // the last note by which no more could be had than that
     let lo = 0, hi = run.length;
     while (lo < hi) {
@@ -35,7 +40,7 @@ export function scoresTogether(runs: ReadonlyArray<readonly WatchEvent[]>, t: nu
       if (run[mid]![4] <= common) lo = mid + 1;
       else hi = mid;
     }
-    return run[lo - 1]?.[3] ?? 0;
+    return run[lo - 1] ?? null;
   });
 }
 
