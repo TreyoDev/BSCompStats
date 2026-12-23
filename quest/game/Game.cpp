@@ -23,10 +23,11 @@ namespace OneFifteen {
     void Host::LateUpdate() { Safely("LateUpdate", [] { Game::Instance->LateUpdate(); }); }
     void Host::OnApplicationPause(bool paused) { Safely("OnApplicationPause", [=] { Game::Instance->Sleeps(paused); }); }
 
+    /// For the emulator: another address for our own site.
 #ifdef EMU_SERVER
-    static constexpr auto Server = EMU_SERVER;
+    static constexpr auto Instead = EMU_SERVER;
 #else
-    static constexpr auto Server = "wss://bs.treyo.dev/mod/ws";
+    static constexpr auto Instead = "";
 #endif
     using Who = System::Threading::Tasks::Task_1<GlobalNamespace::UserInfo*>;
     static SafePtr<Who> who;
@@ -36,14 +37,18 @@ namespace OneFifteen {
 
     static std::filesystem::path Dir() { return getDataDir(std::string_view(MOD_ID)); }
 
-    Game::Game()
-        : session(*this, {.dir = Dir(), .server = Server, .mod = {MOD_VERSION, "quest", static_cast<std::string>(UnityEngine::Application::get_version())}}),
-          maps(*this, Server, Dir()) {}
+    // (a session with another site is made on another thread: nothing is asked of the game there)
+    Game::Game(Core::Mod mod)
+        : sites(Dir(), [this, mod](auto& dir, auto& server) { return std::make_unique<Core::Session>(*this, Core::Session::Setup{.dir = dir, .server = server, .mod = mod}); }, Instead),
+          maps(*this, Dir()), watcher(*this), around(sites, [this](auto& match) { watcher.Begin(match); }, [this] { watcher.End(); }) {}
 
     void Game::Begin() {
         if (Instance) return;
-        Instance = new Game();
-        Instance->session.Changed = [] { ShowRoom(); };
+        Instance = new Game({MOD_VERSION, "quest", static_cast<std::string>(UnityEngine::Application::get_version())});
+        Instance->around.Changed = [] { ShowRoom(); };
+        Instance->around.Moved = [] { Instance->Took(); RoomMoved(); };
+        Instance->watcher.Changed = [] { ShowRoom(); };
+        Instance->Took();
         Safely("Asking whose game this is", [] {
             if (auto model = Part<GlobalNamespace::IPlatformUserModel*>(BSML::Helpers::GetDiContainer()))
                 who = model->GetUserInfo(System::Threading::CancellationToken::get_None());
@@ -54,6 +59,20 @@ namespace OneFifteen {
         o->AddComponent<Host*>();
     }
 
+    void Game::Took() {
+        auto& s = Session();
+        s.Changed = [] { ShowRoom(); };
+        // after Around has closed what was open: pictures of other matches go too, before the map of our own is loaded
+        s.Closing = [this, close = std::move(s.Closing)] {
+            close();
+            auto& state = Session().State();
+            maps.Keep({state && state->match ? &*state->match : nullptr});
+        };
+        maps.Moved();
+        if (account) s.SetAccount(*account);
+        if (started) s.Start();
+    }
+
     /// Only for organisers to read, and for the replay file: who someone is, the key says.
     void Game::AskWho() {
         auto asked = static_cast<bool>(who);
@@ -61,10 +80,11 @@ namespace OneFifteen {
         started = true;
         Safely("Whose game this is", [&] {
             if (!asked || !who->get_IsCompletedSuccessfully()) return Log.warn("The game does not say whose account this is");
-            if (auto u = who->get_Result()) session.SetAccount({static_cast<std::string>(u->platformUserId), static_cast<std::string>(u->userName)});
+            if (auto u = who->get_Result()) account = Core::Account{static_cast<std::string>(u->platformUserId), static_cast<std::string>(u->userName)};
         });
         who.clear();
-        session.Start();
+        if (account) Session().SetAccount(*account);
+        Session().Start();
     }
 
     void Game::OnMain(std::function<void()> f) {
@@ -81,9 +101,9 @@ namespace OneFifteen {
         }
         for (auto& f : now) Safely("A message from another thread", f);
         if (!started) AskWho();
-        session.Tick();
+        sites.Tick();
         maps.Tick();
-        if (!session.InSong()) RoomFrame();
+        if (!Session().InSong() && !InOtherSong()) RoomFrame();
         if (auto s = song) s->Tick();
     }
 
@@ -109,14 +129,18 @@ namespace OneFifteen {
         return menu;
     }
 
-    void Game::Load(const Core::Run& run, std::function<void(int)> percent, std::function<void(Core::MaybeText)> done) { maps.Load(run, std::move(percent), std::move(done)); }
+    void Game::Load(const Core::Run& run, std::function<void(int)> percent, std::function<void(Core::MaybeText)> done) {
+        // it has ended by now: this is for the day somebody changes the order
+        watcher.End();
+        maps.Load(run, std::move(percent), std::move(done));
+    }
 
     void Game::Enter(const Core::Run& run) {
         auto map = maps.Loaded();
         // loaded for another run after all: it is loaded again
         if (!map || map->runId != run.id) {
             Log.warn("The map in memory is not this run's");
-            return session.Ended();
+            return Session().Ended();
         }
         song = std::make_shared<Song>(run, *map, *this);
         if (!Safely("Entering the song", [&] { song->Enter(); })) Gone();
@@ -124,13 +148,13 @@ namespace OneFifteen {
 
     void Game::BeginAt(double local) { if (song) song->BeginAt(local); }
     void Game::Leave() {
-        if (!song) return session.Ended();
+        if (!song) return Session().Ended();
         Safely("Leaving the song", [&] { song->Leave(); });
     }
 
     void Game::Gone() {
         gone = std::move(song);
         song = nullptr;
-        session.Ended();
+        Session().Ended();
     }
 }

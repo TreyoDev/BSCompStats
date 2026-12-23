@@ -46,7 +46,7 @@ namespace OneFifteen {
         template <class T> struct On {
             Group g;
             T screen;
-            template <class... A> On(void* sheet, float x, float y, float scale, A... a) : g(sheet, x, y, scale), screen(g, std::move(a)...) {}
+            On(void* sheet, float x, float y, float scale, IRoom& buttons) : g(sheet, x, y, scale), screen(g, buttons) {}
         };
         std::unique_ptr<On<CentreScreen>> centre;
         std::unique_ptr<On<LeftScreen>> left;
@@ -60,6 +60,8 @@ namespace OneFifteen {
         Core::MaybeText latest;
         double forget = 0;
         std::optional<View> shown;
+        /// The page whose pictures there are. None: the player's own match.
+        std::optional<Core::At> lookedAt;
     };
     // never taken apart: the game may be gone before us when it closes
     static Room& room = *new Room();
@@ -67,15 +69,54 @@ namespace OneFifteen {
     // The side screens are 120 units wide, but the outer half of that is out of sight for someone who looks ahead.
     static constexpr float SideScale = 0.75f, SideGap = 2.5f;
 
+    /// What the buttons do.
+    struct Buttons : IRoom {
+        static Core::Session& S() { return Game::Instance->Session(); }
+        static Core::Around& A() { return Game::Instance->around; }
+        void Back() override { if (!A().Back() && room.flow) BSML::Helpers::GetMainFlowCoordinator()->DismissFlowCoordinator(room.flow.ptr(), Direction::Horizontal, nullptr, false); }
+        void GoIn() override { S().StepIn(); }
+        void Take() override { S().Take(); }
+        void Unlink() override { S().Unlink(); }
+        void Home() override { A().Home(); }
+        void Tournament(Text id) override { A().Tournament(id); }
+        void Match(Text id) override { A().Match(id); }
+        void Scroll(int first) override { A().Scroll(first); }
+        void Watch() override { A().Watch(); }
+        void Sound() override {
+            auto& w = Game::Instance->watcher;
+            w.Sound(!w.Sound());
+            ShowRoom();
+        }
+        void Choose(Text map) override { A().Choose(map); }
+        void Press(Core::Can what) override { A().Press(what); }
+        void Yes() override { A().Yes(); }
+        void No() override { A().No(); }
+        void ShowSites(bool on) override { A().ShowSites(on); }
+        void ScrollSites(int first) override { A().ScrollSites(first); }
+        void Use(Text host) override { A().Use(host); }
+        void AskRemove(Text host) override { A().AskRemove(host); }
+        void Remove() override { A().Remove(); }
+        void StartTyping() override { A().StartTyping(); }
+        void Type(Text what) override { A().Type(what); }
+        void Erase() override { A().Erase(); }
+        void Typed() override { A().Typed(); }
+        void Trust() override { A().Trust(); }
+    };
+    static Buttons buttons;
+
+    static const Core::Match* Own() {
+        auto& s = Game::Instance->Session().State();
+        return s && s->match ? &*s->match : nullptr;
+    }
+
     void Sheet::DidActivate(bool first, bool, bool) {
         if (!first) return;
         Safely("Making a screen", [&] {
             auto on = get_transform().unsafePtr();
-            auto& s = Game::Instance->session;
             constexpr float wide = 78 * SideScale, down = (80 - 80 * SideScale) / 2;
-            if (which == Centre) room.centre = std::make_unique<Room::On<CentreScreen>>(on, 0, 0, 1, [&s] { s.StepIn(); }, [&s] { s.Take(); }, [] { if (room.flow) room.flow->BackButtonWasPressed(nullptr); });
-            else if (which == Left) room.left = std::make_unique<Room::On<LeftScreen>>(on, 120 - SideGap - wide, down, SideScale, [&s] { s.Unlink(); });
-            else room.right = std::make_unique<Room::On<RightScreen>>(on, SideGap, down, SideScale);
+            if (which == Centre) room.centre = std::make_unique<Room::On<CentreScreen>>(on, 0, 0, 1, buttons);
+            else if (which == Left) room.left = std::make_unique<Room::On<LeftScreen>>(on, 120 - SideGap - wide, down, SideScale, buttons);
+            else room.right = std::make_unique<Room::On<RightScreen>>(on, SideGap, down, SideScale, buttons);
             if (which == Centre && room.flow) {
                 // the game looks at showBackButton only before it makes the screens, so its arrow is there by now and has to be taken away
                 room.flow->set_showBackButton(false);
@@ -116,21 +157,28 @@ namespace OneFifteen {
         ShowRoom(true);
     }
 
+    /// Whatever else was open does not outlive the room.
+    static void Shut() {
+        room.open = false;
+        Safely("Leaving the pages", [] {
+            Game::Instance->around.Close();
+            Game::Instance->maps.Keep({Own()});
+            room.lookedAt.reset();
+        });
+    }
+
     void RoomFlow::DidDeactivate(bool removedFromHierarchy, bool) {
         if (!removedFromHierarchy) return;
-        room.open = false;
+        Shut();
         Safely("Closing the room", [] { if (room.left) room.left->screen.Ask(false); });
         Bar(true);
     }
-    void RoomFlow::BackButtonWasPressed(HMUI::ViewController*) { BSML::Helpers::GetMainFlowCoordinator()->DismissFlowCoordinator(this, Direction::Horizontal, nullptr, false); }
+    void RoomFlow::BackButtonWasPressed(HMUI::ViewController*) { Safely("Going back", [] { buttons.Back(); }); }
 
     void ShowRoom(bool again) {
-        auto& s = Game::Instance->session;
+        auto& s = Game::Instance->Session();
         if (!room.open || s.InSong()) return;
-        if (!room.flow) {
-            room.open = false;
-            return;
-        }
+        if (!room.flow) return Shut();
         // whatever is wrong with the picture, the match goes on
         Safely("Showing the room", [&] {
             if (auto id = room.news.Hear(s.State())) {
@@ -139,17 +187,32 @@ namespace OneFifteen {
             }
             View v{.linked = s.Linked(), .connected = s.Connected(), .steppedOut = s.SteppedOut(), .tooOld = s.TooOld(), .askedBy = s.AskedBy(), .news = room.latest, .state = s.State()};
             if (!s.Code().empty()) v.code = s.Code();
-            if (!again && room.shown == v) return;
+            auto& g = *Game::Instance;
+            v.site = s.Site(); v.host = g.sites.Host(); v.sites = g.sites.All(); v.removing = g.sites.Removing();
+            v.busy = s.Busy(); v.open = g.around.Now(); v.page = s.Page(); v.acting = s.Acting(); v.actError = s.ActError();
+            v.watch = v.open.watching ? g.watcher.Now() : nullptr; v.sound = g.watcher.Sound();
+            if (!again && room.shown && v.Same(*room.shown)) return;
             room.shown = v;
+            // what was on another page is let go of when it is left
+            if (auto at = v.open.Last() ? std::optional(v.open.Last()->at) : std::nullopt; at != room.lookedAt) {
+                room.lookedAt = at;
+                g.maps.Keep({Own(), v.Match()});
+            }
             // all of them now, so that they are there when their map's turn comes
-            if (v.Match()) for (auto& m : v.Match()->maps) Game::Instance->maps.Cover(m.hash);
+            if (v.Match()) for (auto& m : v.Match()->maps) g.maps.Cover(m.hash);
             if (room.centre) room.centre->screen.Show(v, static_cast<int64_t>(time(nullptr)) * 1000);
             if (room.left) room.left->screen.Show(v);
             if (room.right) room.right->screen.Show(v);
         });
     }
 
+    void RoomMoved() {
+        room.latest.reset();
+        ShowRoom(true);
+    }
+
     void RoomFrame() {
+        if (room.open && !room.flow) Shut();
         if (room.latest && Core::Clock::Local() > room.forget) {
             room.latest.reset();
             ShowRoom();

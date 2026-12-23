@@ -130,7 +130,7 @@ namespace OneFifteen {
             MakeDelegate<System::Action_1<UnityW<ObstacleController>>*>(On<UnityW<ObstacleController>>(me, [](Song& s, UnityW<ObstacleController> o) { s.InWall(o); })));
         tall = Part<PlayerHeightDetector*>(c);
         if (tall) tall->add_playerHeightDidChangeEvent(MakeDelegate<System::Action_1<float_t>*>(On<float_t>(me, [](Song& s, float_t h) {
-            if (s.begun && s.recording) s.game.session.Record().Add(Core::Height{s.audio->get_songTime(), h});
+            if (s.begun && s.recording) s.game.Session().Record().Add(Core::Height{s.audio->get_songTime(), h});
         })));
     }
 
@@ -144,9 +144,9 @@ namespace OneFifteen {
             return;
         }
         if (!words) return;
-        auto& state = game.session.State();
+        auto& state = game.Session().State();
         auto say = !std::isinf(beginAt) ? std::string("Get ready")
-            : Unmarked(!game.session.Connected() ? "Reconnecting" : !state || !state->run ? "Waiting" : Words::Waiting(*state->run, state->you.id)) + "\n<size=50%><color=#aaaaaa>Hold menu to leave</color></size>";
+            : Unmarked(!game.Session().Connected() ? "Reconnecting" : !state || !state->run ? "Waiting" : Words::Waiting(*state->run, state->you.id)) + "\n<size=50%><color=#aaaaaa>Hold menu to leave</color></size>";
         if (said == say) return;
         said = say;
         words->set_text(say);
@@ -160,11 +160,11 @@ namespace OneFifteen {
         if (!ready) {
             // the game looks at this only once we let it go on, and then goes back to the menu by itself
             if (audio->get_songFailedToLoad()) {
-                game.session.NoSound();
+                game.Session().NoSound();
                 return false;
             }
             ready = true;
-            game.session.Ready();
+            game.Session().Ready();
         }
         return Core::Clock::Local() >= beginAt;
     }
@@ -173,7 +173,7 @@ namespace OneFifteen {
         begun = true;
         Core::Begin b;
         Safely("Describing the song", [&] { b = Describe(); });
-        game.session.Began(std::move(b));
+        game.Session().Began(std::move(b));
     }
 
     Core::Begin Song::Describe() {
@@ -188,7 +188,7 @@ namespace OneFifteen {
         b.jumpDistance = Need<IVariableMovementDataProvider*>(parts.ptr())->get_jumpDistance();
         b.environment = static_cast<std::string>(setup->targetEnvironmentInfo->get_serializedName());
         if (own) b.colors = {Hex(own->get_saberAColor()), Hex(own->get_saberBColor())};
-        if (auto who = game.session.GameAccount()) { b.playerId = who->id; b.playerName = who->name; }
+        if (auto who = game.Session().GameAccount()) { b.playerId = who->id; b.playerName = who->name; }
         b.platform = "oculus";
         b.songName = static_cast<std::string>(level->songName);
         for (auto name : level->allMappers) b.mapper += (b.mapper.empty() ? "" : ", ") + static_cast<std::string>(name);
@@ -212,14 +212,14 @@ namespace OneFifteen {
             menuHeld = vr->GetMenuButton() ? menuHeld + UnityEngine::Time::get_unscaledDeltaTime() : 0;
             if (menuHeld > 2) {
                 menuHeld = 0;
-                game.session.StepOut();
+                game.Session().StepOut();
                 return;
             }
         }
         auto now = Core::Clock::Local();
         if (!begun || over || now < nextLive) return;
         nextLive = now + 250;
-        game.session.Say({.songTime = std::round(audio->get_songTime() * 1000.0) / 1000, .score = score->get_multipliedScore(), .maxSoFar = score->get_immediateMaxPossibleMultipliedScore(),
+        game.Session().Say({.songTime = std::round(audio->get_songTime() * 1000.0) / 1000, .score = score->get_multipliedScore(), .maxSoFar = score->get_immediateMaxPossibleMultipliedScore(),
                           .combo = combo, .misses = misses, .health = energy->get_energy(), .failed = Failed(), .paused = paused});
     }
 
@@ -227,7 +227,7 @@ namespace OneFifteen {
         if (still == paused) return;
         paused = still;
         if (still) pauses++;
-        if (recording) game.session.Record().Add(Core::Pause{static_cast<double>(game.session.clock.Server()), t, still});
+        if (recording) game.Session().Record().Add(Core::Pause{static_cast<double>(game.Session().clock.Server()), t, still});
     }
 
     void Song::Sleeps(bool asleep) {
@@ -245,11 +245,11 @@ namespace OneFifteen {
         Stood(still, t);
         if (!recording) return;
         auto fps = 1 / std::max(0.001f, UnityEngine::Time::get_unscaledDeltaTime());
-        if (still) game.session.Record().Drawn(t, fps, nullptr);
+        if (still) game.Session().Record().Drawn(t, fps, nullptr);
         else {
             Core::Places p{At(body->get_headPseudoLocalPos(), body->get_headPseudoLocalRot()), At(body->get_leftHandPseudoLocalPos(), body->get_leftHandPseudoLocalRot()),
                            At(body->get_rightHandPseudoLocalPos(), body->get_rightHandPseudoLocalRot())};
-            game.session.Record().Drawn(t, fps, &p);
+            game.Session().Record().Drawn(t, fps, &p);
         }
         Count(t);
     }
@@ -265,7 +265,7 @@ namespace OneFifteen {
         n.progress = progress;
         n.multiplier = static_cast<uint8_t>(multiplier);
         n.failed = Failed();
-        game.session.Record().Add(n);
+        game.Session().Record().Add(n);
     }
 
     // ------------------------------------------------------------ the end
@@ -316,7 +316,7 @@ namespace OneFifteen {
         x.maxCombo = r->maxCombo;
         x.pauses = pauses;
         x.songTime = std::max(0.f, r->endSongTime);
-        game.session.Finished(x);
+        game.Session().Finished(x);
     }
 
     // ------------------------------------------------------------ taking it down: only numbers copied into room made beforehand
@@ -325,7 +325,7 @@ namespace OneFifteen {
         auto d = n->get_noteData();
         if (d->get_colorType() == ColorType::None) return;
         misses++;
-        if (recording) game.session.Record().Add(Of(d, Core::Note::Miss, audio->get_songTime()));
+        if (recording) game.Session().Record().Add(Of(d, Core::Note::Miss, audio->get_songTime()));
     }
 
     void Song::Cut(NoteController* n, const NoteCutInfo& c) {
@@ -340,7 +340,7 @@ namespace OneFifteen {
         if (!bomb && ok && d->get_scoringType() != NoteData_ScoringType::Ignore) return;
         auto x = Of(d, bomb ? Core::Note::Bomb : ok ? Core::Note::Good : Core::Note::Bad, t);
         if (!bomb) Take(x, c, 0, 0);
-        game.session.Record().Add(x);
+        game.Session().Record().Add(x);
     }
 
     void Song::Started(ScoringElement* e) {
@@ -365,7 +365,7 @@ namespace OneFifteen {
         auto b = g->get_cutScoreBuffer();
         auto x = Of(g->get_noteData(), Core::Note::Good, t);
         Take(x, b->get_noteCutInfo(), b->get_beforeCutSwingRating(), b->get_afterCutSwingRating());
-        game.session.Record().Add(x);
+        game.Session().Record().Add(x);
     }
 
     Core::Note Song::Of(NoteData* d, Core::Note::End end, float t) {
@@ -403,7 +403,7 @@ namespace OneFifteen {
         walls++;
         if (!recording) return;
         auto d = o->get_obstacleData();
-        game.session.Record().Add(Core::Wall{audio->get_songTime(), d->get_time(), d->get_duration(), static_cast<int16_t>(d->get_lineIndex()), static_cast<int16_t>(d->get_lineLayer().value__),
+        game.Session().Record().Add(Core::Wall{audio->get_songTime(), d->get_time(), d->get_duration(), static_cast<int16_t>(d->get_lineIndex()), static_cast<int16_t>(d->get_lineLayer().value__),
                                              static_cast<int16_t>(d->get_width()), static_cast<int16_t>(d->get_height()), energy->get_energy()});
     }
 }

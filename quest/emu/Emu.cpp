@@ -127,7 +127,7 @@ namespace OneFifteen::Emu {
 
     /// A map from the server into the folder SongCore looks in, as Maps does it once the menu is there.
     static void Get(const std::string& hash) {
-        static Core::Files files(EMU_SERVER, [] { return Game::Instance->session.Disk().Key(); }, Dir() / "emu-temp");
+        static Core::Files files(EMU_SERVER, [] { auto& s = Game::Instance->Session(); return s.KeyFor(EMU_SERVER); }, Dir() / "emu-temp");
         auto folder = SongCore::API::Loading::GetPreferredCustomLevelPath() / ("One Fifteen " + hash);
         files.Map(hash, folder, [](int p) { Log.info("EMU map {}%", p); }, [folder](std::string failed) { Log.info("EMU map done: {} in {}", failed.empty() ? "good" : failed, folder.string()); });
     }
@@ -143,11 +143,17 @@ namespace OneFifteen::Emu {
         else if (what == "get") Get(rest);
         else if (what == "picture") { auto t = Game::Instance->maps.Cover(rest); Log.info("EMU picture: {}", t ? std::to_string(t->get_width()) + "x" + std::to_string(t->get_height()) : "not yet"); }
         else if (what == "begin") Game::Begin();
+        // rows and tiles are no buttons: this is what pressing them does
+        else if (what == "home") Game::Instance->around.Home();
+        else if (what == "tournament") Game::Instance->around.Tournament(rest);
+        else if (what == "match") Game::Instance->around.Match(rest);
+        else if (what == "choose") Game::Instance->around.Choose(rest);
+        else if (what == "use") Game::Instance->around.Use(rest);
         else if (what == "pause") PauseAll();
         else if (what == "restart") { if (auto p = There<PauseController>()) p->Restart(); Say("restart"); }
         else if (what == "quit") { if (auto p = There<PauseController>()) p->HandlePauseMenuManagerDidPressMenuButton(); Say("menu pressed in the pause menu"); }
         else if (what == "session" && Game::Instance) {
-            auto& s = Game::Instance->session;
+            auto& s = Game::Instance->Session();
             Log.info("EMU session: linked {} connected {} code {} in song {} can enter {}", s.Linked(), s.Connected(), !s.Code().empty(), s.InSong(), Game::Instance->CanEnter());
         } else Log.warn("EMU does not know {}", what);
     }

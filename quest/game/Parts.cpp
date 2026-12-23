@@ -5,6 +5,7 @@
 #include <numbers>
 #include <unordered_map>
 
+#include "GlobalNamespace/BasicUIAudioManager.hpp"
 #include "HMUI/CurvedCanvasSettings.hpp"
 #include "HMUI/CurvedCanvasSettingsHelper.hpp"
 #include "HMUI/CurvedTextMeshPro.hpp"
@@ -14,15 +15,23 @@
 #include "TMPro/TMP_Character.hpp"
 #include "TMPro/TMP_FontAsset.hpp"
 #include "TMPro/TextAlignmentOptions.hpp"
+#include "TMPro/TextMeshProUGUI.hpp"
 #include "TMPro/TextOverflowModes.hpp"
 #include "UnityEngine/Canvas.hpp"
 #include "UnityEngine/Color32.hpp"
+#include "UnityEngine/EventSystems/IEventSystemHandler.hpp"
+#include "UnityEngine/EventSystems/IPointerClickHandler.hpp"
+#include "UnityEngine/EventSystems/IPointerEnterHandler.hpp"
+#include "UnityEngine/EventSystems/IPointerExitHandler.hpp"
+#include "UnityEngine/EventSystems/PointerEventData.hpp"
 #include "UnityEngine/Events/UnityAction.hpp"
 #include "UnityEngine/GameObject.hpp"
 #include "UnityEngine/HideFlags.hpp"
 #include "UnityEngine/ImageConversion.hpp"
+#include "UnityEngine/MonoBehaviour.hpp"
 #include "UnityEngine/Rect.hpp"
 #include "UnityEngine/RectTransform.hpp"
+#include "UnityEngine/Resources.hpp"
 #include "UnityEngine/TextCore/FaceInfo.hpp"
 #include "UnityEngine/TextCore/Glyph.hpp"
 #include "UnityEngine/TextCore/GlyphMetrics.hpp"
@@ -37,7 +46,6 @@
 #include "UnityEngine/Vector2.hpp"
 #include "UnityEngine/Vector3.hpp"
 #include "UnityEngine/Vector4.hpp"
-#include "bsml/shared/BSML-Lite/Creation/Buttons.hpp"
 #include "bsml/shared/BSML/Tags/PrimaryButtonTag.hpp"
 #include "bsml/shared/Helpers/creation.hpp"
 #include "bsml/shared/Helpers/getters.hpp"
@@ -59,6 +67,21 @@ public:
     OneFifteen::Corners corners = OneFifteen::Corners::All;
 };
 DEFINE_TYPE(OneFifteen, Shape);
+
+/// What a pointer does to a shape that can be pressed.
+DECLARE_CLASS_CODEGEN_INTERFACES(OneFifteen, Pointed, UnityEngine::MonoBehaviour, UnityEngine::EventSystems::IPointerClickHandler*, UnityEngine::EventSystems::IPointerEnterHandler*, UnityEngine::EventSystems::IPointerExitHandler*, UnityEngine::EventSystems::IEventSystemHandler*) {
+    DECLARE_INSTANCE_FIELD(UnityW<OneFifteen::Shape>, shape);
+    DECLARE_INSTANCE_METHOD(void, OnDisable);
+    DECLARE_OVERRIDE_METHOD_MATCH(void, OnPointerClick, &UnityEngine::EventSystems::IPointerClickHandler::OnPointerClick, UnityEngine::EventSystems::PointerEventData* e);
+    DECLARE_OVERRIDE_METHOD_MATCH(void, OnPointerEnter, &UnityEngine::EventSystems::IPointerEnterHandler::OnPointerEnter, UnityEngine::EventSystems::PointerEventData* e);
+    DECLARE_OVERRIDE_METHOD_MATCH(void, OnPointerExit, &UnityEngine::EventSystems::IPointerExitHandler::OnPointerExit, UnityEngine::EventSystems::PointerEventData* e);
+    DECLARE_DEFAULT_CTOR();
+
+public:
+    void Show(bool on);
+    std::function<void()> pressed;
+};
+DEFINE_TYPE(OneFifteen, Pointed);
 
 // pc/Game/art, inside the mod
 #define ART(name) \
@@ -120,6 +143,21 @@ namespace OneFifteen {
         });
     }
 
+    // never quite clear, or the canvas might leave it out and nothing could point at it
+    void Pointed::Show(bool on) { if (shape) shape->set_color({1, 1, 1, on ? 0.14f : 0.004f}); }
+    void Pointed::OnDisable() { Safely("A row", [this] { Show(false); }); }
+    void Pointed::OnPointerEnter(EventSystems::PointerEventData*) { Safely("A row", [this] { Show(true); }); }
+    void Pointed::OnPointerExit(EventSystems::PointerEventData*) { Safely("A row", [this] { Show(false); }); }
+    void Pointed::OnPointerClick(EventSystems::PointerEventData*) {
+        // the sound the game's own buttons make; without it the press counts all the same
+        Safely("The sound of a press", [] {
+            static SafePtrUnity<GlobalNamespace::BasicUIAudioManager> sounds;
+            if (!sounds) for (auto s : Resources::FindObjectsOfTypeAll<GlobalNamespace::BasicUIAudioManager*>()) { sounds = static_cast<GlobalNamespace::BasicUIAudioManager*>(s); break; }
+            if (sounds) sounds->HandleButtonClickEvent();
+        });
+        Safely("A row", pressed);
+    }
+
     // ------------------------------------------------------------ the parts
 
     /// The game cleans up what nothing of its own holds, so everything here is held. What the game itself throws away reads as null.
@@ -128,6 +166,7 @@ namespace OneFifteen {
         SafePtrUnity<RectTransform> rect;
         SafePtrUnity<Shape> shape;
         SafePtrUnity<TMPro::TMP_Text> text;
+        SafePtrUnity<UI::Button> button;
         bool on = false;
         std::array<float, 4> at{};
         Label::Place place{.size = 0, .lines = 0};
@@ -247,10 +286,11 @@ namespace OneFifteen {
         Color(t ? OneFifteen::Color{light, light, light} : Look::Raised);
     }
 
-    void Photo::Show(const MaybeText& id) {
+    bool Photo::Show(const MaybeText& id) {
         auto t = id ? Game::Instance->maps.Photo(*id) : nullptr;
         On(t);
         if (t) Picture(*it, t, {0, 0, 1, 1});
+        return t;
     }
 
     // ------------------------------------------------------------ text
@@ -303,14 +343,14 @@ namespace OneFifteen {
             auto face = Font::It()->get_faceInfo();
             auto point = static_cast<float>(face.get_pointSize());
             constexpr float step = 0.92f;
-            // room for two lines at the largest, and not for three at the smallest
-            Put(x, y + size * ((step - face.get_capLine() / point) / 2 - (face.get_ascentLine() - face.get_capLine()) / point), w, size * (step + 1.64f) + 0.1f);
+            // room for the lines at the largest, and not for one more at the smallest
+            Put(x, y + size * ((step - face.get_capLine() / point) / 2 - (face.get_ascentLine() - face.get_capLine()) / point), w, size * (step * static_cast<float>(lines - 1) + 1.64f) + 0.1f);
             if (was.lines != lines) t->set_lineSpacing((step - face.get_lineHeight() / point) * 100);
         }
         if (was.lines != lines) {
             using At = TMPro::TextAlignmentOptions;
             t->set_enableWordWrapping(lines > 1);
-            t->set_alignment(lines > 1 ? At::TopLeft : it->side == Align::Left ? At::CaplineLeft : it->side == Align::Right ? At::CaplineRight : At::Capline);
+            t->set_alignment(lines > 1 ? it->side == Align::Left ? At::TopLeft : it->side == Align::Right ? At::TopRight : At::Top : it->side == Align::Left ? At::CaplineLeft : it->side == Align::Right ? At::CaplineRight : At::Capline);
         }
         if (was.size != size || was.min != min) {
             t->set_fontSize(size);
@@ -354,9 +394,7 @@ namespace OneFifteen {
     struct Plain : BSML::ButtonTag { using ButtonTag::CreateObject; };
     struct Main : BSML::PrimaryButtonTag { using PrimaryButtonTag::CreateObject; };
 
-    Push::Push(Group& g, const char* words, float x, float y, float w, float h, bool main, std::function<void()> pressed) : Piece(Thing::In(g, "Button")) {
-        // the button keeps one unit free above and below itself
-        Put(x, y - 1, w, h + 2);
+    Push::Push(Group& g, const Core::Text& words, float x, float y, float w, float h, bool main, std::function<void()> pressed) : Piece(Thing::In(g, "Button")) {
         On(true);
         auto o = main ? Main().CreateObject(it->rect.ptr()) : Plain().CreateObject(it->rect.ptr());
         if (auto fit = o->GetComponent<UI::ContentSizeFitter*>()) {
@@ -370,9 +408,47 @@ namespace OneFifteen {
         r->set_anchoredPosition({0, 0});
         r->set_sizeDelta({0, 0});
         auto button = o->GetComponent<UI::Button*>();
-        BSML::Lite::SetButtonText(button, words);
-        BSML::Lite::SetButtonTextSize(button, 5.2f);
+        it->button = button;
+        auto t = o->GetComponentInChildren<TMPro::TextMeshProUGUI*>(true);
+        it->text = t;
+        // some of the words are the server's
+        t->set_richText(false);
+        t->set_parseCtrlCharacters(false);
         button->get_onClick()->AddListener(custom_types::MakeDelegate<Events::UnityAction*>(std::function<void()>([pressed = std::move(pressed)] { Safely("A button", pressed); })));
+        At(x, y, w, h);
+        Text(words);
+    }
+    /// As large as its words fit into it.
+    static void Fit(Thing& t) {
+        auto size = Push::Size(t.shown, t.at[2]);
+        if (t.place.size == size) return;
+        t.place.size = size;
+        t.text->set_fontSize(size);
+    }
+    void Push::At(float x, float y, float w, float h) {
+        // the button keeps one unit free above and below itself
+        Put(x, y - 1, w, h + 2);
+        Fit(*it);
+    }
+    void Push::Text(const Core::Text& s) {
+        Say(*it, Words::Clean(s, Font::Has), false);
+        Fit(*it);
+    }
+    void Push::Enabled(bool on) { if (it->button->get_interactable() != on) it->button->set_interactable(on); }
+
+    // ------------------------------------------------------------ what lies over a row
+
+    Touch::Touch(Group& g, float round, std::function<void()> pressed) : Piece(Thing::In(g, "Touch")) {
+        auto s = it->object->AddComponent<Shape*>();
+        it->shape = s;
+        s->set_material(BSML::Helpers::GetUINoGlowMat());
+        s->set_raycastTarget(true);
+        s->round = round;
+        auto p = it->object->AddComponent<Pointed*>();
+        p->shape = s;
+        p->pressed = std::move(pressed);
+        p->Show(false);
+        On(true);
     }
 
     void PutLogo(Transform* button) {

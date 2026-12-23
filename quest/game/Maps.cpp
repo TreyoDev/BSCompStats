@@ -1,5 +1,8 @@
 #include "Maps.hpp"
 
+#include <thread>
+#include <utility>
+
 #include "Game.hpp"
 #include "GlobalNamespace/AudioClipAsyncLoader.hpp"
 #include "GlobalNamespace/AudioClipAsyncLoaderExtensions.hpp"
@@ -12,6 +15,7 @@
 #include "GlobalNamespace/IBeatmapLevelData.hpp"
 #include "GlobalNamespace/ScoreModel.hpp"
 #include "Room.hpp"
+#include "UnityEngine/Object.hpp"
 #include "System/Collections/Generic/Dictionary_2.hpp"
 #include "System/ValueTuple_2.hpp"
 #include "UnityEngine/AudioDataLoadState.hpp"
@@ -23,10 +27,58 @@ namespace OneFifteen {
     namespace Songs = SongCore::API::Loading;
     static constexpr auto Busy = "In another song.";
 
-    Maps::Maps(Game& game, const std::string& server, const std::filesystem::path& dir) : game(game), files(server, [&game] { return game.session.Disk().Key(); }, dir / "temp") {}
+    void Maps::Moved() {
+        number++;
+        job.reset();
+        loaded.reset();
+        next.reset();
+        notes.clear();
+        Keep({});
+        site = std::make_shared<Site>();
+        site->server = game.Session().Server();
+        auto at = site;
+        // the first one clears the folder of what an earlier game left; the others have one of their own in it, as the one before may still be at work
+        auto fresh = std::make_unique<Core::Files>(at->server, [at] { std::lock_guard lock(at->gate); return at->key; }, moves ? temp / std::to_string(moves) : temp);
+        moves++;
+        std::swap(files, fresh);
+        // (it waits for its threads, and those perhaps for the network)
+        if (fresh) std::thread([old = std::move(fresh)] {}).detach();
+    }
+
+    /// Where to fetch from, with the key as it is now.
+    Core::Files& Maps::From() {
+        auto key = game.Session().KeyFor(site->server);
+        std::lock_guard lock(site->gate);
+        site->key = std::move(key);
+        return *files;
+    }
+
+    void Maps::Keep(std::initializer_list<const Core::Match*> matches) {
+        std::set<std::string> keep;
+        for (auto m : matches) {
+            if (!m) continue;
+            for (auto& x : m->maps) keep.insert("covers/" + x.hash);
+            for (auto& t : m->teams) {
+                if (t.picture) keep.insert("pictures/" + *t.picture);
+                for (auto& p : t.players) if (p.picture) keep.insert("pictures/" + *p.picture);
+            }
+        }
+        auto gone = [&](auto& p) { return !keep.contains(p.first); };
+        std::erase_if(came, gone);
+        std::erase_if(askAgain, gone);
+        std::erase_if(pictures, [&](auto& p) {
+            if (!gone(p)) return false;
+            if (p.second) UnityEngine::Object::Destroy(p.second.ptr());
+            return true;
+        });
+        if (std::all_of(asked.begin(), asked.end(), [&](auto& p) { return keep.contains(p); })) return;
+        round++;
+        files->StopPictures();
+        for (auto& p : std::exchange(asked, {})) if (keep.contains(p)) Picture(p);
+    }
 
     void Maps::Load(const Core::Run& run, std::function<void(int)> percent, std::function<void(Core::MaybeText)> done) {
-        files.StopMap();
+        files->StopMap();
         loaded.reset();
         next.reset();
         notes.clear();
@@ -52,8 +104,8 @@ namespace OneFifteen {
         });
 
         // nothing is fetched while a song is on, and no picture made: that is done on the game's thread, one a frame
-        auto on = game.session.InSong() || game.InOtherSong();
-        if (on && !songOn) files.StopPictures();
+        auto on = game.Session().InSong() || game.InOtherSong();
+        if (on && !songOn) files->StopPictures();
         songOn = on;
         if (came.empty() || on) return;
         auto [path, bytes] = *came.begin();
@@ -72,7 +124,7 @@ namespace OneFifteen {
             case Step::Fetch:
                 // the player went into a song of their own: it is fetched again after it
                 if (game.InOtherSong()) {
-                    files.StopMap();
+                    files->StopMap();
                     Done(Busy);
                 }
                 return;
@@ -175,7 +227,7 @@ namespace OneFifteen {
         job->step = Step::Fetch;
         auto mine = job->number;
         auto still = [this, mine] { return job && job->number == mine && job->step == Step::Fetch; };
-        files.Map(hash, folder,
+        From().Map(hash, folder,
             [=, this](int percent) { game.OnMain([=, this] { if (still()) job->percent(percent); }); },
             [=, this, hash = hash](std::string failed) {
                 game.OnMain([=, this] {
@@ -216,8 +268,9 @@ namespace OneFifteen {
         if (auto p = pictures.find(path); p != pictures.end() && p->second) return p->second.ptr();
         if (auto a = askAgain.find(path); songOn || asked.count(path) || (a != askAgain.end() && Core::Clock::Local() < a->second)) return nullptr;
         asked.insert(path);
-        files.Picture(path, [this, path](std::string picture) {
-            game.OnMain([this, path, picture = std::move(picture)] {
+        From().Picture(path, [this, path, mine = round](std::string picture) {
+            game.OnMain([this, path, mine, picture = std::move(picture)] {
+                if (mine != round) return;
                 asked.erase(path);
                 // broken off by a song: again as soon as it is over
                 if (!songOn) askAgain[path] = Core::Clock::Local() + 20000;

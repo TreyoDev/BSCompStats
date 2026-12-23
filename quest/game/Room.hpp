@@ -12,6 +12,8 @@ namespace OneFifteen {
     /// Shows what is so now, if the room is open. Nobody sees it during a song, and the song is not to notice it. `again`: even if nothing
     /// of the session's has changed.
     void ShowRoom(bool again = false);
+    /// The session is with another site.
+    void RoomMoved();
     /// Every frame outside a song.
     void RoomFrame();
     /// Other people's words where markup is on: a space after each "<", which no tag has.

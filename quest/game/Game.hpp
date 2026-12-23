@@ -4,10 +4,11 @@
 #include <mutex>
 #include <vector>
 
-#include "../core/Session.hpp"
+#include "../core/Around.hpp"
 #include "Log.hpp"
 #include "Maps.hpp"
 #include "Song.hpp"
+#include "Watcher.hpp"
 #include "UnityEngine/MonoBehaviour.hpp"
 #include "Zenject/DiContainer.hpp"
 #include "custom-types/shared/macros.hpp"
@@ -44,8 +45,12 @@ namespace OneFifteen {
         /// Once the menu is there: before that nothing can be done anyway. Again after the settings were applied: then it is there already.
         static void Begin();
 
-        Core::Session session;
+        Core::Sites sites;
+        /// With the site in use: another one after a move, so nobody keeps it.
+        Core::Session& Session() { return sites.Session(); }
         Maps maps;
+        Watcher watcher;
+        Core::Around around;
         std::shared_ptr<Song> song;
 
         /// From any thread: done in the next frame.
@@ -64,14 +69,17 @@ namespace OneFifteen {
         void Gone();
 
     private:
-        Game();
+        Game(Core::Mod mod);
         void AskWho();
+        /// The first session, or one with another site.
+        void Took();
 
         std::mutex gate;
         std::vector<std::function<void()>> waiting;
         // let go of a frame later: it is what tells us that it is over
         std::shared_ptr<Song> gone;
         bool started = false;
+        std::optional<Core::Account> account;
         double askUntil = 0;
     };
 
