@@ -480,6 +480,25 @@ static void TestShapes() {
     for (auto v : TrailTriangles()) Yes("a corner of it", v >= 0 && v < static_cast<int>(t.size()));
 }
 
+static void TestFits() {
+    auto png = [](uint32_t w, uint32_t h) {
+        string s("\x89PNG\r\n\x1a\n\0\0\0\rIHDR", 16);
+        for (auto n : {w, h}) for (int i = 24; i >= 0; i -= 8) s += static_cast<char>(n >> i);
+        return s + string(20, 0);
+    };
+    auto jpeg = [](int w, int h) { return string("\xff\xd8\xff\xe0\0\4\1\2\xff\xc4\0\3\x9\xff\xc2\0\x11\x8", 18) + static_cast<char>(h >> 8) + static_cast<char>(h) + static_cast<char>(w >> 8) + static_cast<char>(w) + string(20, 0); };
+    Yes("proper pictures", Fits(png(128, 128)) && Fits(png(4096, 4096)) && Fits(jpeg(400, 400)) && Fits(jpeg(1500, 900)));
+    Yes("a small file with a huge picture in it", !Fits(png(50000, 50000)) && !Fits(png(UINT32_MAX, 1)) && !Fits(png(UINT32_MAX, UINT32_MAX)) && !Fits(png(0, 5)) && !Fits(jpeg(65535, 65535)));
+    Yes("no picture we know", !Fits("") && !Fits(string(100, 0)) && !Fits("\xff\xd8" + string(100, '\xff')) && !Fits("<svg xmlns='http://www.w3.org/2000/svg'/>"));
+    for (int i = 0; i < 20000; i++) {
+        auto p = jpeg(400, 400);
+        for (auto n = 1 + random() % 5; n--;) p[2 + random() % (p.size() - 2)] = static_cast<char>(random() >> 7);
+        // (from the heap, exactly as long as it is, so that a look beyond its end is found)
+        std::vector<char> b(p.begin(), p.begin() + static_cast<long>(random() % (p.size() + 1)));
+        Fits({b.data(), b.size()});
+    }
+}
+
 static void TestTimeline() {
     Timeline line;
     Places p;
@@ -494,6 +513,12 @@ static void TestTimeline() {
     auto notes = 0;
     line.Notes(1, 2, [&](const Note& n) { notes++; Yes("only those", n.noteTime >= 1 && n.noteTime <= 2); });
     Is("notes of a second", notes, 5);
+    // a game can send what no map has: the viewer's own must not come to a stop over it
+    Timeline crowd;
+    std::vector<Block> many;
+    crowd.Add(Make(0, 0, .25, 0, std::vector<Note>(5000, Note{.time = .1f, .noteTime = .1f, .end = Note::Good})), 0);
+    Lane::All(crowd, 0, 18, 16, many);
+    Is("no more blocks than a lane has room for", static_cast<double>(many.size()), Lane::MostBlocks);
     auto size = line.Size();
     for (int i = 0; i < 10; i++) line.Drop();
     Yes("smaller", line.Size() < size && *line.Oldest() == 2.75);
@@ -926,6 +951,7 @@ int main(int argc, char** argv) {
     TestReading(examples);
     auto times = getenv("DAMAGE");
     TestDamage(examples, times ? std::atoi(times) : 20000);
+    TestFits();
     TestTimeline();
     TestShapes();
     TestPictureClock();

@@ -3,6 +3,7 @@
 #include <functional>
 #include <memory>
 #include <mutex>
+#include <string_view>
 
 #include "Net.hpp"
 #include "Worker.hpp"
@@ -10,6 +11,10 @@
 namespace OneFifteen::Core {
     /// Takes the files out of a zip, into a folder that is there. Only what lies flat in it: maps have no folders. Throws.
     void Unzip(const std::filesystem::path& zip, const std::filesystem::path& to);
+
+    /// Whether a picture may be opened: a PNG or a JPEG, by what it is, and not so large that it would take all memory. A small file can say it
+    /// is a hundred thousand points wide.
+    bool Fits(std::string_view picture);
 
     /// Maps and pictures from the server. The answers come on another thread.
     class Files {

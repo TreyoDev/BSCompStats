@@ -350,7 +350,7 @@ namespace OneFifteen::Core {
             if (!(speed >= 2 && speed <= 60)) speed = Speed;
             auto& s = line.Start();
             auto lift = !s || s->height <= 0 ? 0 : std::clamp((s->height - 1.8f) / 2, -0.2f, 0.6f);
-            line.Notes(t - 1, t + std::min(distance / 2, Far) / speed, [&](const Note& n) { if (auto b = At(n, t, distance, speed, lift)) out.push_back(*b); });
+            line.Notes(t - 1, t + std::min(distance / 2, Far) / speed, [&](const Note& n) { if (out.size() < MostBlocks) if (auto b = At(n, t, distance, speed, lift)) out.push_back(*b); });
         }
     }
 }

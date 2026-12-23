@@ -107,6 +107,22 @@ namespace OneFifteen::Core {
         if (!files) throw std::runtime_error("there is nothing in the zip");
     }
 
+    bool Fits(std::string_view p) {
+        auto At = [&](size_t o) -> uint64_t { return static_cast<uint8_t>(p[o]) << 8 | static_cast<uint8_t>(p[o + 1]); };
+        auto Good = [](uint64_t w, uint64_t h) { return w && h && w < 1 << 20 && h < 1 << 20 && w * h <= 4096 * 4096; };
+        if (p.size() < 24) return false;
+        if (At(0) == 0x8950 && At(2) == 0x4e47) return Good(At(16) << 16 | At(18), At(20) << 16 | At(22));
+        if (At(0) != 0xffd8) return false;
+        // one part after the other, until the one that says how large it is
+        for (size_t o = 2; o + 9 <= p.size() && At(o) >> 8 == 0xff;) {
+            auto kind = At(o) & 255;
+            if (kind == 0xff) { o++; continue; }
+            if (kind >= 0xc0 && kind <= 0xcf && kind != 0xc4 && kind != 0xc8 && kind != 0xcc) return Good(At(o + 7), At(o + 5));
+            o += 2 + At(o + 2);
+        }
+        return false;
+    }
+
     // ------------------------------------------------------------ from the server
 
     std::string Files::Beside(const std::string& server) {
@@ -194,6 +210,7 @@ namespace OneFifteen::Core {
                 };
                 auto a = Net::Fetch(r, *mine);
                 if (a.status != 200) picture.clear();
+                else if (!Fits(picture)) throw Net::Error("not a picture to open");
             } catch (const std::exception& x) { picture.clear(); Log::Info(path + ": " + x.what()); }
             done(std::move(picture));
         });

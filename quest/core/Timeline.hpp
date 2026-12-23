@@ -135,6 +135,8 @@ namespace OneFifteen::Core {
         inline constexpr auto Left = "#c81414", Right = "#288ed2";
         /// When the map does not say.
         inline constexpr float Distance = 18, Speed = 16;
+        /// On one lane at once. No map has as many in sight, but what a game sends is its own word.
+        constexpr size_t MostBlocks = 96;
         /// The lane's floor, from behind the player to where blocks come from. The menu's screen is not far behind that.
         inline constexpr float Near = -0.5f, Far = 6.8f, Wide = 2.7f;
         inline constexpr float BlockSize = 0.44f, BlockDeep = 0.36f, HeadWide = 0.22f, HeadHigh = 0.27f, Blade = 1, BladeThick = 0.045f;
