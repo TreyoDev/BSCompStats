@@ -63,7 +63,8 @@ export function loadMap(matchMapId: string, byUserId: string | null, restart = f
       include: {
         match: { select: { id: true, state: true, teamAId: true, teamBId: true, tournament: { select: { modAllowed: true } } } },
         lineups: { include: { slots: true } },
-        modRuns: { where: { phase: { not: 'stopped' } }, orderBy: { createdAt: 'desc' } },
+        modRuns: { orderBy: { createdAt: 'desc' } },
+        attempts: { where: { source: { not: 'TA' } } },
       },
     });
     if (!map) return no('That map is not part of a match.');
@@ -72,10 +73,14 @@ export function loadMap(matchMapId: string, byUserId: string | null, restart = f
     if (map.scoresClosedAt) return no("This map's scores are final. Reopen them to play it again.");
 
     const attempt = 1 + map.replayCalledByTeamIds.length;
-    const current = map.modRuns.filter((r) => r.attempt === attempt || (OPEN_PHASES as string[]).includes(r.phase));
+    const current = map.modRuns.filter((r) => r.phase !== 'stopped' && (r.attempt === attempt || (OPEN_PHASES as string[]).includes(r.phase)));
     if (!restart) {
       if (current.some((r) => (OPEN_PHASES as string[]).includes(r.phase))) return no('This map is already loaded for the players.');
       if (current.length) return no('This map has been played. Restart it to play it again.');
+      // Scores a stopped start left behind (typed in, or final when it was stopped): those players would play the whole map
+      // and find it does not count. One TournamentAssistant reported is different: someone may be playing it there.
+      const left = map.modRuns.some((r) => r.attempt === attempt && map.attempts.some((a) => a.attempt === attempt && a.createdAt >= r.createdAt && a.createdAt <= r.endedAt!));
+      if (left) return no('This map still has scores. Restart it to play it again.');
     }
 
     const teams = new Map<string, string[]>();
@@ -86,7 +91,7 @@ export function loadMap(matchMapId: string, byUserId: string | null, restart = f
     }
 
     const elsewhere = await tx.modRunPlayer.findFirst({
-      where: { playerId: { in: [...teams.keys()] }, run: { phase: { in: OPEN_PHASES }, matchMapId: { not: matchMapId }, matchMap: { match: { state: { not: 'COMPLETE' } } } }, state: { notIn: [...FINAL_STATES] } },
+      where: { playerId: { in: [...teams.keys()] }, run: { phase: { in: OPEN_PHASES }, matchMapId: { not: matchMapId }, matchMap: { match: { state: { not: 'COMPLETE' } } }, OR: [{ phase: 'playing' }, { matchMap: { match: { tournament: { modAllowed: true } } } }] }, state: { notIn: [...FINAL_STATES] } },
       include: { player: { select: { name: true } }, run: { select: { matchMap: { select: { match: { select: { id: true, name: true } } } } } } },
     });
     if (elsewhere) {
@@ -113,8 +118,9 @@ export function loadMap(matchMapId: string, byUserId: string | null, restart = f
  */
 export function startRun(runId: string, anyway = false, isOnline: (deviceId: string | null) => boolean = () => true): Promise<Outcome> {
   return locked(async (tx) => {
-    const run = await tx.modRun.findUnique({ where: { id: runId }, include: { players: { include: { player: { select: { name: true } } } } } });
+    const run = await tx.modRun.findUnique({ where: { id: runId }, include: { players: { include: { player: { select: { name: true } } } }, matchMap: { select: { match: { select: { tournament: { select: { modAllowed: true } } } } } } } });
     if (!run) return no('That start is gone.');
+    if (!run.matchMap.match.tournament.modAllowed) return no(NOT_ALLOWED);
     if (run.phase === 'stopped') return no('This map was stopped. Load it again.');
     if (run.phase === 'playing' || run.phase === 'done') return no('This map has already started.');
 
@@ -143,12 +149,14 @@ export function stopRun(runId: string): Promise<Outcome> {
 }
 
 /**
- * Stop what has not begun yet: of a match that is over, or of one map whose
- * players or go have changed. A song that is being played goes on.
+ * Stop what has not begun yet: of a match that is over, of one map whose
+ * players or go have changed, or of a tournament the mod is taken away from.
+ * A song that is being played goes on.
  */
-export function stopWaiting(where: { matchId: string } | { matchMapId: string }): Promise<number> {
+export function stopWaiting(where: { matchId: string } | { matchMapId: string } | { tournamentId: string }): Promise<number> {
+  const matchMap = 'matchId' in where ? { matchId: where.matchId } : 'matchMapId' in where ? { id: where.matchMapId } : { match: { tournamentId: where.tournamentId } };
   return locked(async (tx) => {
-    const runs = await tx.modRun.findMany({ where: { phase: { in: ['loading', 'entering'] }, matchMap: 'matchId' in where ? { matchId: where.matchId } : { id: where.matchMapId } }, select: { id: true } });
+    const runs = await tx.modRun.findMany({ where: { phase: { in: ['loading', 'entering'] }, matchMap }, select: { id: true } });
     for (const r of runs) await stopWithin(tx, r.id);
     return runs.length;
   });
@@ -227,7 +235,7 @@ export function recordResult(deviceId: string, playerId: string, r: Result): Pro
 
     const board = matchMap.poolMap.leaderboard;
     // for the teams that still field them
-    const teamIds = p.teamIds.filter((id) => matchMap.lineups.some((l) => l.teamId === id && l.slots.some((s) => s.playerId === playerId)));
+    let teamIds = p.teamIds.filter((id) => matchMap.lineups.some((l) => l.teamId === id && l.slots.some((s) => s.playerId === playerId)));
     let reason: string | null = null;
     if (run.phase === 'stopped') reason = 'An organiser stopped this map.';
     else if (r.end !== 'clear') reason = r.end === 'stopped' ? 'An organiser stopped this map.' : 'The song was not played to the end.';
@@ -237,8 +245,10 @@ export function recordResult(deviceId: string, playerId: string, r: Result): Pro
     else if (!teamIds.length) reason = 'This player is not in the lineup any more.';
     else if (matchMap.scoresClosedAt) reason = "The map's scores were already final.";
     else {
-      const there = await tx.matchMapAttempt.findFirst({ where: { matchMapId: matchMap.id, playerId, attempt: run.attempt } });
-      if (there) reason = 'There was already a score for this player.';
+      // fielded by both sides, they may have a score for one of them already
+      const there = await tx.matchMapAttempt.findMany({ where: { matchMapId: matchMap.id, playerId, attempt: run.attempt }, select: { teamId: true } });
+      teamIds = teamIds.filter((id) => !there.some((a) => a.teamId === id));
+      if (!teamIds.length) reason = 'There was already a score for this player.';
     }
 
     if (!reason) {

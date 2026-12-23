@@ -122,7 +122,14 @@ describe('an organiser on match day', () => {
     const admin = await signIn(F.users.admin);
     const isSwitch = (on: boolean) => (x: ReturnType<typeof forms>[number]) => x.html.includes('the mod<') && x.fields.tournamentId === F.tournament.id && x.fields.on === String(on);
     expect((await page('/admin/replays', organiser)).status).toBe(404);
+    // what is loaded there is over with it, so it stands in nobody's way elsewhere
+    const maps = await prisma.poolMap.findMany({ where: { poolId: F.pools.group }, orderBy: { order: 'asc' } });
+    const match = await prisma.match.create({
+      data: { tournamentId: F.tournament.id, poolId: F.pools.group, name: 'Taken away', state: 'PLAYING', teamAId: Maroon.id, teamBId: White.id, maps: { create: { poolMapId: maps[0]!.id, order: 1, modRuns: { create: { attempt: 1, players: { create: { playerId: Erin, teamIds: [Maroon.id] } } } } } } },
+    });
     await press('/admin/replays', admin, isSwitch(false));
+    expect((await prisma.modRun.findFirstOrThrow({ where: { matchMap: { matchId: match.id } } })).phase).toBe('stopped');
+    await prisma.match.delete({ where: { id: match.id } });
     expect((await prisma.tournament.findUniqueOrThrow({ where: { id: F.tournament.id } })).modAllowed).toBe(false);
     const html = (await page(teamPage, organiser)).html;
     expect(forms(html).some(isCodeForm)).toBe(false);
@@ -247,6 +254,42 @@ describe('running a map', () => {
     expect(await prisma.matchMapAttempt.count({ where: { matchMapId: map } })).toBe(2);
     ({ html } = await page(path, organiser));
     expect(forms(html).some((f) => f.has('do'))).toBe(false);
+    await prisma.match.delete({ where: { id: match.id } });
+  });
+
+  it('a form drawn before a result came in leaves that result alone, and a removed one is told', async () => {
+    const match = await newMatch();
+    const map = match.maps[0]!.id;
+    const path = `/t/${slug}/match/${match.id}?view=detailed`;
+    const runId = await load(map);
+    await prisma.modRun.update({ where: { id: runId }, data: { phase: 'playing', startAt: new Date() } });
+    const isTheirs = (f: ReturnType<typeof forms>[number]) => f.has(`score:${Trey}:1`);
+    const drawn = forms((await page(path, organiser)).html).find(isTheirs)!;
+    const save = async (from: typeof drawn, fill: Record<string, string>) => {
+      const body = new FormData();
+      // an unticked box is not sent
+      for (const [k, v] of Object.entries({ ...from.fields, ...fill })) if (!k.startsWith('failed:') || fill[k]) body.append(k, v);
+      const res = await fetch(BASE + path, { method: 'POST', body, headers: { cookie: organiser, origin: BASE }, redirect: 'manual' });
+      expect(decodeURIComponent(res.headers.get('location') ?? '')).not.toContain('error');
+    };
+    const rows = async () => (await prisma.matchMapAttempt.findMany({ where: { matchMapId: map }, orderBy: { score: 'asc' } })).map((a) => [a.playerId, a.source, a.score]);
+    await prisma.matchMapAttempt.create({ data: { matchMapId: map, teamId: Maroon.id, playerId: Trey, attempt: 1, score: 800_000, source: 'MOD' } });
+    await prisma.modRunPlayer.update({ where: { runId_playerId: { runId, playerId: Trey } }, data: { state: 'finished', counted: true, result: { shownScore: 800_000, failed: false } } });
+    await save(drawn, { [`score:${Erin}:1`]: '700000' });
+    expect(await rows()).toEqual([[Erin, 'MANUAL', 700_000], [Trey, 'MOD', 800_000]]);
+    // typed over from the other old form: nobody's correction is undone by a form that did not touch it
+    await prisma.matchMapAttempt.updateMany({ where: { matchMapId: map, playerId: Erin }, data: { score: 650_000 } });
+    await save(drawn, {});
+    expect(await rows()).toEqual([[Erin, 'MANUAL', 650_000], [Trey, 'MOD', 800_000]]);
+    // emptied by hand, it goes, and the page says what there was
+    await save(forms((await page(path, organiser)).html).find(isTheirs)!, { [`score:${Trey}:1`]: '' });
+    expect(await rows()).toEqual([[Erin, 'MANUAL', 650_000]]);
+    expect((await page(path, organiser)).html.replaceAll('<!-- -->', '')).toContain('Their score was removed. They had 800,000');
+    // stopped with a typed score left: Restart is there, and says why Load is not enough
+    await press(path, organiser, (f) => f.fields.do === 'stop');
+    expect(await press(path, organiser, (f) => f.fields.do === 'load')).toContain('still has scores');
+    await press(path, organiser, (f) => f.fields.do === 'restart');
+    expect(await rows()).toEqual([]);
     await prisma.match.delete({ where: { id: match.id } });
   });
 

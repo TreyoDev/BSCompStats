@@ -141,7 +141,7 @@ export function LineupEditor({
                 <span
                   className="shrink-0 text-right tabular text-xs"
                   title={[
-                    score.source === 'AUTO' ? 'From BeatLeader' : score.source === 'TA' ? 'From TA' : 'Entered by hand',
+                    score.source === 'AUTO' ? 'From BeatLeader' : score.source === 'TA' ? 'From TA' : score.source === 'MOD' ? 'From the mod' : 'Entered by hand',
                     score.misses != null ? `${score.misses} ${score.misses === 1 ? 'miss' : 'misses'}` : null,
                     score.endType && score.endType !== 'CLEAR' ? `run ${score.endType.toLowerCase()}` : null,
                     score.failed

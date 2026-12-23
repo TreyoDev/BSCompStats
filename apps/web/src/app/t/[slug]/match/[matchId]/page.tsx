@@ -47,6 +47,7 @@ import { MatchSummaryTable } from '@/components/match-summary-table';
 import { PullScores } from '@/components/pull-scores';
 import { CalculatorButton } from '@/components/calculator-button';
 import { ModRun } from '@/components/mod-run';
+import { scoreField } from '@/lib/score-field';
 import { matchRuns } from '@/server/mod';
 import { TaStart, type TaLinkSummary } from '@/components/ta-start';
 import { TaLive } from '@/components/ta-live';
@@ -687,6 +688,7 @@ export default async function MatchPage({
                             <ModRun
                               matchMapId={planned.matchMapId}
                               mapName={planned.map.name}
+                              attempt={1 + planned.replayCalledByTeamIds.length}
                               lineup={[match.teamA.id, match.teamB.id].flatMap((id) => planned.lineups[id] ?? [])}
                               playerName={(id) => (hiddenPlayers.has(id) ? 'Hidden for now' : (playerNames.get(id) ?? 'Player'))}
                               runs={modRuns}
@@ -873,6 +875,11 @@ export default async function MatchPage({
                                               <span className="w-20 shrink-0 truncate text-muted sm:w-24">{name}</span>
                                               {runLabels.map((label, index) => (
                                                 <span key={label} className="flex min-w-0 flex-1 items-center gap-1">
+                                                  <input
+                                                    type="hidden"
+                                                    name={`was:${playerId}:${index + 1}`}
+                                                    value={scoreField(entered[playerId]?.[index + 1]?.shown ?? '', entered[playerId]?.[index + 1]?.failed)}
+                                                  />
                                                   <input
                                                     name={`score:${playerId}:${index + 1}`}
                                                     inputMode="numeric"

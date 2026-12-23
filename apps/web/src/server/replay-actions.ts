@@ -3,6 +3,7 @@
 import { redirect } from 'next/navigation';
 import { revalidatePath } from 'next/cache';
 import { prisma } from '@bscs/db';
+import { stopWaiting } from '@bscs/mod';
 import { pokeGames } from './mod';
 import { realUser } from './session';
 
@@ -31,13 +32,14 @@ export async function setStoreReplays(formData: FormData): Promise<void> {
   redirect('/admin/replays');
 }
 
-/** Allow the mod in a tournament, or not any more. Runs that are open can still be stopped. */
+/** Allow the mod in a tournament, or not any more: what is loaded or held is stopped, a song being played goes on. */
 export async function setModAllowed(formData: FormData): Promise<void> {
   const admin = await siteAdmin();
   const id = String(formData.get('tournamentId') ?? '');
   const on = formData.get('on') === 'true';
   const { count } = await prisma.tournament.updateMany({ where: { id }, data: { modAllowed: on } });
   if (count) console.info(`[mod] ${admin.id} ${on ? 'allowed' : 'stopped'} the mod for tournament ${id}`);
+  if (!on) await stopWaiting({ tournamentId: id });
   await pokeGames();
   revalidatePath('/', 'layout');
   redirect('/admin/replays');

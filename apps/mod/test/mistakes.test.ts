@@ -108,6 +108,33 @@ describe('where the mod may be used', () => {
     }
   });
 
+  it('taken away from a tournament, what waits there is in nobody\'s way, and a song goes on', async () => {
+    const all = await four();
+    const id = await held(all, all[3]);
+    const allowed = (modAllowed: boolean) => prisma.tournament.update({ where: { id: fixture.tournament.id }, data: { modAllowed } });
+    try {
+      await allowed(false);
+      expect(await startRun(id, true)).toEqual({ ok: false, error: mod.NOT_ALLOWED });
+      expect(await stopWaiting({ tournamentId: 'another' })).toBe(0);
+      expect(await stopWaiting({ tournamentId: fixture.tournament.id })).toBe(1);
+      await poke();
+      await until('three out', () => all.slice(0, 3).every((g) => g.songs.some((s) => s.ended && !s.began)));
+      await allowed(true);
+      all[3].stuck = false;
+      for (const g of all) g.songMs = 1000;
+      const second = await ok(loadMap(mapA, organiser));
+      await loadedBy(second);
+      await ok(startRun(second));
+      await until('playing', () => all.every((g) => g.song?.began));
+      await allowed(false);
+      expect(await stopWaiting({ tournamentId: fixture.tournament.id })).toBe(0);
+      await until('done', async () => (await run(second)).phase === 'done');
+      for (const g of all) expect(g.songs.at(-1)!.ended! - g.songs.at(-1)!.began!).toBeGreaterThan(990);
+    } finally {
+      await allowed(true);
+    }
+  });
+
   it('a finished match with a run left open is in nobody\'s way', async () => {
     const all = await four();
     await ok(loadMap(mapA, organiser));
@@ -148,6 +175,70 @@ describe('one result per player and go', () => {
     await prisma.matchMapAttempt.deleteMany({ where: { matchMapId: mapA, playerId: erin } });
     await ta(123_456);
     expect(await hers()).toMatchObject([{ source: 'TA', score: 123_456, otherResult: { source: 'MOD', score: 800_000 } }]);
+  });
+
+  // as the original site writes: it knows nothing of MOD
+  const write = (data: { score: number; failed?: boolean; source: string; misses?: number | null }) =>
+    prisma.matchMapAttempt.updateMany({ where: { matchMapId: mapA, playerId: erin }, data: { failed: false, misses: null, endType: null, timeset: null, ...data } });
+
+  it("a pull from BeatLeader replaces neither ours nor a typed score, and is noted", async () => {
+    await four();
+    await play();
+    await write({ score: 111_111, source: 'AUTO' });
+    expect(await hers()).toMatchObject([{ source: 'MOD', score: 800_000, misses: 3, endType: 'CLEAR', otherResult: { source: 'AUTO', score: 111_111 } }]);
+    await write({ score: 700_000, source: 'MANUAL' });
+    expect(await hers()).toMatchObject([{ source: 'MANUAL', score: 700_000 }]);
+    await write({ score: 222_222, source: 'AUTO' });
+    expect(await hers()).toMatchObject([{ source: 'MANUAL', score: 700_000, otherResult: { source: 'AUTO', score: 222_222 } }]);
+  });
+
+  it('saved again unchanged with its form, ours stays ours; anything changed is typed', async () => {
+    const all = await four();
+    all[0].failNoFail = true;
+    all[0].score = 800_001;
+    await play();
+    // shown as 400,001, so it comes back doubled as 800,002
+    await write({ score: 800_002, failed: true, source: 'MANUAL' });
+    expect(await hers()).toMatchObject([{ source: 'MOD', score: 800_001, misses: 3, endType: 'CLEAR' }]);
+    await write({ score: 800_002, failed: false, source: 'MANUAL' });
+    expect(await hers()).toMatchObject([{ source: 'MANUAL', score: 800_002, failed: false }]);
+  });
+
+  it('a start that was stopped and left scores behind has to be restarted, not loaded', async () => {
+    const refusal = { ok: false, error: 'This map still has scores. Restart it to play it again.' };
+    const all = await four();
+    all[1].songMs = 60_000;
+    const first = await ok(loadMap(mapA, organiser));
+    await loadedBy(first);
+    await ok(startRun(first));
+    await until('three scores', async () => (await attempts()).length === 3);
+    await write({ score: 700_000, source: 'MANUAL' });
+    await ok(stopRun(first));
+    expect((await attempts()).map((a) => [a.playerId, a.score])).toEqual([[erin, 700_000]]);
+    expect(await loadMap(mapA, organiser)).toEqual(refusal);
+    for (const g of all) g.songMs = 400;
+    await play(true);
+    expect((await attempts()).map((a) => a.source)).toEqual(['MOD', 'MOD', 'MOD', 'MOD']);
+
+    // one who fell back to TournamentAssistant is no reason to refuse, nor is one typed in before anything was loaded
+    await prisma.matchMapAttempt.create({ data: { matchMapId: mapB, teamId: White.id, playerId: kaiden, attempt: 1, score: 5, source: 'MANUAL' } });
+    const second = await ok(loadMap(mapB, organiser));
+    await prisma.matchMapAttempt.create({ data: { matchMapId: mapB, teamId: Maroon.id, playerId: erin, attempt: 1, score: 5, source: 'TA' } });
+    await ok(stopRun(second));
+    expect(await loadMap(mapB, organiser)).toMatchObject({ ok: true });
+  });
+
+  it('for a player fielded by both sides counts for the side that has none yet', async () => {
+    const lineup = await prisma.lineup.findFirstOrThrow({ where: { matchMapId: mapA, teamId: White.id } });
+    await prisma.lineupSlot.updateMany({ where: { lineupId: lineup.id, playerId: kaiden }, data: { playerId: erin } });
+    await Promise.all([erin, trey, kadence].map((p) => linkedGame(p)));
+    const id = await ok(loadMap(mapA, organiser));
+    await loadedBy(id, 3);
+    await prisma.matchMapAttempt.create({ data: { matchMapId: mapA, teamId: Maroon.id, playerId: erin, attempt: 1, score: 5, source: 'MANUAL' } });
+    await ok(startRun(id));
+    await until('done', async () => (await run(id)).phase === 'done');
+    expect((await hers()).map((a) => [a.teamId, a.source, a.score]).sort()).toEqual([[Maroon.id, 'MANUAL', 5], [White.id, 'MOD', 800_000]].sort());
+    expect(await stateOf(id, erin)).toMatchObject({ counted: true });
   });
 
   it("theirs stays when it was first, and ours says so; a restart takes every score back", async () => {

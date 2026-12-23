@@ -13,10 +13,13 @@ import type { Picture, Pictures } from './live.js';
  * already in memory, and it gets more only when it has taken what it was sent.
  */
 const FULL = 256 * 1024;
+/** Batches and numbers stop long before this much is waiting: one that has it reads nothing, and is let go. */
+const UNREAD = 2 * 1024 * 1024;
 
 interface Viewer {
   ws: WebSocket;
   key: string;
+  userId: string;
   heard: number;
   matchId: string | null;
   run: Extract<ToViewer, { type: 'watching' }>['run'];
@@ -32,25 +35,26 @@ interface Viewer {
 const idOf = (runId: string, playerId: string) => `${runId} ${playerId}`;
 
 /** The key's user, when it is good and may see this match (or, without one, when it is good at all). */
-async function mayWatch(key: string, matchId?: string): Promise<boolean> {
+async function mayWatch(key: string, matchId?: string): Promise<string | null> {
   const k = await prisma.apiKey.findUnique({
     where: { hash: hashApiKey(key) },
     select: { id: true, revokedAt: true, expiresAt: true, lastUsedAt: true, tournaments: { select: { tournamentId: true } }, user: { select: { id: true, role: true } } },
   });
-  if (!k || k.revokedAt || (k.expiresAt && k.expiresAt < new Date())) return false;
+  if (!k || k.revokedAt || (k.expiresAt && k.expiresAt < new Date())) return null;
   if (!k.lastUsedAt || Date.now() - k.lastUsedAt.getTime() > 60_000) await prisma.apiKey.update({ where: { id: k.id }, data: { lastUsedAt: new Date() } }).catch(() => {});
-  if (!matchId) return true;
+  if (!matchId) return k.user.id;
   const match = await prisma.match.findUnique({ where: { id: matchId }, select: { tournamentId: true, tournament: { select: { isPublic: true } } } });
-  if (!match || (k.tournaments.length && !k.tournaments.some((t) => t.tournamentId === match.tournamentId))) return false;
+  if (!match || (k.tournaments.length && !k.tournaments.some((t) => t.tournamentId === match.tournamentId))) return null;
   const member = await prisma.tournamentMember.findUnique({ where: { tournamentId_userId: { tournamentId: match.tournamentId, userId: k.user.id } }, select: { role: true } });
   const actor: Actor = { userId: k.user.id, globalRole: k.user.role as Actor['globalRole'], tournamentRole: (member?.role ?? null) as Actor['tournamentRole'] };
-  return can(actor, 'VIEW', { isPublic: match.tournament.isPublic });
+  return can(actor, 'VIEW', { isPublic: match.tournament.isPublic }) ? k.user.id : null;
 }
 
-/** The API key of a request to watch, when it is a good one. */
-export async function viewerKey(req: IncomingMessage): Promise<string | null> {
+/** The API key of a request to watch and whose it is, when it is a good one. */
+export async function viewerKey(req: IncomingMessage): Promise<{ key: string; userId: string } | null> {
   const key = apiKeyFromHeaders({ get: (name) => (req.headers[name] as string | undefined) ?? null });
-  return key && (await mayWatch(key)) ? key : null;
+  const userId = key && (await mayWatch(key));
+  return key && userId ? { key, userId } : null;
 }
 
 export class Viewers {
@@ -60,8 +64,13 @@ export class Viewers {
 
   constructor(private readonly pictures: Pictures, private readonly presence: Presence, private readonly onError: (what: string, err: unknown) => void) {}
 
-  add(ws: WebSocket, key: string): void {
-    const v: Viewer = { ws, key, heard: Date.now(), matchId: null, run: null, told: '', next: new Map(), full: false, checked: Date.now(), queue: Promise.resolve(), waiting: 0 };
+  /** How many places this user's keys take. */
+  of(userId: string): number {
+    return [...this.all].filter((v) => v.userId === userId).length;
+  }
+
+  add(ws: WebSocket, by: { key: string; userId: string }): void {
+    const v: Viewer = { ws, ...by, heard: Date.now(), matchId: null, run: null, told: '', next: new Map(), full: false, checked: Date.now(), queue: Promise.resolve(), waiting: 0 };
     this.all.add(v);
     ws.on('error', () => {});
     ws.on('close', () => this.all.delete(v));
@@ -69,7 +78,9 @@ export class Viewers {
   }
 
   private say(v: Viewer, message: ToViewer): void {
-    if (v.ws.readyState === v.ws.OPEN) v.ws.send(JSON.stringify(message));
+    if (v.ws.readyState !== v.ws.OPEN) return;
+    if (v.ws.bufferedAmount > UNREAD) return v.ws.terminate();
+    v.ws.send(JSON.stringify(message));
   }
 
   private hear(v: Viewer, raw: string): void {

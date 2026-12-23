@@ -31,6 +31,10 @@ const SILENT_MS = 10_000;
 /** Replays being received are held in memory: this much of them at once. */
 const UPLOADING = 128 * 1024 * 1024;
 const VIEWERS = 50;
+/** Of those, for the keys of one user: nobody can take every place. */
+const VIEWERS_EACH = 5;
+/** A game with this much waiting to be sent does not read. It is let go, and gets everything when it comes back. */
+const UNREAD = 1024 * 1024;
 
 interface Conn {
   ws: WebSocket;
@@ -51,7 +55,7 @@ interface Conn {
   protocol: number;
   /** The run whose song it holds before the first note, by its own word. */
   held: string | null;
-  /** The run it says it is playing. */
+  /** The run it is playing. */
   playing: string | null;
   /** The run it was told the start of: that song begins, whatever comes. */
   begins: string | null;
@@ -85,7 +89,9 @@ export async function startServer(options: Options): Promise<{ port: number; sto
   const tell = (channel: string, payload: unknown) => void pub.publish(channel, JSON.stringify(payload)).catch(() => {});
 
   const send = (c: Conn, message: FromServer) => {
-    if (c.ws.readyState === c.ws.OPEN) c.ws.send(JSON.stringify(message));
+    if (c.ws.readyState !== c.ws.OPEN) return;
+    if (c.ws.bufferedAmount > UNREAD) return c.ws.terminate();
+    c.ws.send(JSON.stringify(message));
   };
 
   const linked = () => [...conns].filter((c) => c.device && c.known);
@@ -163,10 +169,10 @@ export async function startServer(options: Options): Promise<{ port: number; sto
     c.picture = null;
   };
 
-  /** Ask a game for the picture of the song it is in, or has just come out of. */
+  /** Ask a game for the picture of `runId`, which it plays, or else of the song it is in or has just come out of. */
   async function askForPicture(c: Conn, runId?: string): Promise<void> {
     if (c.protocol < 2 || (runId && c.picture?.runId === runId)) return;
-    const found = await pictureRun(c.device!.id, c.device!.playerId, runId);
+    const found = runId ?? (await pictureRun(c.device!.id, c.device!.playerId));
     const wanted = found && c.device && pictures.want(found, c.device.playerId);
     if (!wanted) return;
     c.picture = wanted.picture;
@@ -275,7 +281,7 @@ export async function startServer(options: Options): Promise<{ port: number; sto
       case 'progress': {
         if (!c.active) return;
         c.held = msg.state === 'entering' || msg.state === 'ready' ? msg.runId : null;
-        c.playing = msg.state === 'playing' ? msg.runId : null;
+        c.playing = null;
         const key = `${msg.runId}:${playerId}`;
         if (msg.percent != null) percents.set(key, Math.round(msg.percent));
         const news = await recordProgress(id, playerId, msg);
@@ -284,7 +290,9 @@ export async function startServer(options: Options): Promise<{ port: number; sto
           await changedFor(playerId);
         }
         if (news || msg.state === 'downloading') await refresh();
-        if (msg.state === 'playing') await askForPicture(c, msg.runId);
+        // only a run the database has it playing, not whatever it says
+        if (msg.state === 'playing') c.playing = await pictureRun(id, playerId, msg.runId);
+        if (c.playing) await askForPicture(c, c.playing);
         return;
       }
       case 'live':
@@ -370,12 +378,13 @@ export async function startServer(options: Options): Promise<{ port: number; sto
     pipeline(createReadStream(served.path), res, () => {});
   }
 
+  /** By player, not by game: with several games linked, one player could take all the room. */
   const uploading = new Map<string, number>();
   /** A replay the mod recorded: asked about (GET) or sent (PUT). The cases are the table in PROTOCOL.md. */
   async function onReplay(req: IncomingMessage, runId: string, answer: (a: Answer) => void): Promise<void> {
     // what is still coming of a body nobody wants: read and forgotten, so the answer arrives
     const refuse = (a: Answer) => { req.resume(); answer(a); };
-    let device: string | null = null;
+    let from: string | null = null;
     try {
       const key = keyFrom(req);
       const found = key && looksLikeDeviceKey(key) ? await deviceOf(key) : null;
@@ -392,9 +401,9 @@ export async function startServer(options: Options): Promise<{ port: number; sto
       if (!Number.isInteger(length)) return refuse(tryAgain('Say how long the file is.', 411));
       if (length > MAX_REPLAY_BYTES) return refuse({ http: 413, body: { status: 'not-kept', reason: 'The replay is larger than the site keeps.' } });
       if (!/^[0-9a-f]{64}$/.test(sha256)) return refuse(tryAgain('X-Sha256 is missing.', 400));
-      if (uploading.has(found.id) || length + [...uploading.values()].reduce((a, b) => a + b, 0) > UPLOADING) return refuse(tryAgain('The server is busy with other replays.'));
-      device = found.id;
-      uploading.set(device, length);
+      if (uploading.has(playerId) || length + [...uploading.values()].reduce((a, b) => a + b, 0) > UPLOADING) return refuse(tryAgain('The server is busy with other replays.'));
+      from = playerId;
+      uploading.set(from, length);
 
       req.socket.setTimeout(30_000, () => req.destroy());
       const parts: Buffer[] = [];
@@ -415,7 +424,7 @@ export async function startServer(options: Options): Promise<{ port: number; sto
       log.error('could not take in a replay', err);
       refuse(tryAgain('The server cannot take it right now.'));
     } finally {
-      if (device) uploading.delete(device);
+      if (from) uploading.delete(from);
     }
   }
 
@@ -445,11 +454,14 @@ export async function startServer(options: Options): Promise<{ port: number; sto
       socket.end('HTTP/1.1 503 Service Unavailable\r\n\r\n');
     };
     if (path === '/mod/watch' && !stopping) {
-      if (viewers.all.size >= VIEWERS) return void socket.end('HTTP/1.1 429 Too Many Requests\r\n\r\n');
-      return void viewerKey(req).then((key) => {
-        if (!key) socket.end('HTTP/1.1 401 Unauthorized\r\n\r\n');
+      const tooMany = () => void socket.end('HTTP/1.1 429 Too Many Requests\r\n\r\n');
+      if (viewers.all.size >= VIEWERS) return tooMany();
+      return void viewerKey(req).then((by) => {
+        if (!by) socket.end('HTTP/1.1 401 Unauthorized\r\n\r\n');
         else if (stopping) socket.destroy();
-        else wss.handleUpgrade(req, socket, head, (ws) => viewers.add(ws, key));
+        // counted here, where nothing comes between this and taking the place
+        else if (viewers.all.size >= VIEWERS || viewers.of(by.userId) >= VIEWERS_EACH) tooMany();
+        else wss.handleUpgrade(req, socket, head, (ws) => viewers.add(ws, by));
       }).catch(failed);
     }
     if (path !== '/mod/ws' || stopping) return void socket.end('HTTP/1.1 404 Not Found\r\n\r\n');

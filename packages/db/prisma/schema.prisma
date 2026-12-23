@@ -1060,8 +1060,9 @@ model MatchMapAttempt {
   /// Unix seconds the run ended, as BeatLeader has it.
   timeset           Int?
   replayUrl         String?
-  /// What the other mod reported for the same go: { source, score, failed, at }. Never counts. Written by the database
-  /// itself (trigger MatchMapAttempt_one_result): a score from our mod is not replaced by TournamentAssistant's.
+  /// What else was reported for the same go: { source, score, failed, at }. Never counts. Written by the database itself
+  /// (trigger MatchMapAttempt_one_result): a score from our mod is not replaced by TournamentAssistant's or BeatLeader's,
+  /// nor a typed one by BeatLeader's.
   otherResult       Json?
 
   createdAt DateTime @default(now())

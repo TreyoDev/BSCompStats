@@ -8,16 +8,19 @@ const WORDS: Record<string, string> = {
   playing: 'playing', finished: 'finished', failed: 'could not load it', left: 'left the song', lost: 'gone',
 };
 const PHASES: Record<string, string> = { loading: 'Loading', entering: 'Getting ready', playing: 'Playing', done: 'Played', stopped: 'Stopped' };
+const SOURCES = { TA: 'TournamentAssistant', AUTO: 'BeatLeader', MOD: 'The mod' };
 const points = (n: number) => n.toLocaleString('en-US');
 const button = 'inline-flex h-8 items-center rounded-lg border border-edge bg-raised/60 px-3 text-xs font-medium text-ink transition hover:border-faint';
 const main = 'inline-flex h-8 items-center rounded-lg bg-note-blue px-3 text-xs font-semibold text-white transition hover:brightness-110';
 
 /** One map of a match, in the players' games: load it for everyone, start it, stop it. For organisers. */
 export function ModRun({
-  matchMapId, mapName, lineup, playerName, runs, scoresClosed, matchOver, isNext,
+  matchMapId, mapName, attempt, lineup, playerName, runs, scoresClosed, matchOver, isNext,
 }: {
   matchMapId: string;
   mapName: string;
+  /** The go being played: 1, or the latest replay's. */
+  attempt: number;
   lineup: string[];
   playerName: (id: string) => string;
   runs: MatchRuns;
@@ -53,7 +56,7 @@ export function ModRun({
           {(run?.phase === 'loading' || run?.phase === 'entering') && waitedFor.length > 0 && waitedFor.length < waited.length &&
             press('anyway', 'Start without them', button, `Start ${mapName} without ${waitedFor.map((p) => playerName(p.playerId)).join(', ')}?\n\nThey do not play this time.`)}
           {open && press('stop', 'Stop', button, `Stop ${mapName} for everyone?\n\nWhoever is in the song leaves it${scoresClosed ? '. The scores are final and stay.' : ', and nothing from this start counts.'}`)}
-          {run && !scoresClosed && run.phase !== 'stopped' &&
+          {run && !scoresClosed && (run.phase !== 'stopped' || (run.attempt === attempt && runs.scored(matchMapId, attempt))) &&
             press('restart', 'Restart', button, `Restart ${mapName}?\n\nEveryone loads it again and plays it from the beginning. Every score of this go is taken back, typed ones too.`)}
         </span>
       </div>
@@ -61,18 +64,20 @@ export function ModRun({
         {(run && (open || run.phase === 'done') ? run.players.map((p) => p.playerId) : [...new Set(lineup)]).map((id) => {
           const p = open || run?.phase === 'done' ? run?.players.find((x) => x.playerId === id) : undefined;
           const online = p?.deviceId && open ? runs.onlineGames.has(p.deviceId) : runs.online.has(id);
-          const refused = p?.notCounted ? (p.result as { shownScore?: number; failed?: boolean } | null) : null;
+          const gone = p?.counted && run && !runs.scored(matchMapId, run.attempt, id);
+          const refused = p?.notCounted || gone ? (p.result as { shownScore?: number; failed?: boolean } | null) : null;
           const other = run && runs.other(matchMapId, id, run.attempt);
           return (
             <li key={id} className="flex min-w-0 items-baseline gap-2">
               <span aria-hidden className={online ? 'text-green-300' : 'text-faint'}>●</span>
               <span className="max-w-[10rem] shrink-0 truncate font-medium">{playerName(id)}</span>
-              <span className={p?.state === 'failed' || p?.notCounted ? 'text-red-300' : 'text-muted'}>
+              <span className={p?.state === 'failed' || p?.notCounted || gone ? 'text-red-300' : 'text-muted'}>
                 {!online && p?.state !== 'finished' ? (runs.linked.has(id) ? 'not connected' : 'no game linked') : p ? (p.waived && open ? 'left out' : (WORDS[p.state] ?? p.state)) : 'connected'}
                 {p?.error ? `: ${p.error}` : ''}
                 {p?.notCounted ? `. Not counted: ${p.notCounted}` : ''}
+                {gone ? '. Their score was removed.' : ''}
                 {refused?.shownScore ? ` They had ${points(refused.shownScore)}${refused.failed ? ', failed' : ''}.` : ''}
-                {other ? `. ${other.source === 'TA' ? 'TournamentAssistant' : 'The mod'} also reported ${points(other.failed ? Math.round(other.score / 2) : other.score)}${other.failed ? ', failed' : ''}. That does not count.` : ''}
+                {other ? `. ${SOURCES[other.source]} also reported ${points(other.failed ? Math.round(other.score / 2) : other.score)}${other.failed ? ', failed' : ''}. That does not count.` : ''}
               </span>
             </li>
           );

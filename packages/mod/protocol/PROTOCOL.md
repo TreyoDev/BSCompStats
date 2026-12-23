@@ -114,7 +114,7 @@ What the server answers, in this order:
 | Larger than 32 MB | 413 | `not-kept` |
 | The body does not match `X-Sha256` | 400 | `again` |
 | Not a BSOR, or its map hash, difficulty or mode is not the run's | 200 | `not-kept` |
-| Disk full, database away, two uploads at once from this game, too many in all | 503 | `again` |
+| Disk full, database away, two uploads at once from this player, too many in all | 503 | `again` |
 | All well | 200 | `wanted` to a GET, `kept` to a PUT, once the file is safely on the disk |
 
 - The tournament's permission (`Tournament.storeReplays`) is read afresh for every GET, and again for a PUT at the moment of
@@ -282,7 +282,7 @@ A game that crashes sends no last batch; `lost` in the run's players is how a vi
 
 `wss://bs.treyo.dev/mod/watch`, with a site API key (`Authorization: Bearer bscs_...`, reading is enough) that may see the match. The
 key stays in the overlay's server, which passes what it gets on to its pages unchanged; a page never has the key. No good key: 401.
-50 viewers at most: 429. A key is looked at again every minute; one that was taken back is closed with 4003, and trying again is no
+50 viewers at most, 5 of them with keys of the same user: 429. A key is looked at again every minute; one that was taken back is closed with 4003, and trying again is no
 use. 1011 and 1012 (the server restarts), or no code at all: reconnect, with `have`.
 
 - The viewer says `watch` with the match, again after every connect and to change matches. `have` is what it has already.
@@ -292,7 +292,8 @@ use. 1011 and 1012 (the server restarts), or no code at all: reconnect, with `ha
 - A batch for a viewer is binary: u8 2, u8 n, the player id (n bytes ASCII, 1 to 64), then the batch exactly as the game sent it. In
   order and without holes for each player. A lower `seq` than expected is a repeat.
 - `numbers` four times a second: every player's latest `live`, of old mods too. For score displays that do not wait for the picture.
-- `ping` every 2 seconds, `pong`, 10 seconds of silence and reconnecting: as for games.
+- `ping` every 2 seconds, `pong`, 10 seconds of silence and reconnecting: as for games. As for games too, a connection that
+  reads nothing while more and more waits for it is ended (a game's at 1 MB, a viewer's at 2 MB).
 - A viewer that reads slowly gets its batches later. It never holds up a game or another viewer: with 256 KB waiting for it, the server
   adds no more until some have gone.
 

@@ -6,7 +6,7 @@ import { replayOfRun, replayPath } from '@bscs/core/match';
 import { prisma } from '@bscs/db';
 import { loadMap, replayAnswer, startRun, stopRun } from '@bscs/mod';
 import { makeReplay, pause, until, type FakeGame } from './fake-game.js';
-import { disk, erin, fixture, four, kadence, kaiden, loadedBy, mapA, mapB, matchId, ok, organiser, replayDir, restart, run, server, trey } from './harness.js';
+import { device, disk, erin, fixture, four, kadence, kaiden, loadedBy, mapA, mapB, matchId, ok, organiser, replayDir, restart, run, server, trey } from './harness.js';
 
 const allow = (on: boolean) => prisma.tournament.update({ where: { id: fixture.tournament.id }, data: { storeReplays: on } });
 const files = () => readdirSync(replayDir, { recursive: true, withFileTypes: true }).filter((f) => f.isFile()).map((f) => f.name);
@@ -156,6 +156,20 @@ describe.skipIf(process.env.SIM)('replays', () => {
     });
     await until('room again', async () => (await send(g, id, mine)).status === 'kept');
     expect(files().filter((f) => f.endsWith('.part'))).toHaveLength(0);
+  });
+
+  it('come one at a time from a player, from however many games', async () => {
+    const all = await four();
+    const id = await played(all);
+    const mine = all[0].replays.get(id)!;
+    const second = await device(erin);
+    const req = request(`http://127.0.0.1:${server.port}/mod/replays/${id}`, { method: 'PUT', headers: { authorization: `Bearer ${second.key}`, 'x-sha256': sha(mine), 'content-length': String(mine.length) } });
+    req.on('error', () => {});
+    req.write(mine.subarray(0, 100));
+    await until('refused meanwhile', async () => (await send(all[0], id, mine, { 'x-sha256': '0'.repeat(64) })).http === 503);
+    expect(await send(all[1], id, all[1].replays.get(id)!)).toMatchObject({ status: 'kept' });
+    req.destroy();
+    await until('room again', async () => (await send(all[0], id, mine)).status === 'kept');
   });
 
   it('wait for the result, and those of a stopped run are not wanted', async () => {

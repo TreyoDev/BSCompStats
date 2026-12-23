@@ -29,6 +29,7 @@ import { perfectAccOf, scoringOf, tallyMaps } from './match-summary';
 import { aggregateTotals, nextMapToPlay, readTaStatus } from '@bscs/core/match';
 import { pokeGames } from './mod';
 import { taPoke } from './ta';
+import { scoreField } from '@/lib/score-field';
 import { choose, countedRun, fetchRuns, loadPullTarget, writeRuns } from './score-pull';
 
 /**
@@ -380,6 +381,10 @@ export async function saveLineup(formData: FormData): Promise<{ error?: string }
  *
  * One form per team per map. A blank field removes that run. Where a replay
  * has been called there are further runs, and each player's best one counts.
+ *
+ * The page's form also says what each field held when it was drawn (`was:`).
+ * One that still holds that was not touched, and is left alone: a result or a
+ * correction may have arrived there since.
  */
 export async function saveScores(formData: FormData): Promise<void> {
   const matchId = String(formData.get('matchId'));
@@ -433,6 +438,9 @@ export async function saveScores(formData: FormData): Promise<void> {
     for (let attempt = 1; attempt <= runsAllowed; attempt++) {
       const raw = String(formData.get(`score:${playerId}:${attempt}`) ?? '').replace(/[\s,._]/g, '');
       const key = { matchMapId_teamId_playerId_attempt: { matchMapId, teamId, playerId, attempt } };
+      // Ticked "failed": No Fail halved what the results screen shows, so it counts double.
+      const failed = formData.get(`failed:${playerId}:${attempt}`) === 'on';
+      if (formData.get(`was:${playerId}:${attempt}`) === scoreField(raw, failed)) continue;
 
       if (raw === '') {
         // (a tool entering TA's scores has none for someone who played it in our mod: that is no reason to take theirs away)
@@ -444,8 +452,6 @@ export async function saveScores(formData: FormData): Promise<void> {
       if (!Number.isInteger(typed) || typed < 0) {
         failBack(back, `"${raw}" is not a score. Enter the number shown on the results screen.`);
       }
-      // Ticked "failed": No Fail halved what the results screen shows, so it counts double.
-      const failed = formData.get(`failed:${playerId}:${attempt}`) === 'on';
       const score = failed ? typed * 2 : typed;
       if (maxScore > 0 && score > maxScore) {
         failBack(

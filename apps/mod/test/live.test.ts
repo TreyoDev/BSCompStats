@@ -134,6 +134,44 @@ describe('the live picture', () => {
     await poke();
   });
 
+  it('has five places for one user, however many ask at once; others still get in', async () => {
+    const ask = (key: string) => new Promise<{ code: number; ws: WebSocket }>((done) => {
+      const ws = new WebSocket(url().replace(/ws$/, 'watch'), { headers: { authorization: `Bearer ${key}` } });
+      ws.on('unexpected-response', (_, res) => { done({ code: res.statusCode!, ws }); ws.terminate(); });
+      ws.on('open', () => done({ code: 0, ws }));
+      ws.on('error', () => {});
+    });
+    const all = await Promise.all(Array.from({ length: 12 }, () => ask(fixture.keys.organiserRead)));
+    const other = await ask(fixture.keys.viewer);
+    try {
+      expect(all.map((a) => a.code).sort((a, b) => a - b)).toEqual([0, 0, 0, 0, 0, 429, 429, 429, 429, 429, 429, 429]);
+      expect(other.code).toBe(0);
+      all.find((a) => a.code === 0)!.ws.close();
+      await until('a free place', async () => { const a = await ask(fixture.keys.organiserRead); all.push(a); return a.code === 0; });
+    } finally {
+      for (const a of [...all, other]) a.ws.terminate();
+    }
+  });
+
+  it('whoever talks and never reads is let go, before it fills the memory', async () => {
+    const { key } = await device(erin);
+    for (const [to, by] of [[url(), key], [url().replace(/ws$/, 'watch'), fixture.keys.organiserRead]] as const) {
+      const ws = new WebSocket(to, { headers: { authorization: `Bearer ${by}` } });
+      let closed = false;
+      ws.on('error', () => {});
+      ws.on('close', () => { closed = true; });
+      await new Promise((done) => ws.on('open', done));
+      ws.pause();
+      // about 20 MB of answers: more than the two ends of a connection hold by themselves
+      for (let i = 0; i < 300 && ws.readyState === WebSocket.OPEN; i++) {
+        for (let n = 0; n < 1000; n++) ws.send('{}');
+        await pause(5);
+      }
+      ws.resume();
+      await until('let go', () => closed, 5000);
+    }
+  }, 60_000);
+
   it('a viewer that does not read holds up nobody, and gets it all when it does', async () => {
     const all = await four();
     const slow = viewer();
