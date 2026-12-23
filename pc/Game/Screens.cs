@@ -91,6 +91,16 @@ namespace OneFifteen
         }
         public bool On { set => g.On = value; }
 
+        /// <summary>A map's name in the middle of a space: on one line, or on two where it is too long for one.</summary>
+        public static void Fit(Label name, string text, float x, float y, float w, float h, float one, float two, float min)
+        {
+            name.Text = text;
+            if (Label.Width(text, two) <= w) { name.At(x, y, w, h, one, two); return; }
+            foreach (var word in text.Split(' ')) if (word != "") two = Mathf.Min(two, w / Label.Width(word, 1));
+            two = Mathf.Max(two, min);
+            name.At(x, y + h / 2 - 0.92f * two, w, h, two, min, 2);
+        }
+
         /// <summary>Tall in one row, wide in two, and small once the match is over.</summary>
         public enum As { Tall, Wide, Played }
 
@@ -101,7 +111,7 @@ namespace OneFifteen
             g.At(x, y);
             card.On = !out_;
             card.At(0, 0, w, h);
-            float cw = kind == As.Wide ? 9.4f : w, ch = kind == As.Wide ? 9.4f : kind == As.Tall ? 16.4f : 11, foot_ = kind == As.Wide ? 4.9f : kind == As.Tall ? 6 : 5.6f;
+            float cw = kind == As.Wide ? 8.6f : w, ch = kind == As.Wide ? 8.6f : kind == As.Tall ? 16.4f : 10, foot_ = kind == As.Wide ? 4.9f : kind == As.Tall ? 6 : 5.6f;
             cover.At(0, 0, cw, ch);
             cover.Show(m.hash, out_);
             cross.On = out_;
@@ -114,18 +124,18 @@ namespace OneFifteen
             difficulty.On = category.On = kind != As.Played;
             if (kind == As.Wide)
             {
-                difficulty.At(cw + 1.2f, 0.8f, w - cw - 1.6f, 4, 4.2f, 3.6f);
-                category.At(cw + 1.2f, 5.2f, w - cw - 1.6f, 4, 4, 3.6f);
-                name.At(1, cw + 0.5f, w - 1.6f, 8.2f, 4.6f, 4, 2);
+                difficulty.At(cw + 1.2f, 0.4f, w - cw - 1.6f, 4, 4.2f, 3.6f);
+                category.At(cw + 1.2f, 4.4f, w - cw - 1.6f, 4, 4, 3.6f);
+                Fit(name, m.name, 1, ch, w - 1.6f, h - foot_ - ch, 4.6f, 4.2f, 3.5f);
             }
             else if (kind == As.Tall)
             {
-                name.At(1.2f, ch + 0.8f, w - 1.6f, 9.2f, 5, 4.2f, 2);
+                { name.At(1.2f, ch + 0.8f, w - 1.6f, 9.2f, 5, 4.2f, 2); name.Text = m.name; }
                 difficulty.At(1.2f, ch + 10.2f, w - 2, 4, 4, 3.6f);
                 category.At(1.2f, ch + 14.2f, w - 2, 4, 4, 3.6f);
             }
-            else name.At(1, ch + 0.5f, w - 1.6f, 7.8f, 4.3f, 3.5f, 2);
-            name.Text = m.name; name.Color = out_ ? Look.Out : Look.Ink;
+            else Fit(name, m.name, 1, ch, w - 1.6f, h - foot_ - ch, 4.8f, 4.3f, 3.5f);
+            name.Color = out_ ? Look.Out : Look.Ink;
             difficulty.Text = Words.Difficulty(m); difficulty.Color = quiet;
             category.Text = m.category ?? ""; category.Color = quiet;
 
@@ -613,9 +623,8 @@ namespace OneFifteen
                     var say = Label.Width(word.ToString(), 4.4f) <= 24 ? word.ToString() : alone ?? word.Text;
                     var wide = Label.Width(say, 4.4f) + 0.5f;
                     r.word.At(68 - wide, 0, wide, h, 4.4f, 3.6f); r.word.Text = say; r.word.Color = tint;
-                    // a long name goes on two lines where the row is high enough for them
-                    float room = 68 - wide - 2 - left, two = Mathf.Min(4.4f, h * 0.5f);
-                    if (Label.Width(x.name, 3.8f) > room && h >= 6.8f) r.name.At(left, h / 2 - 0.92f * two, room, h, two, 3.2f, 2);
+                    var room = 68 - wide - 2 - left;
+                    if (h >= 6.8f) Tile.Fit(r.name, x.name, left, 0, room, h, Mathf.Min(5.4f, h * 0.8f), Mathf.Min(4.4f, h * 0.5f), 3.2f);
                     else r.name.At(left, 0, room, h, Mathf.Min(5.4f, h * 0.8f), 3.8f);
                     continue;
                 }
