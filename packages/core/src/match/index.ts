@@ -8,3 +8,4 @@ export * from './scoring.js';
 export * from './pull.js';
 export * from './ta.js';
 export * from './replays.js';
+export * from './watch.js';

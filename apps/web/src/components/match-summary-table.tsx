@@ -1,4 +1,5 @@
 import type { MatchView } from '@/server/matches';
+import { watchable } from '@/server/watch';
 import { OwnLogo } from './team-logo';
 import { RunReplay } from './run-replay';
 import { Badge, DifficultyChip, MapCover, noteStyle, num, pct, teamInk } from './ui';
@@ -18,11 +19,14 @@ export function MatchSummaryTable({
   match,
   visible,
   detailHref,
+  watchHref,
 }: {
   match: MatchView;
   visible: ReadonlySet<string>;
   /** The detailed view, to which each map links. */
   detailHref: string;
+  /** The page that plays a map's replays together. */
+  watchHref: string;
 }) {
   const points = match.scoring.mode === 'MATCH_POINTS';
   const teams = [match.teamA, match.teamB] as const;
@@ -129,6 +133,13 @@ export function MatchSummaryTable({
     );
   };
 
+  const watch = (planned: Planned) =>
+    watchable(planned) && (
+      <a href={`${watchHref}?map=${planned.order}`} className="mt-1.5 inline-block text-xs font-bold text-muted underline underline-offset-2 hover:text-ink">
+        Watch replays
+      </a>
+    );
+
   const mapName = (planned: Planned, size: number) => {
     const picker = teams.find((t) => t.id === planned.pickedByTeamId) ?? null;
     return (
@@ -187,6 +198,7 @@ export function MatchSummaryTable({
           {match.plannedMaps.map((planned) => (
             <li key={planned.poolMapId} className="space-y-3 px-3 py-4">
               {mapName(planned, 44)}
+              {watch(planned)}
               {outcome(planned)}
               <div className="grid grid-cols-2 gap-3">
                 {teams.map((team) => (
@@ -211,7 +223,10 @@ export function MatchSummaryTable({
           <tbody className="divide-y divide-edge">
             {match.plannedMaps.map((planned) => (
               <tr key={planned.poolMapId} className="align-top">
-                <td className="px-4 py-3.5">{mapName(planned, 52)}</td>
+                <td className="px-4 py-3.5">
+                  {mapName(planned, 52)}
+                  {watch(planned)}
+                </td>
                 <td className="px-4 py-3.5">{players(planned, match.teamA)}</td>
                 <td className="px-2 py-3.5">{outcome(planned)}</td>
                 <td className="px-4 py-3.5">{players(planned, match.teamB)}</td>

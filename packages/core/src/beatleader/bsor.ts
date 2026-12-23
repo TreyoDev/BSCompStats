@@ -33,11 +33,26 @@ export interface ReplayInfo {
   speed: number;
 }
 
+/** Reads on through a replay from where its info section ended. Each throws a RangeError where the file is cut short. */
+export interface ReplayReader {
+  int: () => number;
+  float: () => number;
+  byte: () => number;
+  skip: (bytes: number) => void;
+  /** Bytes not read yet. */
+  left: () => number;
+}
+
 /**
  * Reads the info section from the start of a replay. Null when the bytes are
  * not a replay, or end before the section does - pass more of the file.
  */
 export function readReplayInfo(bytes: Uint8Array): ReplayInfo | null {
+  return openReplay(bytes)?.info ?? null;
+}
+
+/** The info section, and a reader standing right after it. */
+export function openReplay(bytes: Uint8Array): { info: ReplayInfo; read: ReplayReader } | null {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const text = new TextDecoder();
   let at = 0;
@@ -96,7 +111,15 @@ export function readReplayInfo(bytes: Uint8Array): ReplayInfo | null {
     const startTime = float();
     const failTime = float();
     const speed = float();
-    return { playerId, hash, difficulty, mode, score, modifiers, startTime, failTime, speed };
+    const skip = (n: number) => {
+      if (n < 0) throw new RangeError('not a length');
+      need(n);
+      at += n;
+    };
+    return {
+      info: { playerId, hash, difficulty, mode, score, modifiers, startTime, failTime, speed },
+      read: { int, float, byte, skip, left: () => bytes.byteLength - at },
+    };
   } catch (err) {
     if (err instanceof RangeError) return null;
     throw err;

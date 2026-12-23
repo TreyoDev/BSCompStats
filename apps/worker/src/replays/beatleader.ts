@@ -14,13 +14,28 @@ import { readBody } from './ta.js';
  * best on the map is not a match replay, and is never used as one.
  */
 
-const beatLeader = new BeatLeaderClient({ baseUrl: config.BEATLEADER_API_URL, concurrency: 2 });
+export const beatLeader = new BeatLeaderClient({ baseUrl: config.BEATLEADER_API_URL, concurrency: 2 });
 /** TA's own recording gets this long to arrive before BeatLeader is asked. */
 const WAIT_MS = 5 * 60_000;
 /** BeatLeader is asked again this often, until this long after the map's scores were closed. */
 const AGAIN_MS = 30 * 60_000;
 const GIVE_UP_MS = 24 * 3600_000;
 const asked = new Map<string, number>();
+
+/** What is read of a run to find its replay. */
+export const RUN = {
+  attempt: true, score: true, failed: true, source: true, timeset: true, beatLeaderScoreId: true, beatLeaderAttemptId: true,
+  player: { select: { id: true, name: true, beatLeaderId: true, taPlatformId: true } },
+  matchMap: {
+    select: {
+      id: true, createdAt: true, runOpenedAt: true, scoresClosedAt: true, replayCalledByTeamIds: true,
+      match: { select: { id: true, name: true, tournamentId: true } },
+      poolMap: { select: { leaderboard: { select: { id: true, difficultyName: true, modeName: true, duration: true, map: { select: { hash: true, name: true } } } } } },
+      taRuns: { orderBy: { createdAt: 'desc' }, select: { taMatchId: true, attempt: true, createdAt: true } },
+      replayFiles: { select: { playerId: true, attempt: true, source: true, taMatchId: true, endType: true, score: true, recordedAt: true } },
+    },
+  },
+} as const;
 
 const runsWithoutReplay = (now: number) =>
   prisma.matchMapAttempt.findMany({
@@ -32,21 +47,9 @@ const runsWithoutReplay = (now: number) =>
         match: { tournament: { storeReplays: true } },
       },
     },
-    select: {
-      attempt: true, score: true, failed: true, source: true, timeset: true, beatLeaderScoreId: true, beatLeaderAttemptId: true,
-      player: { select: { id: true, name: true, beatLeaderId: true, taPlatformId: true } },
-      matchMap: {
-        select: {
-          id: true, createdAt: true, runOpenedAt: true, scoresClosedAt: true, replayCalledByTeamIds: true,
-          match: { select: { id: true, name: true, tournamentId: true } },
-          poolMap: { select: { leaderboard: { select: { id: true, difficultyName: true, modeName: true, duration: true, map: { select: { hash: true, name: true } } } } } },
-          taRuns: { orderBy: { createdAt: 'desc' }, select: { taMatchId: true, attempt: true, createdAt: true } },
-          replayFiles: { select: { playerId: true, attempt: true, source: true, taMatchId: true, endType: true, score: true, recordedAt: true } },
-        },
-      },
-    },
+    select: RUN,
   });
-type Wanting = Awaited<ReturnType<typeof runsWithoutReplay>>[number];
+export type Wanting = Awaited<ReturnType<typeof runsWithoutReplay>>[number];
 
 export async function fillFromBeatLeader(now = Date.now()): Promise<number> {
   let kept = 0;
@@ -112,7 +115,7 @@ async function fill(run: Wanting, taStartedAt: Date | null): Promise<boolean> {
 }
 
 /** The player's runs on the map. For someone who keeps theirs private, their leaderboard score is all there is. */
-async function runsOf({ player, matchMap }: Wanting): Promise<BeatLeaderRun[]> {
+export async function runsOf({ player, matchMap }: Wanting): Promise<BeatLeaderRun[]> {
   const lb = matchMap.poolMap.leaderboard;
   const attempts = await beatLeader.getPlayerMapAttempts(player.beatLeaderId, lb.id);
   if (attempts !== 'private') {
@@ -125,7 +128,7 @@ async function runsOf({ player, matchMap }: Wanting): Promise<BeatLeaderRun[]> {
   return [{ id: best.id, endedAt: Number(best.timeset) || 0, played: lb.duration, baseScore: best.baseScore, modifiers: best.modifiers ?? '', replayUrl: best.replay ?? null }];
 }
 
-async function download(url: string): Promise<Uint8Array> {
+export async function download(url: string): Promise<Uint8Array> {
   let next = url;
   // Followed by hand: BeatLeader's older addresses point on to its file host, and nowhere else is fetched from.
   for (let hop = 0; hop < 4; hop++) {

@@ -85,6 +85,7 @@ const attempt = (p: typeof player, over: Record<string, unknown> = {}) =>
   });
 
 beforeAll(async () => {
+  await allow(false);
   ta = createServer((req, res) => {
     taAuth = req.headers.authorization;
     res.end(taFile);
@@ -124,7 +125,7 @@ afterAll(async () => {
 
 describe('a tournament that is not allowed to keep replays', () => {
   it('keeps nothing, whichever way a replay comes', async () => {
-    expect((await prisma.tournament.findUniqueOrThrow({ where: { id: tId } })).storeReplays, 'off by default').toBe(false);
+    expect((await prisma.tournament.findUniqueOrThrow({ where: { id: tId } })).storeReplays, 'switched off').toBe(false);
     taFile = tarf();
     taList = [recording()];
     await take(session(), { tournamentId: 'x', replay: recording(), stored: false, data: tarf() } as never);
@@ -159,9 +160,11 @@ describe('allowing it', () => {
     await send('/admin/replays', fields);
     expect((await prisma.tournament.findUniqueOrThrow({ where: { id: tId } })).storeReplays).toBe(false);
 
+    const others = () => prisma.tournament.findMany({ where: { id: { not: tId } }, select: { id: true, storeReplays: true }, orderBy: { id: 'asc' } });
+    const before = await others();
     await send('/admin/replays', fields, admin);
     expect((await prisma.tournament.findUniqueOrThrow({ where: { id: tId } })).storeReplays).toBe(true);
-    expect((await prisma.tournament.count({ where: { storeReplays: true } })), 'only that one').toBe(1);
+    expect(await others(), 'only that one').toEqual(before);
   });
 });
 

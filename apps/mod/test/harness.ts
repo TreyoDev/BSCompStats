@@ -106,7 +106,15 @@ beforeEach(async () => {
 afterEach(async () => {
   for (const g of games) g.close();
   games = [];
-  await prisma.match.deleteMany({});
+  // The server may still be writing down what a game sent last: Postgres then stops one of the two, and it may be this.
+  for (let tries = 3; ; tries--) {
+    try {
+      await prisma.match.deleteMany({});
+      break;
+    } catch (err) {
+      if (tries <= 1 || !String(err).includes('40P01')) throw err;
+    }
+  }
   await prisma.modDevice.deleteMany({});
   await prisma.modLink.deleteMany({});
   await prisma.replayFile.deleteMany({});

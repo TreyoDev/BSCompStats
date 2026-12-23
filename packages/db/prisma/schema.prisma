@@ -538,9 +538,9 @@ model Tournament {
   replaysLockedAt DateTime?
 
   /// The site keeps every replay played in this tournament's matches (ReplayFile).
-  /// They take up the site's own disk, so only a site admin may switch it on:
+  /// They take up the site's own disk, so only a site admin may switch it off or on:
   /// never the tournament's own staff. See server/replay-actions.
-  storeReplays Boolean @default(false)
+  storeReplays Boolean @default(true)
 
   /// The One Fifteen mod works in this tournament: its matches show in the players' games, its organisers may say whose
   /// game is whose and run maps. A game belongs to a player everywhere, and anyone may make a tournament and put any

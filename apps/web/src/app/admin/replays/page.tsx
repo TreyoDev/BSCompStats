@@ -45,7 +45,7 @@ export default async function AdminReplaysPage({ searchParams }: { searchParams:
         <p className="rounded-md bg-amber-500/12 px-3 py-2 text-sm text-amber-200">This site has no folder for replays (REPLAY_DIR), so none are kept yet.</p>
       )}
 
-      <Panel title="Tournaments" subtitle="Only site admins can change this. Both are off for every new tournament. The mod: One Fifteen shows its matches in the players' games, and its organisers link games to players and run maps. TournamentAssistant's replays also need “Record replays in TA” on the tournament's TA page." flush>
+      <Panel title="Tournaments" subtitle="Only site admins can change this. Replays are kept in every new tournament, about 1 MB each; the mod is off. The mod: One Fifteen shows its matches in the players' games, and its organisers link games to players and run maps. TournamentAssistant's replays also need “Record replays in TA” on the tournament's TA page." flush>
         <ul className="divide-y divide-edge">
           {tournaments.map((t) => {
             const u = used.get(t.id);

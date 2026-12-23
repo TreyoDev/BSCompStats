@@ -22,6 +22,7 @@ import { PlayerAvatarStack } from '@/components/player-card';
 import { MatchLive } from '@/components/match-live';
 import { getMatchSummary } from '@/server/summaries';
 import { ConfirmButton } from '@/components/confirm-button';
+import { watchable } from '@/server/watch';
 import { loadMatch, type MatchView } from '@/server/matches';
 import { getActorOrAnonymous } from '@/server/session';
 import {
@@ -244,6 +245,12 @@ export default async function MatchPage({
         actions={
           <>
             <LiveBadge poolId={match.pool.id} />
+            {/* For whoever can open this page: the replay page asks for no more. */}
+            {match.plannedMaps.some(watchable) && (
+              <Link href={`/t/${slug}/match/${match.id}/watch`} className="inline-flex h-9 items-center gap-2 rounded-lg bg-note-blue px-3 text-sm font-bold text-white transition hover:brightness-115">
+                Watch replays
+              </Link>
+            )}
             {/* In the detailed view each map has its own. */}
             {(view === 'summary' || match.plannedMaps.length === 0) && (
               <CalculatorButton
@@ -373,7 +380,7 @@ export default async function MatchPage({
         <MatchSummaryTable
           match={match}
           visible={new Set([match.teamA.id, match.teamB.id].filter(canSeeLineup))}
-          detailHref={viewHref('detailed')}
+          detailHref={viewHref('detailed')} watchHref={`/t/${slug}/match/${match.id}/watch`}
         />
       )}
 
@@ -535,7 +542,7 @@ export default async function MatchPage({
             <MatchSummaryTable
               match={match}
               visible={new Set([match.teamA.id, match.teamB.id].filter(canSeeLineup))}
-              detailHref={viewHref('detailed')}
+              detailHref={viewHref('detailed')} watchHref={`/t/${slug}/match/${match.id}/watch`}
             />
           )}
 
