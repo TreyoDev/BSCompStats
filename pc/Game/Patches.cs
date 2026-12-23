@@ -28,7 +28,12 @@ namespace OneFifteen
     static class NoPause
     {
         [HarmonyPriority(Priority.First)]
-        static bool Prefix() => Host.Current == null;
+        static bool Prefix()
+        {
+            // watching in a map there is nothing to pause: the button is for the desk
+            if (Theatre.On) { Theatre.Now.Button(); return false; }
+            return Host.Current == null;
+        }
     }
 
     [HarmonyPatch(typeof(GamePause), nameof(GamePause.Pause))]

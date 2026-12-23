@@ -309,6 +309,7 @@ namespace OneFifteen
             text = b.transform.Find("Content/Text").GetComponent<TextMeshProUGUI>();
             text.richText = false;
             text.parseCtrlCharacters = false;
+            text.enableWordWrapping = false;
             button.onClick.AddListener(() => pressed());
             At(x, y, w, h);
             Text = words;

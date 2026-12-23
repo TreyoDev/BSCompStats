@@ -541,12 +541,43 @@ namespace OneFifteen.Core
             return true;
         }
 
+        /// <summary>In the map itself the players stand full size and side by side: their places are this far apart.</summary>
+        public const float Apart = 3.6f;
+        public static float FullX(int i, int count) => (i - (count - 1) / 2f) * Apart;
+        /// <summary>How much higher everything is for this player than for one of 1.80 m.</summary>
+        public static float Lift(Start s) => s == null || s.height <= 0 ? 0 : Math.Max(-0.2f, Math.Min(0.6f, (s.height - 1.8f) / 2));
+
+        /// <summary>
+        /// A block in full size, as the player had it: a missed one flies on past them, a cut one is gone at once (what is seen of the cut is the game's own sparks).
+        /// </summary>
+        public static bool Full(in Note n, double t, float distance, float speed, float lift, ref Block b)
+        {
+            var bomb = n.color < 0 || n.end == Note.Bomb;
+            if (t >= n.time && n.end != Note.Miss) return false;
+            var ahead = n.noteTime - t;
+            var half = distance / 2 / speed;
+            if (ahead > half || ahead < -0.6) return false;
+            var u = (float)(ahead / half);
+            var layer = Math.Max(0, Math.Min(2, (int)n.layer));
+            b.z = Hit + (float)(ahead * speed);
+            b.y = Top[layer] + lift - (Top[layer] + lift - Row[layer]) * u * u;
+            b.x = (Math.Max(-4, Math.Min(7, (int)n.line)) - 1.5f) * Line;
+            b.side = (byte)(n.color == 1 ? 1 : 0);
+            b.faded = false;
+            var arrow = Turn(n.direction, out var turn);
+            b.what = bomb ? Block.What.Bomb : n.gameplay == 3 ? Block.What.Link : arrow ? Block.What.Arrow : Block.What.Dot;
+            var early = Math.Min(1, (1 - u) / 0.4f);
+            b.turn = bomb ? 0 : turn * early * (2 - early);
+            b.size = Math.Min(1, (1 - u) / 0.08f + 0.05f);
+            return true;
+        }
+
         /// <summary>Everything on one lane at a moment, into `to`: how many. `some` is room to work in.</summary>
         public static int All(Timeline line, double t, float distance, float speed, Note[] some, Block[] to)
         {
             if (!(distance >= 2 && distance <= 100)) distance = Distance;
             if (!(speed >= 2 && speed <= 60)) speed = Speed;
-            var lift = line.Start == null || line.Start.height <= 0 ? 0 : Math.Max(-0.2f, Math.Min(0.6f, (line.Start.height - 1.8f) / 2));
+            var lift = Lift(line.Start);
             var n = line.Notes(t - 1, t + Math.Min(distance / 2, Far) / speed, some);
             var k = 0;
             for (var i = 0; i < n && k < to.Length; i++) if (At(some[i], t, distance, speed, lift, ref to[k])) k++;
