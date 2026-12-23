@@ -18,6 +18,7 @@
 #include "../sim/main.cpp"
 
 #include "../core/Files.hpp"
+#include "../game/StageShapes.hpp"
 
 namespace fs = std::filesystem;
 
@@ -436,6 +437,47 @@ static std::unique_ptr<const Piece> Make(int seq, double from, double to, double
     p->numbers.push_back({.time = static_cast<float>(from), .score = static_cast<uint32_t>(seq)});
     p->notes = std::move(notes);
     return p;
+}
+
+/// The stage's shapes: every triangle clockwise as seen from outside, or the game does not draw it.
+static void TestShapes() {
+    using namespace OneFifteen::Shapes;
+    auto outward = [](const string& what, const Shape& s, const std::vector<int>& list, bool flat) {
+        for (size_t i = 0; i < list.size(); i += 3) {
+            auto a = s.at[list[i]], b = s.at[list[i + 1]], c = s.at[list[i + 2]];
+            Point u{b.x - a.x, b.y - a.y, b.z - a.z}, v{c.x - a.x, c.y - a.y, c.z - a.z}, n{u.y * v.z - u.z * v.y, u.z * v.x - u.x * v.z, u.x * v.y - u.y * v.x};
+            // (at a ball's ends some have no size)
+            if (std::hypot(n.x, n.y, n.z) < 1e-7) continue;
+            Yes(what + " outward", flat ? n.z < 0 : n.x * (a.x + b.x + c.x) + n.y * (a.y + b.y + c.y) + n.z * (a.z + b.z + c.z) > 0);
+        }
+    };
+    for (auto& s : {Box(.44f, .44f, .36f, .05f), Box(1, 1, 1, 0), Ball(.2f)}) { outward("front", s, s.front, false); outward("sides", s, s.sides, false); }
+    for (auto& s : {Round(-.2f, .1f), Flat({{-.36f, .38f, 0}, {.36f, .38f, 0}, {0, .06f, 0}})}) outward("a sign", s, s.front, true);
+
+    auto near = [](const string& what, Point p, double x, double y, double z) { Yes(what + ": " + std::to_string(p.x) + " " + std::to_string(p.y) + " " + std::to_string(p.z), std::hypot(p.x - x, p.y - y, p.z - z) < 1e-4); };
+    // a quarter turn to the right: what was ahead is at the right
+    near("turned", Mat::At(Place{.x = 1, .y = 2, .z = 3, .qy = static_cast<float>(M_SQRT1_2), .qw = static_cast<float>(M_SQRT1_2)}) * Point{0, 0, 1}, 2, 2, 3);
+    // down: what was ahead is below
+    near("downwards", Mat::At(Place{.qx = static_cast<float>(M_SQRT1_2), .qw = static_cast<float>(M_SQRT1_2)}) * Point{0, 0, 1}, 0, -1, 0);
+    near("one after the other", Mat::At(Point{1, 0, 0}) * Mat::At(Point{0, 2, 0}, {3, 3, 3}) * Point{1, 1, 1}, 4, 5, 3);
+    auto a = 90 * M_PI / 180;
+    near("a block that is turned", Mat::At(Block{.x = 1, .turn = 90, .size = 2}) * Point{0, -1, 0}, 1 + 2 * std::sin(a), 0, 0);
+    for (auto i = 0; i < 4; i++) {
+        auto s = Lane::At(i, 4);
+        auto m = Mat::At(s);
+        near("a lane is where it stands", m * Point{}, s.x, s.y, s.z);
+        auto far = m * Point{0, 0, Lane::Far};
+        Yes("away from the viewer, and higher", std::abs(std::atan2(far.x, far.z) - std::atan2(s.x, s.z)) < 1e-4 && std::abs(far.y - s.y - .2 * Lane::Far * std::sin(8 * M_PI / 180)) < 1e-4);
+        auto right = m * Point{1, 0, 0};
+        Yes("its right is the viewer's", right.x > s.x && std::abs(right.y - s.y) < 1e-5);
+    }
+    std::array<Places, Lane::Trail> was{};
+    for (int i = 0; i < Lane::Trail; i++) was[i].left = {.x = static_cast<float>(i)};
+    TrailPoints t;
+    Trail(was, false, t);
+    near("the newest is the longest", t[0], 0, 0, .4);
+    near("the oldest has no width", t[Lane::Trail * 2 - 2], Lane::Trail - 1, 0, 1);
+    for (auto v : TrailTriangles()) Yes("a corner of it", v >= 0 && v < static_cast<int>(t.size()));
 }
 
 static void TestTimeline() {
@@ -885,6 +927,7 @@ int main(int argc, char** argv) {
     auto times = getenv("DAMAGE");
     TestDamage(examples, times ? std::atoi(times) : 20000);
     TestTimeline();
+    TestShapes();
     TestPictureClock();
     TestReplay(examples);
     TestRecorder();
