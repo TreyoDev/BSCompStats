@@ -23,7 +23,8 @@ export let matchId = '';
 export let mapA = '';
 export let mapB = '';
 export const filesDir = mkdtempSync(join(tmpdir(), 'mod-files-'));
-export const replayDir = mkdtempSync(join(tmpdir(), 'mod-replays-'));
+/** The site's own, when it runs too (scripts/test-overlay.sh). */
+export const replayDir = process.env.REPLAY_DIR || mkdtempSync(join(tmpdir(), 'mod-replays-'));
 /** Read when the server starts. */
 export const disk = { minFreeGb: 0 };
 export const redis = new Redis(redisUrl);

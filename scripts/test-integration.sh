@@ -56,7 +56,7 @@ done
 curl -sf "$APP_URL/api/health" >/dev/null || { echo "the app did not come up:"; tail -30 "$APP_LOG"; exit 1; }
 
 echo "== tests"
-npx vitest run --config apps/web/test/vitest.config.ts "$@"
+if [ -n "${RUN:-}" ]; then bash -c "$RUN"; else npx vitest run --config apps/web/test/vitest.config.ts "$@"; fi   # RUN: something else against the same site
 if [ "${KEEP:-}" = 1 ]; then
   echo "Left running: app $APP_URL (pid $app_pid), keys in $FIXTURE_FILE, replays in $REPLAY_DIR. Stop with: kill $app_pid; docker compose -f docker-compose.test.yml down -v"
   app_pid=""
