@@ -11,7 +11,7 @@
 #include <thread>
 
 #include "../core/Log.hpp"
-#include "../core/Sites.hpp"
+#include "../core/Around.hpp"
 #include "../core/Watch.hpp"
 
 using namespace OneFifteen::Core;
@@ -296,12 +296,49 @@ int main(int argc, char** argv) {
         game.session = &s;
         s.SetAccount({env("SIM_ID", "1"), env("SIM_NAME", "x")});
         s.Heard = [](const ServerMessage& m) { Out(Seen(m)); };
-        s.Closing = [&] { watch.reset(); Out(Write().Put("ev", "closing").Done()); };
         s.Start();
         Out(Write().Put("ev", "site").Put("host", sites.Host()).Done());
     };
-    sites.Moved = take;
-    sites.Removed = [](const MaybeText& why) { Out(Write().Put("ev", "removed").Put("why", why).Done()); };
+    auto see = [&](const string& id) {
+        auto& s = sites.Session();
+        if (s.Can("watch") && !s.Busy()) watch = std::make_unique<Watch>(s.Server(), s.KeyFor(s.Server()), id, std::vector{50, 50, 100, 200}, static_cast<size_t>(std::atof(env("SIM_ROOM", "41943040").c_str())));
+        return watch != nullptr;
+    };
+    Around around(sites, see, [&] { watch.reset(); Out(Write().Put("ev", "closing").Done()); });
+    around.Moved = take;
+    auto open = [&] {
+        auto& o = around.Now();
+        Write w;
+        w.Put("ev", "open").OpenList("path");
+        for (auto& p : o.path) { w.Open(nullptr).Put("page", p.at.page).Put("id", p.at.id).Put("first", p.first).Close(); }
+        w.CloseList().Put("watching", o.watching).Put("sites", o.sites);
+        OrNull(w, "map", o.map); OrNull(w, "sure", o.sure ? o.sure->sure : MaybeText()); OrNull(w, "remove", o.remove); OrNull(w, "typed", o.typed); OrNull(w, "trust", o.trust); OrNull(w, "note", o.note);
+        return w.Done();
+    };
+    /// The room's buttons, by their names.
+    auto press = [&](const string& what, const string& on) {
+        if (what == "home") around.Home();
+        else if (what == "tournament") around.Tournament(on);
+        else if (what == "match") around.Match(on);
+        else if (what == "back") around.Back();
+        else if (what == "scroll") around.Scroll(std::atoi(on.c_str()));
+        else if (what == "watch") around.Watch();
+        else if (what == "choose") around.Choose(on);
+        else if (what == "press") { if (auto p = sites.Session().Page(); p && p->manage) for (auto& x : p->manage->can) if (x.action == on) { around.Press(x); break; } }
+        else if (what == "yes") around.Yes();
+        else if (what == "no") around.No();
+        else if (what == "sites") around.ShowSites(on != "off");
+        else if (what == "use") around.Use(on);
+        else if (what == "askremove") around.AskRemove(on);
+        else if (what == "remove") around.Remove();
+        else if (what == "starttyping") around.StartTyping();
+        else if (what == "type") around.Type(on);
+        else if (what == "erase") around.Erase();
+        else if (what == "typed") around.Typed();
+        else if (what == "trust") around.Trust();
+        Out(open());
+    };
+    sites.Removed = [was = sites.Removed](const MaybeText& why) { was(why); Out(Write().Put("ev", "removed").Put("why", why).Done()); };
 
     std::mutex gate;
     std::deque<string> commands;
@@ -338,7 +375,8 @@ int main(int argc, char** argv) {
             } else if (word == "add") Out(Write().Put("ev", "added").Put("ok", sites.Add(one)).Done());
             else if (word == "use") Out(Write().Put("ev", "used").Put("ok", sites.Use(one)).Done());
             else if (word == "remove") Out(Write().Put("ev", "removing").Put("ok", sites.Remove(one)).Done());
-            else if (word == "watch") { if (session.Can("watch") && !session.Busy()) watch = std::make_unique<Watch>(session.Server(), session.KeyFor(session.Server()), one, std::vector{50, 50, 100, 200}); }
+            else if (word == "watch") Out(Write().Put("ev", "watches").Put("ok", see(one)).Done());
+            else if (word == "room") press(one, two);
             else if (word == "unwatch") watch.reset();
         }
         auto& session = sites.Session();

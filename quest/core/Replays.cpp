@@ -30,8 +30,11 @@ namespace OneFifteen::Core {
 
     void Replays::Save(const Text& runId, std::span<const uint8_t> file) {
         if (runId.empty() || runId.find('/') != Text::npos || runId[0] == '.') return;
-        Replace(dir / (runId + ".send"), {});
-        Replace(dir / (runId + ".bsor"), file);
+        {
+            std::lock_guard lock(pair);
+            Replace(dir / (runId + ".send"), {});
+            Replace(dir / (runId + ".bsor"), file);
+        }
         Tidy();
         Poke();
     }
@@ -121,7 +124,11 @@ namespace OneFifteen::Core {
             if (store.Waiting(run)) continue;
             auto mark = dir / (run + ".send");
             std::error_code e;
-            if (!fs::exists(dir / (run + ".bsor"), e) || Send(run)) fs::remove(mark, e);
+            {
+                std::lock_guard lock(pair);
+                if (!fs::exists(dir / (run + ".bsor"), e)) { fs::remove(mark, e); continue; }
+            }
+            if (Send(run)) fs::remove(mark, e);
             else done = false;
         }
         return done;

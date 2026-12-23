@@ -492,6 +492,20 @@ static void TestTimeline() {
     Yes("a missed one goes on", b && b->faded && b->z < -2 && b->size < 1);
     Is("up is the other way round", *Lane::Turn(0), 180);
     Yes("a dot has no way", !Lane::Turn(8));
+    // "down" turned by the angle is where the arrow points
+    int ways[8][2] = {{0, 1}, {0, -1}, {-1, 0}, {1, 0}, {-1, 1}, {1, 1}, {-1, -1}, {1, -1}};
+    for (int d = 0; d < 8; d++) {
+        auto r = *Lane::Turn(d) * M_PI / 180;
+        Yes("direction " + std::to_string(d), std::lround(std::sin(r) * 1.2) == ways[d][0] && std::lround(-std::cos(r) * 1.2) == ways[d][1]);
+    }
+    // no step that is not smooth, on the way in
+    n = {.time = 10, .noteTime = 10, .end = Note::Good, .color = 0, .lane = 1, .layer = 2, .direction = 4};
+    std::optional<Block> was;
+    for (auto t = 9.4; t < 10; t += 1 / 90.0) if (auto x = Lane::At(n, t, 18, 16, 0)) { Yes("smooth", !was || (x->z < was->z && std::abs(x->turn - was->turn) < 40)); was = x; }
+    n.end = Note::Bad;
+    Yes("a bad cut", Lane::At(n, 10.05, 18, 16, 0)->what == Block::BadFlash);
+    n.end = Note::Bomb; n.color = -1;
+    Yes("a bomb", Lane::At(n, 9.9, 18, 16, 0)->what == Block::Bomb);
 }
 
 /// The song time that is shown, for a whole song and whatever may happen in it. `server` runs an hour ahead of `now`.
@@ -579,6 +593,31 @@ static void TestPictureClock() {
         s.Run(30, live);
         pause(29.75);
         Yes("and room is kept", *s.clock.Time() < 29.75 - 5);
+    }
+    for (auto wrong : {-60000.0, 60000.0}) {
+        // a game whose clock is wrong by a minute, either way
+        PictureClock c;
+        auto last = 0.0, off = 0.0;
+        for (auto now = 0.0; now < 75000; now += 1000 / 90.0) {
+            auto to = std::floor(now / 250) / 4;
+            std::vector<Reach> r{{0, to, to * 1000 + wrong, to * 1000 + 60, true}};
+            c.Frame(now, now, r);
+            if (now > 50000) { off = std::max(off, std::abs((*c.Time() - last) * 90 - 1)); Is("still ten seconds behind", *c.Time(), now / 1000 - 10, .5); }
+            last = c.Time().value_or(0);
+        }
+        Yes("and evenly", off < .031);
+    }
+    {
+        // one came back half a minute late and plays from the beginning: the first counts, and after it the other, from where they are
+        PictureClock c;
+        for (auto now = 0.0; now < 60000; now += 1000 / 90.0) {
+            auto a = std::clamp(std::floor(now / 250) / 4, 0.0, 40.0), b = std::clamp(std::floor((now - 30000) / 250) / 4, 0.0, 40.0);
+            std::vector<Reach> r{{0, a, a * 1000, a * 1000, a < 40}};
+            if (b > 0) r.push_back({0, b, 30000 + b * 1000, 30000 + b * 1000, true});
+            c.Frame(now, now, r);
+            if (std::abs(now - 39000) < 6) Is("the first counts", *c.Time(), 29, .3);
+        }
+        Is("then the other", *c.Time(), 20, .3);
     }
     PictureClock none;
     none.Frame(0, 0, {});

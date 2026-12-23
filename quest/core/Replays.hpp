@@ -15,6 +15,8 @@ namespace OneFifteen::Core {
         const Store& store;
         std::vector<int> waits;
         std::mutex gate;
+        /// The two files of a replay are written, or looked at, together: a mark whose file is not there yet would be taken for a lost one.
+        std::mutex pair;
         std::condition_variable news;
         std::shared_ptr<Net::Stop> going;
         bool quiet = true, poked = true, over = false;

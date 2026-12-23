@@ -43,6 +43,8 @@ class Server:
             if version: self.tls.minimum_version = self.tls.maximum_version = version
         self.handle = lambda method, path, head, body, c: (200, b'hello')
         self.socket = None
+        self.instead = None # what is said in place of taking the WebSocket
+        self.seen = [] # every request's address and key
         threading.Thread(target=self.accept, daemon=True).start()
     def accept(self):
         while True:
@@ -61,6 +63,8 @@ class Server:
             lines = head.decode().split('\r\n')
             method, path, _ = lines[0].split(' ')
             h = {k.lower(): v for k, v in (l.split(': ', 1) for l in lines[1:])}
+            h[':path'] = path; self.seen.append((path, h.get('authorization')))
+            if self.instead and h.get('upgrade'): c.sendall(self.instead); return
             if h.get('upgrade') == 'websocket':
                 accept = base64.b64encode(hashlib.sha1((h['sec-websocket-key'] + '258EAFA5-E914-47DA-95CA-C5AB0DC85B11').encode()).digest()).decode()
                 c.sendall(('HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: %s\r\n\r\n' % accept).encode())
@@ -209,11 +213,11 @@ class Match:
     def mine(self, state): self.players = [{'id': 'p', 'name': 'P', 'teamId': 'A', 'state': state, 'online': True}]; self.state()
     says = lambda self, state: any(m['type'] == 'progress' and m['state'] == state for m in self.said)
 class Sim:
-    def __init__(self, server, match, folder=None, **settings):
+    def __init__(self, server, match, folder=None, env={}, **settings):
         server.socket, server.handle = match.socket, match.http
         self.dir = folder or tempfile.mkdtemp(dir=tmp)
         if not folder: open(self.dir + '/device.key', 'w').write(KEY + '\n')
-        self.p = subprocess.Popen([*run_with, os.path.join(build, 'core-sim'), 'wss://localhost:%d/mod/ws' % server.port, self.dir], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env={**os.environ, 'SIM_CA': tmp + '/ours.pem'})
+        self.p = subprocess.Popen([*run_with, os.path.join(build, 'core-sim'), 'wss://localhost:%d/mod/ws' % server.port, self.dir], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env={**os.environ, 'SIM_CA': tmp + '/ours.pem', **env})
         self.news = []; self.err = []
         threading.Thread(target=lambda: [self.news.append(json.loads(l[2:])) for l in self.p.stdout if l.startswith('@@')], daemon=True).start()
         threading.Thread(target=lambda: [self.err.append(l) for l in self.p.stderr], daemon=True).start()
@@ -253,7 +257,7 @@ def after(m, s):
 # all well
 m = Match(); s = Sim(good, m, songMs=3000); play(m, s); whole(m, 3); after(m, s)
 check('pings are answered', set(m.ws.pongs) == {b'are you there', b'x'}); check('a message in pieces', 'in pieces' in s.end())
-check('hello', m.hellos[0]['protocol'] == 2 and m.hellos[0]['fresh'] and m.hellos[0]['mod']['platform'] == 'quest')
+check('hello', m.hellos[0]['protocol'] == 3 and m.hellos[0]['fresh'] and m.hellos[0]['mod']['platform'] == 'quest')
 check('numbers four times a second', 9 <= sum(x['type'] == 'live' for x in m.said) <= 14)
 
 # the line goes again and again, once for all of the second half; batches get lost on the way
@@ -266,7 +270,7 @@ check('dropped often', m.conns > 4, m.conns); check('says it is back, not new', 
 # nothing is confirmed: at most 32 batches ahead, and the rest once it is
 m = Match(); m.confirm = False; s = Sim(good, m, songMs=11000); play(m, s); time.sleep(9.5)
 check('no more than 32 unconfirmed', len(m.batches) == 32, len(m.batches))
-m.confirm = True; m.ws.say(type='live.have', runId=R, next=32); whole(m, 11); s.end()
+m.confirm = True; m.ws.say(type='live.have', runId=R, next=32); whole(m, 11); s.end(); OLD = m
 
 # not wanted; and the replay is not either
 m = Match(); m.ask = False; m.replay = 'not-kept'; s = Sim(good, m, songMs=600); play(m, s); until('ended', lambda: s.has('ended'))
@@ -311,5 +315,155 @@ until('out again', lambda: m.says('left')); time.sleep(.3); check('never ready, 
 
 # a server that says nothing any more is left after ten seconds, for another try
 m = Match(); s = Sim(good, m); until('connected', lambda: m.hellos); m.silent = True; t = time.time(); until('left', lambda: m.conns > 1, 20); check('after 10 seconds', 8 < time.time() - t < 13); s.end()
+
+# ------------------------------------------------------------ looking around, organisers, watching, other sites
+class Site:
+    """A server that knows protocol 3, or an old one."""
+    def __init__(self, can=('look', 'watch', 'manage'), name='Test Site'):
+        self.site = {'name': name, 'can': list(can)} if can is not None else None
+        self.said = []; self.keys = []; self.ws = None; self.run = None; self.conns = 0; self.watches = []; self.watched = []; self.ended = 0; self.on_watch = lambda ws, m: None
+    def state(self, phase=None, **more):
+        self.run = phase and {'id': R, 'mapId': 'pm', 'hash': H, 'difficulty': 'ExpertPlus', 'mode': 'Standard', 'attempt': 1, 'phase': phase, 'mine': True, 'enter': phase == 'entering', 'startAt': None, 'noFail': True, 'players': [], 'waitingFor': None, **more}
+        self.ws.say(type='state', rev=1, you={'id': 'p', 'name': 'P'}, active=True, event=None, match=None, run=self.run, stopped=[])
+    def socket(self, ws):
+        self.keys.append(ws.head.get('authorization'))
+        if ws.head[':path'] == '/mod/watch':
+            self.watches.append(ws)
+            try:
+                while True:
+                    m = ws.read()
+                    if m['type'] == 'ping': ws.say(type='pong', t=m['t'], time=int(time.time() * 1000))
+                    else: self.watched.append(m); self.on_watch(ws, m)
+            finally: self.ended += 1
+        self.conns += 1
+        while True:
+            m = ws.read()
+            if m['type'] == 'ping': ws.say(type='pong', t=m['t'], time=int(time.time() * 1000)); continue
+            self.said.append(m)
+            if m['type'] == 'hello':
+                self.ws = ws
+                ws.say(type='welcome', protocol=3 if self.site else 2, linked=True, time=int(time.time() * 1000), **({'site': self.site} if self.site else {}))
+                self.state() if not self.run else ws.say(type='state', rev=1, you={'id': 'p', 'name': 'P'}, active=True, event=None, match=None, run=self.run, stopped=[])
+            if m['type'] == 'result': ws.say(type='ack', id=m['id'], counted=True, reason=None)
+            if m['type'] == 'unlink': ws.say(type='unlinked')
+    def http(self, *a): return 200, b'{"status":"not-kept"}'
+    def drop(self): self.ws.c.shutdown(socket.SHUT_RDWR)
+    of = lambda self, t: [m for m in self.said if m['type'] == t]
+    says = lambda self, state: any(m['state'] == state for m in self.of('progress'))
+examples = os.environ.get('EXAMPLES') or os.path.join(here, '../../../bscompstats/packages/mod/protocol/examples')
+def page(name, **at):
+    p = json.load(open('%s/server.page.%s.json' % (examples, name))); p['at'].update(at); return p
+def count(s, ev): return sum(n['ev'] == ev for n in s.news)
+def last(s, ev): return next((n for n in reversed(s.news) if n['ev'] == ev), None)
+def answer(s, command, ev):
+    n = count(s, ev); s.tell(command); until(command, lambda: count(s, ev) > n); return last(s, ev)['ok']
+def met(m): until('met', lambda: m.of('hello')); time.sleep(.1)
+
+# pages: only the one that was asked for, asked again after a drop
+m = Site(); s = Sim(good, m); met(m)
+check('home', answer(s, 'look home', 'look')); until('asked', lambda: m.of('look')); check('for home', m.of('look')[0]['at'] == {'page': 'home'})
+m.ws.say(**page('home')); until('a page', lambda: count(s, 'page') == 1)
+s.tell('look match m1'); until('asked', lambda: len(m.of('look')) == 2)
+m.ws.say(**page('home')); m.ws.say(**page('match', id='m2')); time.sleep(.2); check('others are thrown away', answer(s, 'act stop', 'pressed') is False)
+m.said.clear(); m.drop(); until('asked again', lambda: [x['at'] for x in m.of('look')] == [{'page': 'match', 'id': 'm1'}])
+
+# a press: once, whatever becomes of the line
+m.ws.say(**page('match.manage')); n = count(s, 'page'); until('a page', lambda: count(s, 'page') >= 2); time.sleep(.1)
+check('pressed', answer(s, 'act undo', 'pressed')); a = until('sent', lambda: m.of('act'))[0]
+check('with what was on screen', a['matchId'] == 'm1' and a['action'] == 'undo' and a['after'] == page('match.manage')['page']['manage']['after'], a)
+check('one at a time', not answer(s, 'act stop', 'pressed'))
+m.ws.say(type='done', id='somebody', ok=True, error=None); time.sleep(.1); check("another's answer is none", last(s, 'acting')['on'])
+m.ws.say(type='done', id=a['id'], ok=False, error='That start is gone.'); until('answered', lambda: not last(s, 'acting')['on']); check('why not', last(s, 'acting')['error'] == 'That start is gone.')
+check('again', answer(s, 'act stop', 'pressed')); until('sent', lambda: len(m.of('act')) == 2); m.said.clear(); m.drop()
+until('lost', lambda: not last(s, 'acting')['on']); check('said so', last(s, 'acting')['error'] == 'Connection lost')
+until('back', lambda: m.of('look')); time.sleep(.3); check('never sent again', not m.of('act'))
+s.tell('away'); time.sleep(.2); check('not without a line', not answer(s, 'act stop', 'pressed') and last(s, 'acting')['error'] == 'No connection')
+m.said.clear(); s.tell('back'); until('back', lambda: m.of('look')); time.sleep(.3); check('nor later', not m.of('act')); s.end()
+m = Site(); s = Sim(good, m, env={'SIM_ACT_MS': '400'}); met(m); s.tell('look match m1'); until('asked', lambda: m.of('look')); m.ws.say(**page('match.manage')); until('a page', lambda: s.has('page')); time.sleep(.1)
+s.tell('act stop'); until('let go of', lambda: (last(s, 'acting') or {}).get('error') == 'No answer', 2); time.sleep(.3); check('sent once', len(m.of('act')) == 1); s.end()
+
+# the player's own run: everything is closed, and said, before the map is loaded; nothing in the song, nor after a drop in it
+m = Site(); s = Sim(good, m, songMs=2500); met(m); s.tell('look match m1'); until('asked', lambda: m.of('look')); m.ws.say(**page('match')); until('a page', lambda: s.has('page'))
+check('another one', answer(s, 'add x.test', 'added')); check('watching', answer(s, 'watch m1', 'watches')); until('watching', lambda: m.watched)
+m.state('loading'); until('loaded', lambda: m.says('loaded')); l = s.has('load')
+check('closed before it loads', not l['looking'] and not l['watching'] and s.news.index(s.has('closing')) < s.news.index(l), l)
+until('the watching is over', lambda: m.ended == 1, 2)
+order = [(x['type'], x.get('at'), x.get('state')) for x in m.said]; check('said first', order.index(('look', None, None)) < next(i for i, x in enumerate(order) if x[0] == 'progress'), order)
+check('nothing opens', not answer(s, 'look home', 'look') and not answer(s, 'watch m1', 'watches') and not answer(s, 'use x.test', 'used'))
+m.state('entering'); until('ready', lambda: m.says('ready')); m.state('starting', enter=True, startAt=int(time.time() * 1000) + 300); until('began', lambda: s.has('began')); pages = count(s, 'page')
+m.said.clear(); m.ws.say(**page('match')); m.ws.say(**page('home')); check('nor in the song', not answer(s, 'look home', 'look') and not answer(s, 'watch m1', 'watches') and not answer(s, 'act stop', 'pressed')); time.sleep(.2)
+check('a page does not get through', count(s, 'page') == pages); m.drop(); until('back', lambda: m.of('hello')); time.sleep(.3); check('nothing is asked for', not m.of('look') and not m.of('act') and not m.of('watch') and len(m.watches) == 1)
+until('over', lambda: s.has('ended')); m.run = None; m.state(); until('counted', lambda: m.of('result')); time.sleep(.3); check('nothing comes back by itself', not m.of('look') and len(m.watches) == 1)
+check('but by hand', answer(s, 'look home', 'look')); s.tell('set other true'); until('another song: closed', lambda: m.of('look') and m.of('look')[-1]['at'] is None); check('nor there', not answer(s, 'look home', 'look')); s.end()
+
+# the room's buttons
+m = Site(); s = Sim(good, m); met(m)
+def room(what): n = count(s, 'open'); s.tell('room ' + what); until(what, lambda: count(s, 'open') > n); return last(s, 'open')
+room('home'); room('scroll 3'); room('tournament t1'); o = room('match m1'); check('three deep', [p['page'] for p in o['path']] == ['home', 'tournament', 'match'] and o['path'][0]['first'] == 3, o)
+until('asked', lambda: m.of('look') and m.of('look')[-1]['at'].get('id') == 'm1'); check('nothing to watch yet', not room('watch')['watching'])
+def give(**manage): p = page('match.manage'); p['page']['manage'].update(manage); n = count(s, 'page'); m.ws.say(**p); until('a page', lambda: count(s, 'page') > n); time.sleep(.05)
+def finish(): a = m.of('act')[-1]; m.ws.say(type='done', id=a['id'], ok=True, error=None); until('done', lambda: not last(s, 'acting')['on'])
+give(); check('asks first', room('press undo')['sure']); check('no', room('no')['sure'] is None and not m.of('act'))
+room('press undo'); give(); room('yes'); until('yes, to a page that offers the same', lambda: len(m.of('act')) == 1); finish()
+room('press undo'); give(after=4); check('the last one is another by now', room('yes')['sure'] is None); time.sleep(.2); check('nothing is done', len(m.of('act')) == 1)
+room('press undo'); room('press undo'); until('pressed twice is yes', lambda: len(m.of('act')) == 2); check('to what there is now', m.of('act')[1]['after'] == 4); finish()
+room('press stop'); until('without a question at once', lambda: len(m.of('act')) == 3); finish()
+check('chosen', room('choose pm1')['map'] == 'pm1' and room('choose pm1')['map'] is None)
+check('one back', len(room('back')['path']) == 2 and len(room('back')['path']) == 1 and room('back')['path'] == []); until('said', lambda: m.of('look')[-1]['at'] is None)
+room('sites'); room('starttyping'); room('type exa mple'); check('no name', room('typed')['note'] == "Not a site's name"); room('starttyping'); room('type x.testt'); room('erase'); check('asked first', room('typed')['trust'] == 'x.test'); o = room('trust'); check('there', o['typed'] is None and o['sites'])
+room('starttyping'); room('type X.test'); check('once', room('typed')['note'] == 'Already there'); check('no keyboard', room('back')['typed'] is None and last(s, 'open')['sites'])
+check('asks before it goes', room('askremove x.test')['remove'] == 'x.test' and room('no')['remove'] is None); room('askremove bs.treyo.dev'); check('ours stays', room('remove')['note'] == 'Not possible now')
+room('match m1'); until('asked', lambda: m.of('look')[-1]['at']); p = page('match'); p['page']['run']['phase'] = 'playing'; n = count(s, 'page'); m.ws.say(**p); until('a page', lambda: count(s, 'page') > n); time.sleep(.05); check('watching', room('watch')['watching']); until('its line', lambda: m.watched)
+check('nothing else beside it', len(room('home')['path']) == 1); room('starttyping'); m.state('loading'); until('loaded', lambda: m.says('loaded')); o = room('home'); check('all closed, and stays so', o['path'] == [] and not o['watching'] and not o['sites'] and room('sites')['sites'] is False and room('starttyping')['typed'] is None, o); s.end()
+
+# an old server
+m = Site(None); s = Sim(good, m, songMs=300); met(m); check('nothing to see', not answer(s, 'look home', 'look') and not answer(s, 'watch m1', 'watches') and not answer(s, 'act stop', 'pressed'))
+m.state('loading'); until('loaded', lambda: m.says('loaded')); m.state('entering'); until('ready', lambda: m.says('ready')); m.state('starting', enter=True, startAt=int(time.time() * 1000) + 200)
+until('a result as ever', lambda: m.of('result')); check('told nothing it does not know', {x['type'] for x in m.said} <= {'hello', 'progress', 'live', 'result'}, {x['type'] for x in m.said}); s.end()
+
+# two sites: each its own key, a redirect is not followed
+other = Server(); KEY2 = 'of15_' + 'z' * 43; m = Site(); o = Site(name='Other'); other.socket, other.handle = o.socket, o.http; host = 'localhost:%d' % other.port
+good.seen.clear(); s = Sim(good, m); met(m); there = s.dir + '/sites/localhost_%d' % other.port
+check('taken, not twice what is no host', answer(s, 'add ' + host, 'added') and not answer(s, 'add http://x.org', 'added') and not answer(s, 'add me@' + host, 'added'))
+os.makedirs(there, exist_ok=True); open(there + '/device.key', 'w').write(KEY2)
+check('gone to', answer(s, 'use ' + host, 'used')); until('there', lambda: o.of('hello')); time.sleep(.3); check('its key only', set(o.keys) == {'Bearer ' + KEY2}, len(o.keys))
+check('and no line to the first', m.ws and m.conns == 1); s.tell('watch m1'); until('watching there', lambda: o.watched)
+s.tell('use bs.treyo.dev'); until('back at the first', lambda: m.conns == 2); until('watching ended', lambda: o.ended >= 1); check('the first has its own', set(m.keys) == {'Bearer ' + KEY})
+check('no key of the one at the other', {k for _, k in good.seen} == {'Bearer ' + KEY} and {k for _, k in other.seen} == {'Bearer ' + KEY2})
+s.tell('use ' + host); until('there again', lambda: o.conns == 2); check('not while it is the one in use', not answer(s, 'remove ' + host, 'removing'))
+s.tell('use bs.treyo.dev'); until('home', lambda: last(s, 'site')['host'] == 'bs.treyo.dev' and m.conns == 3)
+# a result that waits keeps it, and its key
+one = json.load(open(examples + '/game.result.json')); waits = there + '/results/' + one['id'] + '.json'; json.dump(one, open(waits, 'w'))
+check('asked', answer(s, 'remove ' + host, 'removing')); until('refused', lambda: s.has('removed')); check('with why', s.has('removed').get('why') and os.path.exists(there + '/device.key') and not o.of('unlink')); os.replace(waits, tmp + '/waited.json')
+check('now', answer(s, 'remove ' + host, 'removing')); until('told', lambda: o.of('unlink')); until('removed', lambda: count(s, 'removed') == 2); check('gone', last(s, 'removed').get('why') is None and not os.path.exists(there + '/device.key'))
+check('ours is not', open(s.dir + '/device.key').read().strip() == KEY and m.conns == 3 and not m.of('unlink')); check('not in the list', not answer(s, 'use ' + host, 'used')); check('and still no key at the wrong one', {k for _, k in other.seen} == {'Bearer ' + KEY2}); s.end()
+for code in ('302 Found', '307 Temporary Redirect', '101 Switching'):
+    o2 = Server(); o2.socket = Site().socket; t = 'http://localhost:%d/mod/ws' % o2.port
+    good.instead = ('HTTP/1.1 %s\r\nLocation: %s\r\nContent-Length: 0\r\n\r\n' % (code, t)).encode(); s = Sim(good, Site()); n = len(good.seen); until('tried', lambda: len(good.seen) > n + 1); time.sleep(.2); s.end(); check('%s is not followed' % code, not o2.seen)
+good.instead = None
+
+# watching: the song of before, 10 s behind, through a cut line; a key taken back ends it
+song = OLD.batches; first = struct.unpack('<d', song[0][8:16])[0]; shift = 0
+wrap = lambda p, b: b'\x02' + bytes([len(p)]) + p.encode() + b[:8] + struct.pack('<d', struct.unpack('<d', b[8:16])[0] + shift) + b[16:]
+def feed(ws, w, more=()):
+    ws.say(type='watching', matchId='m1', run={'id': R, 'mapId': 'pm', 'hash': H, 'difficulty': 'ExpertPlus', 'mode': 'Standard', 'attempt': 1, 'phase': 'playing', 'startAt': None, 'players': [{'id': i, 'name': i, 'teamId': 'A', 'state': 'playing', 'online': True} for i in ('p1', 'p2')]})
+    for i in range(sent):
+        for p in ('p1', 'p2'):
+            if i >= next((h['next'] for h in w['have'] if h['playerId'] == p), 0):
+                with ws.lock: ws.raw(0x82, wrap(p, song[i]))
+sent = 42; m = Site(); m.on_watch = feed; s = Sim(good, m); met(m); shift = time.time() * 1000 - struct.unpack('<d', song[41][8:16])[0]
+s.tell('watch m1'); until('a picture', lambda: (last(s, 'watch') or {}).get('time') is not None); check('with nothing yet', m.watched[0] == {'type': 'watch', 'matchId': 'm1', 'have': []}, m.watched[0]); time.sleep(1.5)
+def off(): n = last(s, 'watch'); return n['at'] - ((struct.unpack('<d', song[0][8:16])[0] + shift - struct.unpack('<i', song[0][20:24])[0] / 10) + n['time'] * 1000) # ms from that moment of the song to its showing
+check('ten seconds behind', abs(off() - 10000) < 400, off()); check('both of them', all(p['any'] and p['playing'] and not p['waiting'] for p in last(s, 'watch')['players']), last(s, 'watch'))
+bad = [f for f in os.listdir(examples) if f.startswith('play.bad') and f.endswith('.bin')]
+for f in bad:
+    b = open(examples + '/' + f, 'rb').read(); ws = m.watches[0]
+    with ws.lock: ws.raw(0x82, b); ws.raw(0x82, b'\x02\x02p1' + b)
+with m.watches[0].lock: m.watches[0].raw(0x82, wrap('p1', song[3])); m.watches[0].raw(0x82, wrap('stranger', song[3])); m.watches[0].raw(0x81, b'{"type":')
+time.sleep(.3); check('bad ones do nothing', len(m.watches) == 1 and abs(off() - 10000) < 400); m.watches[0].c.shutdown(socket.SHUT_RDWR); until('again', lambda: len(m.watched) == 2)
+check('with what it has', sorted(m.watched[1]['have'], key=lambda h: h['playerId']) == [{'runId': R, 'playerId': p, 'next': 42} for p in ('p1', 'p2')], m.watched[1]); time.sleep(.5); check('and goes on', abs(off() - 10000) < 400 and last(s, 'watch')['status'] == '', last(s, 'watch'))
+m.watches[1].raw(0x88, struct.pack('>H', 4003)); until('over', lambda: last(s, 'watch')['status'] == 'Over'); time.sleep(.6); check('not tried again', len(m.watches) == 2); s.tell('unwatch'); check('the match itself goes on', m.conns == 1); s.end()
+m = Site(); m.on_watch = feed; s = Sim(good, m, env={'SIM_ROOM': '200000'}); met(m); s.tell('watch m1'); until('a picture', lambda: (last(s, 'watch') or {}).get('held', 0) > 150000); time.sleep(.5)
+check('no more than allowed is held', max(n['held'] for n in s.news if n['ev'] == 'watch') <= 200000, max(n['held'] for n in s.news if n['ev'] == 'watch')); s.end()
 print('net: ok,', ok, 'checks', flush=True)
 os._exit(0)

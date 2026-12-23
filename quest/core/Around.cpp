@@ -78,11 +78,16 @@ namespace OneFifteen::Core {
         auto& s = sites.Session();
         auto page = s.Page();
         if (s.Acting() || !page || !page->manage) return;
-        if (what.sure) {
+        if (what.sure && now.sure != what) {
             now.sure = what;
             now.after = page->manage->after;
             Changed();
-        } else s.Act(*page, Can(what));
+        } else if (what.sure) Yes();
+        else {
+            auto press = what;
+            if (now.sure) { now.sure.reset(); Changed(); }
+            s.Act(*page, press);
+        }
     }
 
     void Around::Yes() {
@@ -90,9 +95,10 @@ namespace OneFifteen::Core {
         auto what = *now.sure;
         now.sure.reset();
         Changed();
-        // the page may be a newer one than the question: then nothing may have come in between that it was about
+        // the page may be a newer one than the question. "Take back the last ban?" was about the last one then
         auto page = sites.Session().Page();
-        if (page && page->manage && (page->manage->after == now.after || (what.action != "pick" && what.action != "ban" && what.action != "undo"))) sites.Session().Act(*page, what);
+        if (!page || !page->manage || page->manage->after != now.after) return;
+        for (auto& c : page->manage->can) if (c.action == what.action && c.mapId == what.mapId && c.runId == what.runId) { sites.Session().Act(*page, c); return; }
     }
 
     void Around::No() {
@@ -105,6 +111,7 @@ namespace OneFifteen::Core {
     // ------------------------------------------------------------ sites
 
     void Around::ShowSites(bool on) {
+        if (on && sites.Session().Busy()) return;
         now.sites = on;
         now.firstSite = 0;
         now.remove.reset();
