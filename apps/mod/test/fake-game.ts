@@ -176,8 +176,13 @@ export class FakeGame {
     const upTo = <T extends { time: number }>(k: keyof typeof at, to: number) => { const l = real![k] as unknown as T[], a = at[k]; while (at[k] < l.length && l[at[k]]!.time <= to) at[k]++; return l.slice(a, at[k]); };
     let numbers = { score: 0, maxSoFar: 0, combo: 0, misses: 0 };
     const close = (end: PlayBatch['end']) => {
+      const now = Math.max(from, (Date.now() - song.began!) / 1000);
+      // a real picture of a long time (this program was held up) is more than one batch may hold, so it goes in several
+      while (real && now - from > 1) one(null, from + 1);
+      one(end, now);
+    };
+    const one = (end: PlayBatch['end'], to: number) => {
       const seq = picture.batches.length;
-      const to = Math.max(from, (Date.now() - song.began!) / 1000);
       const played = { mod: { version: '0', platform: 'pc' as const, gameVersion: '1.40.8' }, hash: this.hashNow(), difficulty: 'ExpertPlus', mode: 'Standard', modifiers: ['NF'], startedAt: song.began!, colors: null };
       const head = { runId: song.runId, seq, last: end !== null, at: Date.now(), from, to, fps: 90, end, pauses: [] };
       if (real) {
