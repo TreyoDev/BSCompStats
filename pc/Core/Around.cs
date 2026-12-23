@@ -101,7 +101,7 @@ namespace OneFifteen.Core
         }
         bool CanPlay(string map) => !session.Busy && Now.At?.page == "match" && session.Page?.match?.maps.Any(m => m.id == map && m.plays?.Count > 0 && m.matchMapId != null) == true;
         /// <summary>What was watched came to its end by itself.</summary>
-        public void Watched() { if (Now.watching) Back(); }
+        public void Watched() { if (Now.watching) { unwatch(); Set(n => n.watching = false); } }
 
         /// <summary>Called when a page has come. What is watched may be gone, or not for this player any more: its stage does not stay either.</summary>
         public void Tidy()

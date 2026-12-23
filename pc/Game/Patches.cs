@@ -30,9 +30,20 @@ namespace OneFifteen
         [HarmonyPriority(Priority.First)]
         static bool Prefix()
         {
-            // watching in a map there is nothing to pause: the button is for the desk
-            if (Theatre.On) { Theatre.Now.Button(); return false; }
-            return Host.Current == null;
+            // watching in a map there is nothing to pause
+            return Host.Current == null && !Theatre.On;
+        }
+    }
+
+    // and the button is for the desk; a headset taken off or another window in front leaves that alone
+    [HarmonyPatch(typeof(PauseController), "HandleMenuButtonTriggered")]
+    static class TheButton
+    {
+        static bool Prefix()
+        {
+            if (Host.Current != null || !Theatre.On) return true;
+            Theatre.Now.Button();
+            return false;
         }
     }
 

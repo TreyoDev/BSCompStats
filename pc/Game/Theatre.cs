@@ -21,8 +21,11 @@ namespace OneFifteen
         public static bool On => on != null;
         public static Theatre Now => on;
 
+        /// <summary>A live picture's time (NaN: nothing to show), how fast it runs (0: it stands still), and what is up with it.</summary>
+        public struct Moment { public double time, rate; public string status; }
+
         /// <summary>Whose time is it: the picture's (live), or the song's (null: a play that is over, which can be stopped and wound).</summary>
-        Func<double> clock;
+        Func<Moment> clock;
         Func<Watched, double> time;
         Action gone;
         Watched[] players;
@@ -44,7 +47,7 @@ namespace OneFifteen
         public Seen View { get; private set; } = Seen.All;
         public int Who { get; private set; }
 
-        public static Theatre Enter(BeatmapLevel level, BeatmapKey key, Watched[] players, Side[] sides, Func<double> clock, Func<Watched, double> time, Action gone)
+        public static Theatre Enter(BeatmapLevel level, BeatmapKey key, Watched[] players, Side[] sides, Func<Moment> clock, Func<Watched, double> time, Action gone)
         {
             if (on != null) throw new InvalidOperationException("already in a map");
             var o = new GameObject("One Fifteen theatre");
@@ -65,7 +68,7 @@ namespace OneFifteen
                 t.StartCoroutine(t.Settle());
                 return t;
             }
-            catch (Exception) { t.Left(); throw; }
+            catch (Exception) { on = null; Destroy(o); throw; }
         }
 
         static T Here<T>() where T : Component => Resources.FindObjectsOfTypeAll<T>().FirstOrDefault(x => x.gameObject.scene.IsValid() && x.gameObject.activeInHierarchy);
@@ -124,11 +127,17 @@ namespace OneFifteen
         /// <summary>Every frame: the moment to show. The song goes with a live picture; a play that is over goes with the song.</summary>
         double Frame()
         {
+            // the connection goes on however the song stands
+            var live = clock == null ? default : clock();
+            now.status = live.status;
             if (audio == null || audio.state == AudioTimeSyncController.State.Stopped) return double.NaN;
             if (clock == null) return audio.songTime;
-            var t = clock();
-            if (double.IsNaN(t)) { if (audio.state == AudioTimeSyncController.State.Playing) song.PauseSong(); return t; }
-            if (audio.state == AudioTimeSyncController.State.Paused) { song.ResumeSong(); song.SeekTo((float)t); }
+            var t = live.time;
+            var playing = audio.state == AudioTimeSyncController.State.Playing;
+            // where the picture stands still the song does too, and it has not begun before its first moment
+            if (double.IsNaN(t) || live.rate == 0 || t < 0) { if (playing) song.PauseSong(); return t; }
+            if (t >= audio.songEndTime - 0.1) return t;
+            if (!playing) { song.ResumeSong(); song.SeekTo((float)t); }
             else if (Math.Abs(audio.songTime - t) > 0.12) song.SeekTo((float)t);
             return t;
         }
@@ -169,7 +178,11 @@ namespace OneFifteen
         }
 
         /// <summary>The menu button: the desk goes, and comes again.</summary>
-        public void Button() { if (board != null) board.gameObject.SetActive(!board.gameObject.activeSelf); }
+        public void Button()
+        {
+            // no desk yet, or it could not be made: there always is a way out
+            if (board == null || desk == null) Leave(); else board.gameObject.SetActive(!board.gameObject.activeSelf);
+        }
 
         void Tell()
         {

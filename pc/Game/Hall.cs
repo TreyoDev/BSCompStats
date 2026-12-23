@@ -135,7 +135,7 @@ namespace OneFifteen
         static Piece[] Of(Transform root, Func<MeshRenderer, bool> which)
         {
             var from = Matrix4x4.TRS(root.position, root.rotation, Vector3.one).inverse;
-            return root.GetComponentsInChildren<MeshRenderer>(true).Where(r => r.enabled && which(r)).Select(r => new Piece
+            return root.GetComponentsInChildren<MeshRenderer>(true).Where(which).Select(r => new Piece
             {
                 mesh = r.GetComponent<MeshFilter>()?.sharedMesh, ink = r.sharedMaterial, at = from * r.transform.localToWorldMatrix, tints = Tints(r),
             }).Where(p => p.mesh != null && p.ink != null).ToArray();
@@ -158,13 +158,14 @@ namespace OneFifteen
         void Models()
         {
             var note = Moved(Prefab<ColorNoteVisuals>("NormalGameNote"));
-            cube = Of(note, r => r.name == "NoteCube");
-            arrow = Of(note, r => r.name.StartsWith("NoteArrow"));
+            cube = Of(note, r => r.enabled && r.name == "NoteCube");
+            arrow = Of(note, r => r.enabled && r.name.StartsWith("NoteArrow"));
+            // (the game keeps its dot switched off until a block needs it)
             dot = Of(note, r => r.name.StartsWith("NoteCircle"));
-            link = Of(Moved(Prefab<ColorNoteVisuals>("BurstSliderNote")), r => true);
-            bomb = Of(Moved(Prefab<BombNoteController>("BombNote")), r => true);
+            link = Of(Moved(Prefab<ColorNoteVisuals>("BurstSliderNote")), r => r.enabled);
+            bomb = Of(Moved(Prefab<BombNoteController>("BombNote")), r => r.enabled);
             var s = Prefab<SaberModelController>("BasicSaberModel");
-            saber = Of(s, r => r.GetComponent<SetSaberGlowColor>() != null);
+            saber = Of(s, r => r.enabled && r.GetComponent<SetSaberGlowColor>() != null);
             var drawn = AccessTools.Field(typeof(SaberTrail), "_trailRendererPrefab").GetValue(s.GetComponent<SaberTrail>()) as SaberTrailRenderer;
             trail = drawn == null ? null : drawn.GetComponent<MeshRenderer>().sharedMaterial;
             sparks = Resources.FindObjectsOfTypeAll<NoteCutParticlesEffect>().FirstOrDefault(x => x.gameObject.scene.IsValid());

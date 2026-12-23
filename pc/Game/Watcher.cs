@@ -158,7 +158,7 @@ namespace OneFifteen
             {
                 if (way != mine) return;
                 if (wrong != null) { Stuck(wrong); return; }
-                Enter(show.Players, Frame, p => TimeOf(p, show?.Clock?.Time ?? double.NaN));
+                Enter(show.Players, () => { var t = Frame(); return new Theatre.Moment { time = t, rate = show?.Clock?.Rate ?? 0, status = watch?.Status(t) }; }, p => TimeOf(p, show?.Clock?.Time ?? double.NaN));
             }));
         }
 
@@ -198,7 +198,7 @@ namespace OneFifteen
             }));
         }
 
-        void Enter(Watched[] people, Func<double> clock, Func<Watched, double> time)
+        void Enter(Watched[] people, Func<Theatre.Moment> clock, Func<Watched, double> time)
         {
             var m = match();
             var map = Host.Instance.Maps.Loaded;
@@ -213,7 +213,13 @@ namespace OneFifteen
             if (stage != null) stage.gameObject.SetActive(false);
             Theatre t = null;
             try { t = inside = Theatre.Enter(map.Level, map.Key, order, sides, clock, time, () => Outside(t)); Going(null); }
-            catch (Exception e) { Plugin.Log.Error(e); Outside(t); Stuck("The map cannot be loaded"); }
+            catch (Exception e)
+            {
+                Plugin.Log.Error(e);
+                // live, the board goes on as before; a map that is over has the reason on it
+                if (!Now.past) Outside(null);
+                Stuck("The map cannot be loaded");
+            }
         }
 
         /// <summary>The menu comes back. Not told when it was ended from here: then nothing is watched any more.</summary>
