@@ -1,0 +1,14 @@
+{
+  "type": "welcome",
+  "protocol": 3,
+  "linked": true,
+  "time": 1767999590000,
+  "site": {
+    "name": "One Fifteen",
+    "can": [
+      "look",
+      "watch",
+      "manage"
+    ]
+  }
+}

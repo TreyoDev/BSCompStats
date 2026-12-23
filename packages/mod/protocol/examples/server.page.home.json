@@ -1,0 +1,60 @@
+{
+  "type": "page",
+  "at": {
+    "page": "home"
+  },
+  "page": {
+    "page": "home",
+    "tournaments": [
+      {
+        "id": "t1",
+        "name": "Winter Cup",
+        "picture": null,
+        "live": 1,
+        "matches": 3,
+        "mine": true,
+        "manage": false,
+        "playable": true
+      },
+      {
+        "id": "t2",
+        "name": "Žofie 音 Open",
+        "picture": "00112233445566778899aabbccddeeff",
+        "live": 0,
+        "matches": 0,
+        "mine": false,
+        "manage": true,
+        "playable": false
+      }
+    ],
+    "live": [
+      {
+        "id": "m1",
+        "name": "Maroon vs White",
+        "state": "PLAYING",
+        "scheduledAt": null,
+        "teams": [
+          {
+            "id": "A",
+            "name": "Maroon",
+            "color": "#7a0019",
+            "color2": "#d9c79f",
+            "picture": "0f1e2d3c4b5a69788796a5b4c3d2e1f0",
+            "wins": 1
+          },
+          {
+            "id": "B",
+            "name": "White <b>&</b> Co",
+            "color": "#e8e8e8",
+            "color2": "#7a0019",
+            "picture": null,
+            "wins": 0
+          }
+        ],
+        "winnerId": null,
+        "live": true,
+        "mine": true
+      }
+    ]
+  }
+}

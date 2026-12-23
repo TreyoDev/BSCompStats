@@ -1,4 +1,4 @@
-# One Fifteen protocol, version 2
+# One Fifteen protocol, version 3
 
 One WebSocket per game: `wss://bs.treyo.dev/mod/ws`. Text messages, one JSON object each, told apart by `type`. The one binary
 message is the live picture, below. The schemas are `../src/protocol.ts` and `../src/play.ts`; `examples/` has one or more of
@@ -13,7 +13,7 @@ every message, and everyone must read those meant for them. Ignore fields and ty
 
 `../make-examples.py` writes them all.
 
-**Versions.** 2 added the live picture and replays; nothing of 1 changed. A mod says in `hello` what it speaks. The server goes on
+**Versions.** 2 added the live picture and replays, 3 looking around, organisers' controls and other sites; nothing older changed. A mod says in `hello` what it speaks. The server goes on
 serving 1: such a game plays and scores as before, viewers get its `live` numbers and no picture. A mod sends the new things only
 when the server asks (`live.send`, `wanted`), so a new mod on an old server is fine too. When the tournament is to require 2, the
 server's oldest version goes up and older mods get `update`.
@@ -72,6 +72,38 @@ is. `link.expired`: ask for a new code. `unlink` is the player's own "Not you?".
   there at once, even while the picture is still catching up. `misses` counts bad cuts too.
 - `result` goes out again on every connection until its `ack`. `counted: false` with a `reason` is final too.
 - `score` is before modifiers. No Fail is always on; `failed` says it was needed, `shownScore` is what the results screen said.
+
+## Looking around (3)
+
+`welcome.site` says what the site is called and what it has: `look`, `watch`, `manage`. A mod shows only those parts, and none when it
+is left out. Nothing here has any part in playing a match: `state` alone decides that.
+
+- `look` says what the player has open: `home`, a `tournament`, a `match`, or null for nothing. One at a time; the newest counts. The
+  answer is `page`, whole, with the `at` it belongs to, and again whenever something in it changes, at most once a second. A page for
+  another `at` than the one open now is thrown away. Say `look` again after every connect.
+- **A game in a song, its own included, looks at nothing**: it sends `look` null before it enters, and the server sends no `page` to a
+  game that is held or playing. When the player's own run appears (`state.run.mine`), the mod leaves whatever is open and shows the room.
+- What is listed: public tournaments, those the player is on a team of, and those this game may run. An unlisted match only to who is in
+  it or may run it. A side's lineup that is hidden on the site is hidden here. `gone` stands for "no such thing" and "not for you" alike.
+- Texts come from whoever made the tournament: show them as plain text, never as markup.
+
+## Organisers (3)
+
+**A game may run matches only when the owner of the account said so on the site, for that one game** ("Let this game run matches"),
+and then only what that account may do in that tournament at that moment. Being linked to a player who is an organiser is not enough:
+organisers link games to players themselves, and could give their own game somebody else's rights.
+
+`page.manage` lists what can be pressed now, with its label and, in `sure`, the question to ask first. The mod draws these and works
+nothing out itself. `act` says what was pressed, with an id made for that press; `done` answers it. `after` is the number of picks and
+bans that were on screen, `runId` the run: when either is no longer so, the answer is an error and nothing happens. The same id twice
+does nothing twice. A press is never sent again by itself: after a lost connection the page shows what is so.
+
+## Other sites (3)
+
+A mod knows bs.treyo.dev. A player can add another site by its host name; it is `wss://<host>/mod/ws`, always over TLS (plain `ws://` for
+localhost only), and everything else is on that same host. **Each site has its own key and its own saved results, and none is ever sent
+to another.** One site is in use at a time; changing it is not possible while a run is loaded, held or playing. The code screen shows
+the host of the site in use.
 
 ## Files
 
@@ -298,6 +330,9 @@ use. 1011 and 1012 (the server restarts), or no code at all: reconnect, with `ha
 - A batch for a viewer is binary: u8 2, u8 n, the player id (n bytes ASCII, 1 to 64), then the batch exactly as the game sent it. In
   order and without holes for each player. A lower `seq` than expected is a repeat.
 - `numbers` four times a second: every player's latest `live`, of old mods too. For score displays that do not wait for the picture.
+- **A game can watch too (3)**: the same address with its own key (`of15_...`). It may see what `look` would show it. One such connection for
+  each game. `picture: false` in `watch`: only `watching` and `numbers`, for a score display.
+- A game that watches holds the picture at least 10 seconds back, and closes this connection before its player's own run loads.
 - `ping` every 2 seconds, `pong`, 10 seconds of silence and reconnecting: as for games. As for games too, a connection that
   reads nothing while more and more waits for it is ended (a game's at 1 MB, a viewer's at 2 MB).
 - A viewer that reads slowly gets its batches later. It never holds up a game or another viewer: with 256 KB waiting for it, the server

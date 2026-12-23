@@ -1,0 +1,11 @@
+{
+  "type": "page",
+  "at": {
+    "page": "home"
+  },
+  "page": {
+    "page": "home",
+    "tournaments": [],
+    "live": []
+  }
+}

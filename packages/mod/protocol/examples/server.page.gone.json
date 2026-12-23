@@ -1,0 +1,10 @@
+{
+  "type": "page",
+  "at": {
+    "page": "match",
+    "id": "m1"
+  },
+  "page": {
+    "page": "gone"
+  }
+}

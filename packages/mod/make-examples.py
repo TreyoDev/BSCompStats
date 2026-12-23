@@ -5,6 +5,7 @@ def w(n,o): open(os.path.join(d,n+'.json'),'w').write(json.dumps(o,indent=2,ensu
 R='run_0000000000000000000001'; H='a1b2c3d4e5f60718293a4b5c6d7e8f9001122334'; H2='00112233445566778899aabbccddeeff00112233'; U='3f2b8c1e-5d47-4a0c-9b1e-6a7f0c2d9e11'
 w('game.hello',{'type':'hello','protocol':2,'mod':{'version':'0.1.0','platform':'pc','gameVersion':'1.40.8'},'account':{'id':'76561190000000001','name':'Example'},'fresh':True,'runId':None,'unsent':[]})
 w('game.hello.again',{'type':'hello','protocol':2,'mod':{'version':'0.1.0','platform':'quest','gameVersion':'1.40.8_7379'},'account':None,'fresh':False,'runId':R,'unsent':['run_0000000000000000000000']})
+w('game.hello.3',{'type':'hello','protocol':3,'mod':{'version':'0.3.0','platform':'pc','gameVersion':'1.40.8'},'account':None,'fresh':True,'runId':None,'unsent':[]})
 w('game.hello.old',{'type':'hello','protocol':1,'mod':{'version':'0.1.0','platform':'pc','gameVersion':'1.40.8'},'account':None,'fresh':True,'runId':None,'unsent':[]})
 w('game.link.new',{'type':'link.new'})
 w('game.link.resume',{'type':'link.resume','linkId':'link_1','secret':'not-a-real-secret'})
@@ -14,6 +15,7 @@ w('game.progress.loaded',{'type':'progress','runId':R,'state':'loaded'})
 w('game.progress.failed',{'type':'progress','runId':R,'state':'failed','error':'The map could not be downloaded.'})
 w('game.live',{'type':'live','runId':R,'songTime':61.25,'score':402113,'maxSoFar':431250,'combo':118,'misses':2,'health':0.93,'failed':False,'paused':False})
 w('game.result',{'type':'result','id':U,'runId':R,'end':'clear','hash':H,'score':851234,'maxScore':900000,'shownScore':851234,'failed':False,'modifiers':['NF'],'goodCuts':798,'badCuts':1,'misses':1,'bombs':0,'walls':0,'maxCombo':512,'pauses':0,'songTime':150.2,'startedAt':1767999600000,'endedAt':1767999750200})
+w('server.welcome.site',{'type':'welcome','protocol':3,'linked':True,'time':1767999590000,'site':{'name':'One Fifteen','can':['look','watch','manage']}})
 w('server.welcome',{'type':'welcome','protocol':2,'linked':True,'time':1767999590000})
 w('server.update',{'type':'update','message':'This version of One Fifteen is too old for the tournament. Get the new one at bs.treyo.dev.'})
 w('server.link.code',{'type':'link.code','linkId':'link_1','secret':'not-a-real-secret','code':'K7PX4M','expiresAt':1768000200000})
@@ -51,6 +53,28 @@ w('server.state.stopped',s)
 w('server.live.have',{'type':'live.have','runId':R,'next':412})
 w('server.live.send',{'type':'live.send','runId':R,'next':0})
 w('server.live.send.unwanted',{'type':'live.send','runId':R,'next':None})
+
+# --- looking around, and organisers (3)
+A={'page':'home'}; AT={'page':'tournament','id':'t1'}; AM={'page':'match','id':'m1'}
+w('game.look.home',{'type':'look','at':A}); w('game.look.tournament',{'type':'look','at':AT}); w('game.look.match',{'type':'look','at':AM}); w('game.look.nothing',{'type':'look','at':None})
+act=lambda n,action,**k:w('game.act.'+n,{'type':'act','id':U,'matchId':'m1','action':action,**k})
+act('load','load',mapId='pm2'); act('restart','restart',mapId='pm2'); act('start','start',runId=R); act('anyway','anyway',runId=R); act('stop','stop',runId=R)
+act('close','close',mapId='pm2'); act('reopen','reopen',mapId='pm2'); act('pick','pick',mapId='pm2',after=1); act('ban','ban',mapId='pm3',after=2); act('undo','undo',after=3)
+w('server.done',{'type':'done','id':U,'ok':True,'error':None}); w('server.done.not',{'type':'done','id':U,'ok':False,'error':'That start is gone.'})
+side=lambda i,n,c,c2,p,wins:{'id':i,'name':n,'color':c,'color2':c2,'picture':p,'wins':wins}
+sides=[side('A','Maroon','#7a0019','#d9c79f','0f1e2d3c4b5a69788796a5b4c3d2e1f0',1),side('B','White <b>&</b> Co','#e8e8e8','#7a0019',None,0)]
+card=lambda i,n,st,live=False,mine=False,at=None,win=None:{'id':i,'name':n,'state':st,'scheduledAt':at,'teams':copy.deepcopy(sides),'winnerId':win,'live':live,'mine':mine}
+cup={'id':'t1','name':'Winter Cup','picture':None,'live':1,'matches':3,'mine':True,'manage':False,'playable':True}
+w('server.page.home',{'type':'page','at':A,'page':{'page':'home','tournaments':[cup,{'id':'t2','name':'Žofie 音 Open','picture':'00112233445566778899aabbccddeeff','live':0,'matches':0,'mine':False,'manage':True,'playable':False}],'live':[card('m1','Maroon vs White','PLAYING',True,True)]}})
+w('server.page.home.empty',{'type':'page','at':A,'page':{'page':'home','tournaments':[],'live':[]}})
+w('server.page.tournament',{'type':'page','at':AT,'page':{'page':'tournament','tournament':cup,'matches':[card('m1','Maroon vs White','PLAYING',True,True),card('m2','Semi 2','SETUP',at=1767999600000),card('m3','Semi 1','COMPLETE',win='A')]}})
+seen_match=json.load(open(os.path.join(d,'server.state.loading.json')))
+r=seen_match['run']; r['mine']=False; mt={'page':'match','tournament':{'id':'t1','name':'Winter Cup'},'match':seen_match['match'],'run':r,'manage':None}
+w('server.page.match',{'type':'page','at':AM,'page':mt})
+can=lambda a,l,mapId=None,runId=None,sure=None:{'action':a,'mapId':mapId,'runId':runId,'label':l,'sure':sure}
+mm=copy.deepcopy(mt); mm['manage']={'after':3,'can':[can('anyway','Start without them',runId=R),can('stop','Stop',runId=R),can('restart','Play again','pm1',sure='First Song has been played. Its scores stay until the new ones are in.'),can('reopen','Open scores','pm1'),can('pick','Pick','pm4'),can('undo','Undo last ban',sure='Take back the last ban?')]}
+w('server.page.match.manage',{'type':'page','at':AM,'page':mm})
+w('server.page.gone',{'type':'page','at':AM,'page':{'page':'gone'}})
 
 # --- replays: the answers over HTTP, and a small whole .bsor
 w('replay.wanted',{'status':'wanted'})
@@ -137,6 +161,7 @@ raw('viewer.batch.bin',b'\x02\x02p1'+first)
 # --- viewers
 w('viewer.watch',{'type':'watch','matchId':'m1','have':[]})
 w('viewer.watch.again',{'type':'watch','matchId':'m1','have':[{'runId':R,'playerId':'p1','next':412},{'runId':R,'playerId':'p3','next':0}]})
+w('viewer.watch.numbers',{'type':'watch','matchId':'m1','have':[],'picture':False})
 w('viewer.ping',{'type':'ping','t':123456.5})
 w('feed.watching.nothing',{'type':'watching','matchId':'m1','run':None})
 w('feed.watching',{'type':'watching','matchId':'m1','run':{'id':R,'mapId':'pm2','hash':H,'difficulty':'ExpertPlus','mode':'Standard','attempt':1,'phase':'playing','startAt':T0,'players':[{'id':'p1','name':'Erin','teamId':'A','state':'playing','online':True},{'id':'p3','name':'Kaiden','teamId':'B','state':'playing','online':False}]}})

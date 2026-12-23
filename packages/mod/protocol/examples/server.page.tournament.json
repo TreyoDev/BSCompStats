@@ -1,0 +1,103 @@
+{
+  "type": "page",
+  "at": {
+    "page": "tournament",
+    "id": "t1"
+  },
+  "page": {
+    "page": "tournament",
+    "tournament": {
+      "id": "t1",
+      "name": "Winter Cup",
+      "picture": null,
+      "live": 1,
+      "matches": 3,
+      "mine": true,
+      "manage": false,
+      "playable": true
+    },
+    "matches": [
+      {
+        "id": "m1",
+        "name": "Maroon vs White",
+        "state": "PLAYING",
+        "scheduledAt": null,
+        "teams": [
+          {
+            "id": "A",
+            "name": "Maroon",
+            "color": "#7a0019",
+            "color2": "#d9c79f",
+            "picture": "0f1e2d3c4b5a69788796a5b4c3d2e1f0",
+            "wins": 1
+          },
+          {
+            "id": "B",
+            "name": "White <b>&</b> Co",
+            "color": "#e8e8e8",
+            "color2": "#7a0019",
+            "picture": null,
+            "wins": 0
+          }
+        ],
+        "winnerId": null,
+        "live": true,
+        "mine": true
+      },
+      {
+        "id": "m2",
+        "name": "Semi 2",
+        "state": "SETUP",
+        "scheduledAt": 1767999600000,
+        "teams": [
+          {
+            "id": "A",
+            "name": "Maroon",
+            "color": "#7a0019",
+            "color2": "#d9c79f",
+            "picture": "0f1e2d3c4b5a69788796a5b4c3d2e1f0",
+            "wins": 1
+          },
+          {
+            "id": "B",
+            "name": "White <b>&</b> Co",
+            "color": "#e8e8e8",
+            "color2": "#7a0019",
+            "picture": null,
+            "wins": 0
+          }
+        ],
+        "winnerId": null,
+        "live": false,
+        "mine": false
+      },
+      {
+        "id": "m3",
+        "name": "Semi 1",
+        "state": "COMPLETE",
+        "scheduledAt": null,
+        "teams": [
+          {
+            "id": "A",
+            "name": "Maroon",
+            "color": "#7a0019",
+            "color2": "#d9c79f",
+            "picture": "0f1e2d3c4b5a69788796a5b4c3d2e1f0",
+            "wins": 1
+          },
+          {
+            "id": "B",
+            "name": "White <b>&</b> Co",
+            "color": "#e8e8e8",
+            "color2": "#7a0019",
+            "picture": null,
+            "wins": 0
+          }
+        ],
+        "winnerId": "A",
+        "live": false,
+        "mine": false
+      }
+    ]
+  }
+}

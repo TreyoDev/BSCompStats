@@ -8,8 +8,8 @@ import { z } from 'zod';
  * The one idea behind it: the server sends the whole current state, every
  * time. Nothing depends on having seen an earlier message.
  */
-export const PROTOCOL = 2;
-/** The oldest protocol the server still speaks. 1 has no live picture and no replays. */
+export const PROTOCOL = 3;
+/** The oldest protocol the server still speaks. 1 has no live picture and no replays, 2 nothing to look around in. */
 export const OLDEST_PROTOCOL = 1;
 
 const id = z.string().min(1).max(64);
@@ -109,7 +109,36 @@ const result = z.object({
 });
 export type Result = z.infer<typeof result>;
 
-export const fromGame = z.discriminatedUnion('type', [hello, linkNew, linkResume, take, unlink, ping, progress, live, result]);
+/** What the player has open besides their own match. The server sends it as `page`, whole, and again when it changes. Null: nothing. */
+const look = z.object({
+  type: z.literal('look'),
+  at: z.discriminatedUnion('page', [
+    z.object({ page: z.literal('home') }),
+    z.object({ page: z.literal('tournament'), id }),
+    z.object({ page: z.literal('match'), id }),
+  ]).nullable(),
+});
+
+/**
+ * An organiser pressed something. Every one names what it saw when it was pressed, so one that comes late or twice does
+ * nothing: a run, or how many picks and bans there were. Never sent again by itself after a lost connection.
+ */
+const act = z.object({ type: z.literal('act'), id: z.string().uuid(), matchId: id });
+const doIt = z.discriminatedUnion('action', [
+  /** Get a map into everyone's game; `restart` also when it was played. `mapId` is the pool map. */
+  act.extend({ action: z.enum(['load', 'restart']), mapId: id }),
+  /** `anyway`: without those who are not ready. */
+  act.extend({ action: z.enum(['start', 'anyway', 'stop']), runId: id }),
+  act.extend({ action: z.enum(['close', 'reopen']), mapId: id }),
+  act.extend({ action: z.enum(['pick', 'ban']), mapId: id, after: count }),
+  act.extend({ action: z.literal('undo'), after: count }),
+]);
+export type Act = z.infer<typeof doIt>;
+
+const simple = z.discriminatedUnion('type', [hello, linkNew, linkResume, take, unlink, ping, progress, live, result, look]);
+export const fromGame = z.union([simple, doIt]);
+/** Every kind there is, for the tests. */
+export const GAME_TYPES = [...simple.options.map((o) => o.shape.type.value), 'act'] as const;
 export type FromGame = z.infer<typeof fromGame>;
 export type Hello = z.infer<typeof hello>;
 export type Live = z.infer<typeof live>;
@@ -198,6 +227,20 @@ const run = z.object({
   waitingFor: z.string().nullable(),
 });
 
+export const ACTIONS = ['load', 'restart', 'start', 'anyway', 'stop', 'close', 'reopen', 'pick', 'ban', 'undo'] as const;
+
+const matchShape = z.object({
+  id,
+  name: z.string(),
+  state: z.enum(['SETUP', 'PICKBAN', 'PLAYING', 'COMPLETE']),
+  /** Milliseconds, or null where no time is set. */
+  scheduledAt: z.number().nullable(),
+  teams: z.array(team).length(2),
+  winnerId: z.string().nullable(),
+  turn: z.object({ teamId: id, action: z.enum(['PICK', 'BAN']), waitingForMapId: z.string().nullable() }).nullable(),
+  maps: z.array(matchMap),
+});
+
 const state = z.object({
   type: z.literal('state'),
   /** Goes up with every state sent on a connection. */
@@ -206,19 +249,7 @@ const state = z.object({
   /** False: another of the player's games is the one in use. */
   active: z.boolean(),
   event: z.object({ id, name: z.string() }).nullable(),
-  match: z
-    .object({
-      id,
-      name: z.string(),
-      state: z.enum(['SETUP', 'PICKBAN', 'PLAYING', 'COMPLETE']),
-      /** Milliseconds, or null where no time is set. */
-      scheduledAt: z.number().nullable(),
-      teams: z.array(team).length(2),
-      winnerId: z.string().nullable(),
-      turn: z.object({ teamId: id, action: z.enum(['PICK', 'BAN']), waitingForMapId: z.string().nullable() }).nullable(),
-      maps: z.array(matchMap),
-    })
-    .nullable(),
+  match: matchShape.nullable(),
   run: run.nullable(),
   /** Runs an organiser stopped lately. A game still in one of these leaves the song. */
   stopped: z.array(id),
@@ -226,8 +257,67 @@ const state = z.object({
 export type State = z.infer<typeof state>;
 export type StateRun = z.infer<typeof run>;
 
+/** A match in a list. */
+const card = z.object({
+  id,
+  name: z.string(),
+  state: z.enum(['SETUP', 'PICKBAN', 'PLAYING', 'COMPLETE']),
+  scheduledAt: z.number().nullable(),
+  teams: z.array(team.pick({ id: true, name: true, color: true, color2: true, picture: true, wins: true })).length(2),
+  winnerId: z.string().nullable(),
+  /** A map of it is being played in the mod right now: there is something to watch. */
+  live: z.boolean(),
+  /** The player is on one of its teams. */
+  mine: z.boolean(),
+});
+const tournament = z.object({
+  id,
+  name: z.string(),
+  picture,
+  /** Matches under way. */
+  live: z.number().int(),
+  matches: z.number().int(),
+  /** The player is on a team in it. */
+  mine: z.boolean(),
+  /** This game may run its matches. */
+  manage: z.boolean(),
+  /** Its matches can be played with the mod. */
+  playable: z.boolean(),
+});
+const page = z.discriminatedUnion('page', [
+  /** `live`: matches being played now, anywhere the player may look. Theirs first in both. */
+  z.object({ page: z.literal('home'), tournaments: z.array(tournament).max(100), live: z.array(card).max(20) }),
+  /** Under way first, then to come, then over. */
+  z.object({ page: z.literal('tournament'), tournament, matches: z.array(card).max(200) }),
+  z.object({
+    page: z.literal('match'),
+    tournament: z.object({ id, name: z.string() }),
+    match: matchShape,
+    /** Its newest run that was not stopped, as in `state`; `mine` and `enter` are always false here. */
+    run: run.nullable(),
+    /** What this game may press now. Null: nothing, ever. `label` is ready to show. */
+    manage: z.object({
+      /** Picks and bans so far: goes back as `after`. */
+      after: z.number().int(),
+      can: z.array(z.object({ action: z.enum(ACTIONS), mapId: id.nullable(), runId: id.nullable(), label: z.string(), /** Ask first: a song would end, or a result go. */ sure: z.string().nullable() })).max(200),
+    }).nullable(),
+  }),
+  /** There is no such thing, or this game may not see it. */
+  z.object({ page: z.literal('gone') }),
+]);
+export type Page = z.infer<typeof page>;
+export type Card = z.infer<typeof card>;
+
 export const fromServer = z.discriminatedUnion('type', [
-  z.object({ type: z.literal('welcome'), protocol: z.number().int(), linked: z.boolean(), time: z.number().int() }),
+  z.object({
+    type: z.literal('welcome'), protocol: z.number().int(), linked: z.boolean(), time: z.number().int(),
+    /** Since 3. What the site calls itself, and what it has beyond playing: a mod shows only that. Left out: nothing. */
+    site: z.object({ name: z.string().max(40), can: z.array(z.enum(['look', 'watch', 'manage'])) }).optional(),
+  }),
+  /** The answer to `look`, now and at every change. */
+  z.object({ type: z.literal('page'), at: look.shape.at.unwrap(), page }),
+  /** The answer to `act`. `error` is ready to show. */
+  z.object({ type: z.literal('done'), id: z.string().uuid(), ok: z.boolean(), error: z.string().nullable() }),
   z.object({ type: z.literal('update'), message: z.string() }),
   z.object({ type: z.literal('link.code'), linkId: id, secret: z.string(), code: z.string(), expiresAt: z.number().int() }),
   /** Somebody typed the code, but has no player: an organiser has to say who they are. */
@@ -269,6 +359,8 @@ export const fromViewer = z.discriminatedUnion('type', [
     matchId: id,
     /** What the viewer has already: `next` is the first batch it lacks. Left out: from the beginning. */
     have: z.array(z.object({ runId: id, playerId: id, next: z.number().int().nonnegative() })).max(50).default([]),
+    /** False: only `watching` and `numbers`, no batches. Since 3. */
+    picture: z.boolean().optional(),
   }),
   ping,
 ]);

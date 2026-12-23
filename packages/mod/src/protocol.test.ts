@@ -3,7 +3,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { readReplayInfo } from '@bscs/core';
 import { readPlayBatch, readPlayHeader, unwrapForViewer, wrapForViewer, writePlayBatch } from './play.js';
-import { fromGame, fromServer, fromViewer, replayAnswer, toViewer } from './protocol.js';
+import { fromGame, fromServer, GAME_TYPES, fromViewer, replayAnswer, toViewer } from './protocol.js';
 import { looksLikeDeviceKey, newCode, newDeviceKey, readCode } from './secrets.js';
 
 const dir = new URL('../protocol/examples/', import.meta.url);
@@ -24,7 +24,8 @@ describe('protocol examples', () => {
 
   it('has one of every message', () => {
     const seen = new Set(files.map((f) => `${f.split('.')[0]}:${json(f).type ?? json(f).status}`));
-    for (const from of ['game', 'server', 'viewer', 'feed'] as const) for (const o of schemas[from].options) expect(seen).toContain(`${from}:${o.shape.type.value}`);
+    for (const type of GAME_TYPES) expect(seen).toContain(`game:${type}`);
+    for (const from of ['server', 'viewer', 'feed'] as const) for (const o of schemas[from].options) expect(seen).toContain(`${from}:${o.shape.type.value}`);
     for (const o of replayAnswer.options) expect(seen).toContain(`replay:${o.shape.status.value}`);
   });
 });
