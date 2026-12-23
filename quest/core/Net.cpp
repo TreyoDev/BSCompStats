@@ -55,6 +55,8 @@ namespace OneFifteen::Core::Net {
         // no user, no spaces, nothing a name cannot have
         auto name = u.host == "[::1]" || std::all_of(u.host.begin(), u.host.end(), [](unsigned char c) { return c < 128 && (std::isalnum(c) || c == '.' || c == '-'); });
         if (u.host.empty() || !name || u.port <= 0 || u.port > 65535) throw Error("not an address");
+        // (a map's hash or a picture's name in it is the server's word: no line of its own in the request)
+        if (std::any_of(u.path.begin(), u.path.end(), [](unsigned char c) { return c <= ' ' || c >= 127; })) throw Error("not an address");
         if (!u.tls && !IsHere(u.host)) throw Error("not without encryption");
         return u;
     }

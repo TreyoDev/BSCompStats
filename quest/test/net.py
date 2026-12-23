@@ -416,6 +416,11 @@ check('asks before it goes', room('askremove x.test')['remove'] == 'x.test' and 
 room('match m1'); until('asked', lambda: m.of('look')[-1]['at']); p = page('match'); p['page']['run']['phase'] = 'playing'; n = count(s, 'page'); m.ws.say(**p); until('a page', lambda: count(s, 'page') > n); time.sleep(.05); check('watching', room('watch')['watching']); until('its line', lambda: m.watched)
 check('nothing else beside it', len(room('home')['path']) == 1); room('starttyping'); m.state('loading'); until('loaded', lambda: m.says('loaded')); o = room('home'); check('all closed, and stays so', o['path'] == [] and not o['watching'] and not o['sites'] and room('sites')['sites'] is False and room('starttyping')['typed'] is None, o); s.end()
 
+# a run whose id or map would be a file elsewhere is left alone, and the next one is taken
+m = Site(); s = Sim(good, m); met(m)
+for bad in ({'id': '../x'}, {'id': ''}, {'id': 'a' * 65}, {'id': 'a\nb'}, {'id': 'é'}, {'hash': '../../' + 'a' * 34}, {'hash': 'a' * 39}, {'hash': 'g' * 40}, {'hash': 'a' * 40 + '\n'}): m.state('loading', **bad); time.sleep(.05)
+check('none of them', not s.has('load') and not m.of('progress')); m.state('loading'); until('a good one', lambda: m.says('loaded')); s.end()
+
 # an old server
 m = Site(None); s = Sim(good, m, songMs=300); met(m); check('nothing to see', not answer(s, 'look home', 'look') and not answer(s, 'watch m1', 'watches') and not answer(s, 'act stop', 'pressed'))
 m.state('loading'); until('loaded', lambda: m.says('loaded')); m.state('entering'); until('ready', lambda: m.says('ready')); m.state('starting', enter=True, startAt=int(time.time() * 1000) + 200)

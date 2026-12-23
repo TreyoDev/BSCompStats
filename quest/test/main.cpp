@@ -648,7 +648,7 @@ static void TestHosts(const fs::path& temp) {
         Yes("refused: " + typed, !Sites::Clean(typed));
     Yes("only this device goes without encryption", Sites::AddressOf("localhost.evil.org") == "wss://localhost.evil.org/mod/ws" && Sites::AddressOf("127.0.0.1.evil.org") == "wss://127.0.0.1.evil.org/mod/ws" && Sites::AddressOf("10.0.0.5") == "wss://10.0.0.5/mod/ws"
         && Sites::AddressOf("localhost:3000") == "ws://localhost:3000/mod/ws" && Sites::AddressOf("[::1]") == "ws://[::1]/mod/ws");
-    for (auto bad : {"ws://example.org/mod/ws", "http://example.org/x", "ws://user@localhost/", "wss://localhost@example.org/mod/ws", "wss://exam ple.org/", "wss://a.org\\@b.org/", "ftp://a.org/", "wss://"}) {
+    for (auto bad : {"ws://example.org/mod/ws", "http://example.org/x", "ws://user@localhost/", "wss://localhost@example.org/mod/ws", "wss://exam ple.org/", "wss://a.org\\@b.org/", "ftp://a.org/", "wss://", "https://a.org/x\r\nX: y", "https://a.org/a b"}) {
         auto refused = false;
         try { Net::Url::From(bad); } catch (const Net::Error&) { refused = true; }
         Yes(string("no address of ours: ") + bad, refused);

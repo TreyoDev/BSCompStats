@@ -1,6 +1,7 @@
 #include "Session.hpp"
 
 #include <algorithm>
+#include <cctype>
 #include <cstdio>
 #include <random>
 
@@ -26,6 +27,11 @@ namespace OneFifteen::Core {
 
     // the worker may still be writing for the others: it has to be done before they go
     Session::~Session() { Stop(); }
+    static bool Fit(const Run& r) {
+        auto of = [](const Text& s, auto good) { return !s.empty() && std::all_of(s.begin(), s.end(), [&](unsigned char c) { return c < 128 && good(c); }); };
+        return r.id.size() <= 64 && of(r.id, [](int c) { return std::isalnum(c) || c == '_' || c == '-'; }) && r.hash.size() == 40 && of(r.hash, [](int c) { return std::isxdigit(c); });
+    }
+
     void Session::Leave() {
         Close();
         alive = nullptr;
@@ -123,6 +129,13 @@ namespace OneFifteen::Core {
     void Session::Hear(const ServerMessage& m) {
         if (m.type == "state") {
             state = m.state;
+            // both become names of files, and not every site is ours
+            if (state->run && !Fit(*state->run)) {
+                Log::Warn("A run without a proper id or map is left alone");
+                auto without = std::make_shared<Core::State>(*state);
+                without->run.reset();
+                state = without;
+            }
             // once, when it comes: then nothing can be opened until it is over
             auto own = OwnRun() ? state->run->id : Text();
             if (!own.empty() && own != closedFor) Close();
