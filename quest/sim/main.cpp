@@ -46,8 +46,9 @@ static void Put(Write& w, const State& s) {
         for (auto& t : m->teams) {
             w.Open(nullptr).Put("id", t.id).Put("name", t.name).Put("color", t.color).Put("color2", t.color2);
             OrNull(w, "logo", t.logo);
+            w.Put("picture", t.picture);
             w.Put("wins", t.wins).OpenList("players");
-            for (auto& p : t.players) { w.Open(nullptr).Put("id", p.id).Put("name", p.name); OrNull(w, "avatar", p.avatar); w.Close(); }
+            for (auto& p : t.players) { w.Open(nullptr).Put("id", p.id).Put("name", p.name); OrNull(w, "avatar", p.avatar); w.Put("picture", p.picture); w.Close(); }
             w.CloseList().Close();
         }
         w.CloseList();
