@@ -55,8 +55,10 @@ static class Tests
             else if (name.StartsWith("play.") && json) Batch(name, JObject.Parse(File.ReadAllText(file)), File.ReadAllBytes(file.Replace(".json", ".bin")));
             else if (name.StartsWith("replay.") && json) Is(JObject.Parse(File.ReadAllText(file))["status"] != null, name);
             else if (name.StartsWith("play.") && File.Exists(file.Replace(".bin", ".json"))) continue;
-            // a game only writes batches, and never talks to viewers
-            else if (name.StartsWith("play.bad.") || name.StartsWith("viewer.") || name.StartsWith("feed.")) not++;
+            else if (name.StartsWith("feed.")) { var from = JObject.Parse(File.ReadAllText(file)); Within(from, JObject.Parse(JsonConvert.SerializeObject(Json.Read<FeedMessage>(from.ToString()))), name); }
+            else if (name.StartsWith("viewer.watch")) Both(JObject.Parse(File.ReadAllText(file)), JObject.Parse(File.ReadAllText(file)).ToObject<WatchMessage>(), name);
+            // the reading of batches has its own tests
+            else if (name.StartsWith("play.bad.") || name.StartsWith("viewer.")) not++;
             else if (name != "replay.bsor") Is(false, "an example nobody reads: " + name);
         }
         Console.WriteLine("  " + not + " examples are not meant for a game");
@@ -67,10 +69,12 @@ static class Tests
         var from = JObject.Parse(text);
         var m = Json.Read<ServerMessage>(text);
         Is(m.type == (string)from["type"], name);
+        if (m.type == "page") { Within(from, JObject.Parse(JsonConvert.SerializeObject(Json.Read<PageMessage>(text))), name); return; }
         foreach (var p in from.Properties())
         {
             if (m.type == "state") break;
             if (m.type == "welcome" && p.Name == "protocol") continue;
+            if (p.Name == "site") { Within(p.Value, JObject.FromObject(m.site), name); continue; }
             var f = typeof(ServerMessage).GetField(p.Name);
             Is(f != null && JToken.DeepEquals(JToken.FromObject(f.GetValue(m) ?? JValue.CreateNull()), p.Value.Type == JTokenType.Null ? JToken.FromObject(JValue.CreateNull()) : p.Value) || p.Value.Type == JTokenType.Null && f?.GetValue(m) == null, name + ": " + p.Name);
         }
@@ -96,7 +100,13 @@ static class Tests
         if (name.StartsWith("game.live"))
             ours = new Live { runId = (string)from["runId"], songTime = (double)from["songTime"], score = (int)from["score"], maxSoFar = (int)from["maxSoFar"], combo = (int)from["combo"], misses = (int)from["misses"],
                 health = (float)from["health"], failed = (bool)from["failed"], paused = (bool)from["paused"] };
+        if (name.StartsWith("game.look")) ours = from.ToObject<LookMessage>();
+        if (name.StartsWith("game.act")) ours = from.ToObject<ActMessage>();
         if (ours == null) { Is(from["type"] != null, name); return; }
+        Both(from, ours, name);
+    }
+    static void Both(JObject from, object ours, string name)
+    {
         var w = JObject.Parse(Json.Write(ours));
         Within(from, w, name);
         Within(w, from, name);
