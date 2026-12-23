@@ -40,7 +40,12 @@ namespace OneFifteen {
     // (a session with another site is made on another thread: nothing is asked of the game there)
     Game::Game(Core::Mod mod)
         : sites(Dir(), [this, mod](auto& dir, auto& server) { return std::make_unique<Core::Session>(*this, Core::Session::Setup{.dir = dir, .server = server, .mod = mod}); }, Instead),
-          maps(*this, Dir()), watcher(*this), around(sites, [this](auto& match) { watcher.Begin(match); }, [this] { watcher.End(); }) {}
+          maps(*this, Dir()),
+          watcher([this] { return Session().Server(); }, [this] { return Session().KeyFor(Session().Server()); }, [this]() -> const Core::Match* {
+              auto& page = Session().Page();
+              return page && page->match ? &*page->match : nullptr;
+          }),
+          around(sites, [this](auto& match) { watcher.Begin(match); }, [this] { watcher.End(); }) {}
 
     void Game::Begin() {
         if (Instance) return;
