@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { preconnect, preload } from 'react-dom';
+import { preconnect } from 'react-dom';
 import { biggestSwings, leadChanges, leadOverTime, scoresTogether, standingAt, type WatchEvent } from '@bscs/core/match';
 import type { ViewerFrame } from '@/server/watch';
 import { Avatar, Panel, noteStyle, num } from './ui';
@@ -34,8 +34,6 @@ const small = 'inline-flex h-9 items-center justify-center rounded-lg border bor
 const WAIT_MS = 25_000;
 /** Slots of the second set of viewers start here. */
 const SET = 100;
-/** Fetched now, so that the viewers find it in the browser's cache. */
-const early = (url: string) => preload(url, { as: 'fetch', crossOrigin: 'anonymous' });
 const mapFile = (hash: string) => `https://r2cdn.beatsaver.com/${hash.toLowerCase()}.zip`;
 
 /**
@@ -58,7 +56,6 @@ export function WatchRoom({ shown, mapHash, next, teams, duration, from, share }
   const length = Math.max(duration, last + 1, 1);
   const framed = players.filter((p) => p.viewer);
   const start = Math.min(from, length);
-  early(mapFile(mapHash));
   for (const p of framed) preconnect(new URL(p.viewer!.page).origin);
 
   const [t, setT] = useState(start);
@@ -74,6 +71,8 @@ export function WatchRoom({ shown, mapHash, next, teams, duration, from, share }
   const [narrow, setNarrow] = useState<boolean | null>(null);
   const [roomy, setRoomy] = useState(false);
   const [copied, setCopied] = useState(false);
+  /** A link away was clicked: everything stops. */
+  const [leaving, setLeaving] = useState(false);
   const heard = framed.some((p) => p.key === heardKey) ? heardKey : (framed[0]?.key ?? '');
   const big = players.some((p) => p.key === bigKey) ? bigKey : null;
 
@@ -119,8 +118,6 @@ export function WatchRoom({ shown, mapHash, next, teams, duration, from, share }
     query.addEventListener('change', look);
     return () => query.removeEventListener('change', look);
   }, []);
-  // (not all of them on a phone, which shows one)
-  if (narrow === false) for (const p of framed) if (p.viewer!.load) early(p.viewer!.load.replayUrl);
   const chosen = narrow ? (big ?? framed[0]?.key ?? players[0]?.key ?? null) : big;
   const active = useMemo(
     () => (narrow === null ? [] : narrow ? players.filter((p) => p.key === chosen).map((p) => ({ slot: 0, p })) : players.map((p, i) => ({ slot: set + i, p }))).filter(({ p }) => p.viewer),
@@ -173,6 +170,7 @@ export function WatchRoom({ shown, mapHash, next, teams, duration, from, share }
   const shownRef = useRef(shown);
   const layout = useRef(narrow);
   useEffect(() => {
+    if (leaving) return;
     if (shownRef.current !== shown) {
       shownRef.current = shown;
       time.current = { t: start, at: performance.now(), playing: false };
@@ -208,17 +206,67 @@ export function WatchRoom({ shown, mapHash, next, teams, duration, from, share }
         setPages((all) => ({ ...all, [slot]: { page, n: (all[slot]?.n ?? 0) + 1 } }));
       }
     }
-  }, [active, shown, start, tell, now, narrow]);
+  }, [active, shown, start, tell, now, narrow, leaving]);
 
-  // with everything in, the next map can come too
+  // Everything that is needed is asked for at once, so that the viewers find it in the browser's cache; with all of it
+  // in, the next map's too. All of this shares one connection with the site's own pages, so what is no longer wanted
+  // is dropped: else a click would wait for megabytes of replays before it.
   const settled = active.length > 0 && loading === 0 && !narrow;
+  const fetched = useRef(new Map<string, AbortController>());
   useEffect(() => {
-    if (settled && next) for (const url of [mapFile(next.mapHash), ...next.viewers.flatMap((v) => v?.load?.replayUrl ?? [])]) early(url);
-  }, [settled, next]);
+    const filesOf = (hash: string, viewers: ReadonlyArray<ViewerFrame | null>) => [mapFile(hash), ...viewers.flatMap((v) => v?.load?.replayUrl ?? [])];
+    // (a phone shows one replay, not all of them)
+    const wants = leaving || narrow === null ? [] : [...filesOf(mapHash, narrow ? [] : players.map((p) => p.viewer)), ...(settled && next ? filesOf(next.mapHash, next.viewers) : [])];
+    for (const [url, stop] of fetched.current) {
+      if (wants.includes(url)) continue;
+      stop.abort();
+      fetched.current.delete(url);
+    }
+    for (const url of wants) {
+      if (fetched.current.has(url)) continue;
+      const stop = new AbortController();
+      fetched.current.set(url, stop);
+      void fetch(url, { signal: stop.signal }).then((res) => res.body?.pipeTo(new WritableStream())).catch(() => {});
+    }
+  }, [leaving, narrow, mapHash, players, settled, next]);
+  useEffect(() => {
+    const all = fetched.current;
+    return () => {
+      for (const stop of all.values()) stop.abort();
+      all.clear();
+    };
+  }, []);
+  useEffect(() => {
+    let back: ReturnType<typeof setTimeout> | undefined;
+    const leave = () => {
+      setLeaving(true);
+      given.current.clear();
+      // still here: the other page did not open
+      clearTimeout(back);
+      back = setTimeout(() => setLeaving(false), 15_000);
+    };
+    const onClick = (e: MouseEvent) => {
+      const a = (e.target as Element | null)?.closest?.('a[href]') as HTMLAnchorElement | null;
+      if (!a || e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey || a.target === '_blank' || a.hasAttribute('download')) return;
+      const to = new URL(a.href);
+      if (/^https?:$/.test(to.protocol) && (to.origin !== window.location.origin || to.pathname !== window.location.pathname)) leave();
+    };
+    const here = window.location.pathname;
+    const onPop = () => {
+      if (window.location.pathname !== here) leave();
+    };
+    document.addEventListener('click', onClick, true);
+    window.addEventListener('popstate', onPop);
+    return () => {
+      clearTimeout(back);
+      document.removeEventListener('click', onClick, true);
+      window.removeEventListener('popstate', onPop);
+    };
+  }, []);
   // and, while nothing plays, the second set opens with it (once: after that it holds the map before this one)
   useEffect(() => {
     const other = set ? 0 : SET;
-    if (!settled || playing || !roomy || !next || players.some((_, i) => given.current.has(other + i))) return;
+    if (leaving || !settled || playing || !roomy || !next || players.some((_, i) => given.current.has(other + i))) return;
     const id = setTimeout(() => {
       const add: Record<number, { page: string; n: number }> = {};
       next.viewers.slice(0, players.length).forEach((v, i) => {
@@ -229,7 +277,7 @@ export function WatchRoom({ shown, mapHash, next, teams, duration, from, share }
       setPages((all) => ({ ...all, ...add }));
     }, 700);
     return () => clearTimeout(id);
-  }, [settled, playing, roomy, next, set, players]);
+  }, [leaving, settled, playing, roomy, next, set, players]);
 
   // what the viewers say
   const listeningRef = useRef(listening);
@@ -377,7 +425,7 @@ export function WatchRoom({ shown, mapHash, next, teams, duration, from, share }
             return (
               <figure key={narrow ? 0 : i} className="m-0 min-w-0 overflow-hidden rounded-xl bg-panel" style={place(p)}>
                 <div className="relative isolate aspect-video bg-black" style={{ borderTop: `3px solid ${p.team.color}` }}>
-                  {narrow !== null && (narrow ? [0] : [i, SET + i]).map((k) => pages[k] && (
+                  {narrow !== null && !leaving && (narrow ? [0] : [i, SET + i]).map((k) => pages[k] && (
                     <Frame key={`${k}:${pages[k].n}`} slot={k} page={pages[k].page} title={`${p.name}'s replay`} under={k !== slot} onFrame={onFrame} />
                   ))}
                   {p.viewer ? (
