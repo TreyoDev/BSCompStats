@@ -187,6 +187,8 @@ namespace OneFifteen.Core
         /// <summary>Everything that is open besides the player's own match goes, and does not come back by itself.</summary>
         void Close()
         {
+            // nothing is open in a song of ours, and letting go of pictures is not for a moment in it
+            if (InSong) return;
             // a fault there must not reach what we do about a run
             try { Look(null); Closing?.Invoke(); }
             catch (Exception e) { Log.Warn("Not everything was closed: " + e); }
@@ -316,8 +318,7 @@ namespace OneFifteen.Core
                     State = state;
                     // once, when it comes: then nothing can be opened until it is over
                     var own = OwnRun ? state.run.id : null;
-                    if (own != null && own != closedFor) Close();
-                    closedFor = own;
+                    if (own == null || !game.InOtherSong) { if (own != null && own != closedFor) Close(); closedFor = own; }
                     if (leftRun != null && state.run?.id == leftRun && state.run.players.Any(p => p.id == state.you?.id && p.state != "entering" && p.state != "ready")) leftRun = null;
                     break;
                 case "error":
@@ -411,8 +412,8 @@ namespace OneFifteen.Core
             loaded = failedRun = null;
             runForHello = null;
             Say(run.id, "loading");
-            // (long since done, unless something above went wrong)
-            if (LookingAt != null) Close();
+            // (done when the run came, unless that was in a song of the player's own)
+            if (closedFor != run.id || LookingAt != null) { closedFor = run.id; Close(); }
             game.Load(run,
                 percent => { if (loading == run.id) Say(run.id, "downloading", null, percent); },
                 error =>

@@ -41,7 +41,12 @@ namespace OneFifteen
 
         public static void Open()
         {
-            if (flow == null) flow = BeatSaberUI.CreateFlowCoordinator<RoomFlow>();
+            if (flow == null)
+            {
+                // the game may have thrown the one before away with something open in it
+                Host.Instance.Around.Close();
+                flow = BeatSaberUI.CreateFlowCoordinator<RoomFlow>();
+            }
             BeatSaberUI.MainFlowCoordinator.PresentFlowCoordinator(flow);
         }
 

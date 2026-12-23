@@ -138,8 +138,10 @@ namespace OneFifteen::Core {
             }
             // once, when it comes: then nothing can be opened until it is over
             auto own = OwnRun() ? state->run->id : Text();
-            if (!own.empty() && own != closedFor) Close();
-            closedFor = own;
+            if (own.empty() || !game.InOtherSong()) {
+                if (!own.empty() && own != closedFor) Close();
+                closedFor = own;
+            }
             if (!leftRun.empty() && state->run && state->run->id == leftRun)
                 for (auto& p : state->run->players)
                     if (p.id == state->you.id && p.state != "entering" && p.state != "ready") { SetLeft(""); break; }
@@ -229,6 +231,8 @@ namespace OneFifteen::Core {
 
     /// Everything that is open besides the player's own match goes, and does not come back by itself.
     void Session::Close() {
+        // nothing is open in a song of ours, and letting go of pictures is not for a moment in it
+        if (InSong()) return;
         // a fault there must not reach what we do about a run
         try {
             Look({});
@@ -297,8 +301,8 @@ namespace OneFifteen::Core {
     }
 
     void Session::StartLoading(const Run& run) {
-        // (long since done, unless something went wrong)
-        if (at) Close();
+        // (done when the run came, unless that was in a song of the player's own)
+        if (closedFor != run.id || at) { closedFor = run.id; Close(); }
         auto id = loading = run.id;
         loaded.clear();
         failedRun.clear();

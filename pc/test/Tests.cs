@@ -826,6 +826,25 @@ static class Tests
         Is(Until(() => server.Said("hello"), s.Tick), "a drop during the song");
         Until(() => false, s.Tick, 100);
         Is(!server.Said("look") && !server.Said("act"), "looks at nothing after it either");
+        // what closing lets go of (pictures) is not for a moment in a song
+        closed = 0;
+        server.Say(StateOf("loading", "run_next"));
+        Until(() => s.State?.run?.id == "run_next", s.Tick);
+        server.Say(new { type = "unlinked" });
+        Is(Until(() => !s.Linked, s.Tick) && closed == 0, "nothing is taken down while it goes on, whatever comes");
+        s.Stop();
+
+        // a run that comes during a song of the player's own: closed after it, before the map loads
+        (server, game, s, _) = New(All3);
+        closed = 0;
+        s.Closing += () => closed++;
+        game.other = true; game.menu = false;
+        server.Say(StateOf("loading"));
+        Is(Until(() => server.Said("progress", "failed"), s.Tick) && closed == 0, "nor in one of their own");
+        var first = 0;
+        game.onLoad = () => first = closed;
+        game.other = false; game.menu = true;
+        Is(Until(() => game.loads == 1, s.Tick) && first == 1, "but before the map loads");
         s.Stop();
     }
 

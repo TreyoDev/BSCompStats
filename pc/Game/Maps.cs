@@ -267,6 +267,8 @@ namespace OneFifteen
                 while (SongOn) yield return null;
                 if (wanted.Count == 0) break;
                 var path = wanted.Dequeue();
+                // (let go of and asked for again while it was on its way: it came all the same)
+                if (pictures.ContainsKey(path)) continue;
                 var size = path.StartsWith("covers/") ? CoverSize : PhotoSize;
                 var broken = false;
                 Task<byte[]> work = null;
@@ -308,7 +310,7 @@ namespace OneFifteen
             missed.TryGetValue(path, out var n);
             missed[path] = ++n;
             yield return new WaitForSecondsRealtime(Mathf.Min(300, 20 * n));
-            if (!asked.Remove(path)) yield break;
+            if (pictures.ContainsKey(path) || !asked.Remove(path)) yield break;
             Picture(path);
         }
 

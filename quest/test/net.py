@@ -396,6 +396,12 @@ check('a page does not get through', count(s, 'page') == pages); m.drop(); until
 until('over', lambda: s.has('ended')); m.run = None; m.state(); until('counted', lambda: m.of('result')); time.sleep(.3); check('nothing comes back by itself', not m.of('look') and len(m.watches) == 1)
 check('but by hand', answer(s, 'look home', 'look')); s.tell('set other true'); until('another song: closed', lambda: m.of('look') and m.of('look')[-1]['at'] is None); check('nor there', not answer(s, 'look home', 'look')); s.end()
 
+# nothing is taken down in a song, ours or not: neither for the next run nor when the key is gone. After it, before the map loads
+m = Site(); s = Sim(good, m, songMs=1500); met(m); m.state('entering'); until('ready', lambda: m.says('ready')); m.state('starting', enter=True, startAt=int(time.time() * 1000) + 100); until('began', lambda: s.has('began')); n = count(s, 'closing')
+m.state('loading', id='run_next'); m.ws.say(type='unlinked'); until('unlinked', lambda: last(s, 'key')['key'] == ''); time.sleep(.2); check('left as it is', count(s, 'closing') == n and not s.has('ended')); s.end()
+m = Site(); s = Sim(good, m); met(m); s.tell('set other true'); time.sleep(.2); n = count(s, 'closing'); m.state('loading'); until('not now', lambda: m.says('failed')); check('left as it is there too', count(s, 'closing') == n)
+s.tell('set other false'); until('loads', lambda: s.has('load')); check('closed before it', 'closing' in [x['ev'] for x in s.news[-8:s.news.index(s.has('load'))]] and count(s, 'closing') == n + 1); s.end()
+
 # the room's buttons
 m = Site(); s = Sim(good, m); met(m)
 def room(what): n = count(s, 'open'); s.tell('room ' + what); until(what, lambda: count(s, 'open') > n); return last(s, 'open')
@@ -470,5 +476,12 @@ check('with what it has', sorted(m.watched[1]['have'], key=lambda h: h['playerId
 m.watches[1].raw(0x88, struct.pack('>H', 4003)); until('over', lambda: last(s, 'watch')['status'] == 'Over'); time.sleep(.6); check('not tried again', len(m.watches) == 2); s.tell('unwatch'); check('the match itself goes on', m.conns == 1); s.end()
 m = Site(); m.on_watch = feed; s = Sim(good, m, env={'SIM_ROOM': '200000'}); met(m); s.tell('watch m1'); until('a picture', lambda: (last(s, 'watch') or {}).get('held', 0) > 150000); time.sleep(.5)
 check('no more than allowed is held', max(n['held'] for n in s.news if n['ev'] == 'watch') <= 200000, max(n['held'] for n in s.news if n['ev'] == 'watch')); s.end()
+# opened and closed a hundred times, and between two sites: no thread, no line and little memory more than before
+m = Site(); m.on_watch = feed; s = Sim(good, m); met(m); there = 'localhost:%d' % other.port; other.socket = Site(name='Other').socket; answer(s, 'add ' + there, 'added')
+def has(): time.sleep(.5); v = dict(l.split(':', 1) for l in open('/proc/%d/status' % s.p.pid)); return int(v['Threads']), len(os.listdir('/proc/%d/fd' % s.p.pid)), int(v['VmRSS'].split()[0])
+def rounds(n):
+    for i in range(n): s.tell('look match m1'); s.tell('watch m1'); time.sleep(.02 if i % 2 else 0); s.tell('unwatch'); s.tell('look nothing')
+    for h in (there, 'bs.treyo.dev') * (n // 10): n = count(s, 'site'); s.tell('use ' + h); until('gone to', lambda: count(s, 'site') > n)
+rounds(30); a = has(); rounds(100); b = has(); check('nothing stays', b[0] <= a[0] and b[1] <= a[1] and b[2] < a[2] + 20000, (a, b)); s.end()
 print('net: ok,', ok, 'checks', flush=True)
 os._exit(0)
