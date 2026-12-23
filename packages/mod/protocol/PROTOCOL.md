@@ -111,8 +111,8 @@ With the same header: `GET /mod/maps/<hash>.zip` and `GET /mod/covers/<hash>`, f
 
 `GET /mod/pictures/<picture>`: a team's logo (PNG, clear where it is not square) or a player's picture (JPEG), always 128 x 128 and a few
 KB. `picture` is in `state`, on `match.teams[]` and their `players[]`; null when there is none, left out by older servers. It is only an
-id: a new picture has a new one, so a game may keep what it has for as long as it likes. A game gets those of the match it shows and no
-others. 404: not there, show the screen without it and say nothing. `logo` and `avatar` are where the site has them: a game never
+id: a new picture has a new one, so a game may keep what it has for as long as it likes. A game gets those of the match it shows and of
+the pages it has had open on this connection, no others. A tournament's is the cover of its first map (JPEG). 404: not there, show the screen without it and say nothing. `logo` and `avatar` are where the site has them: a game never
 fetches from there. No downloads, decoding or textures while a song is on.
 
 ## Replays
@@ -331,7 +331,8 @@ use. 1011 and 1012 (the server restarts), or no code at all: reconnect, with `ha
   order and without holes for each player. A lower `seq` than expected is a repeat.
 - `numbers` four times a second: every player's latest `live`, of old mods too. For score displays that do not wait for the picture.
 - **A game can watch too (3)**: the same address with its own key (`of15_...`). It may see what `look` would show it. One such connection for
-  each game. `picture: false` in `watch`: only `watching` and `numbers`, for a score display.
+  each game: a new one ends the old (4001). 100 at most, beside the 50 above. Its player in a song, on any game of theirs: refused with 409,
+  or closed with 4002. `picture: false` in `watch`: only `watching` and `numbers`, for a score display.
 - A game that watches holds the picture at least 10 seconds back, and closes this connection before its player's own run loads.
 - `ping` every 2 seconds, `pong`, 10 seconds of silence and reconnecting: as for games. As for games too, a connection that
   reads nothing while more and more waits for it is ended (a game's at 1 MB, a viewer's at 2 MB).

@@ -417,6 +417,8 @@ page. A TA server of your own with a self-signed certificate needs that certific
 SITE_ADDRESS=stats.example.com docker compose --profile tls up -d
 ```
 
+To have players of the One Fifteen mod play your tournaments: [docs/own-site.md](docs/own-site.md).
+
 Caddy handles certificates. Its config already disables buffering on the
 server-sent events route, without which live updates arrive in bursts.
 
