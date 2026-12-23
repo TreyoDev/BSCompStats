@@ -270,7 +270,7 @@ static void Draw(const char* screens, const char* sizes, const std::filesystem::
 static void Is(const string& got, const string& want, const char* what) { if (got == want) return; bad++; std::printf("WRONG %s: %s, not %s\n", what, got.c_str(), want.c_str()); }
 static void Is(Scene got, Scene want, const char* what) { if (got == want) return; bad++; std::printf("WRONG screen %s: %d, not %d\n", what, static_cast<int>(got), static_cast<int>(want)); }
 static void Yes(bool ok, const char* what) { if (!ok) { bad++; std::printf("WRONG %s\n", what); } }
-static int64_t At(int day, int hour, int minute) { tm t{}; t.tm_year = 126; t.tm_mday = day; t.tm_hour = hour; t.tm_min = minute; t.tm_isdst = -1; return mktime(&t) * 1000LL; }
+static int64_t On(int day, int hour, int minute) { tm t{}; t.tm_year = 126; t.tm_mday = day; t.tm_hour = hour; t.tm_min = minute; t.tm_isdst = -1; return mktime(&t) * 1000LL; }
 
 static void Check() {
     auto has = [](char16_t c) { return c < 0x250 || c == u'音'; };
@@ -298,7 +298,7 @@ static void Check() {
     std::optional<Run> run;
     auto active = true;
     View v{.linked = true, .connected = true};
-    auto now = At(1, 0, 0);
+    auto now = On(1, 0, 0);
     // a state never changes: each step is a new one
     auto next = [&] { auto s = std::make_shared<State>(); s->active = active; s->you.id = "me"; s->you.name = "Me"; s->match = m; s->run = run; v.state = s; };
     auto says = [&](const char* want, const char* what) { next(); auto sides = SidesOf(*v.Match()); Is(Words::Status(v, sides, now).Whole(), want, what); };
@@ -330,8 +330,8 @@ static void Check() {
     m.maps[0].winnerId.reset(); m.turn.reset(); says("Map 1 drawn", "a draw");
     m.state = "COMPLETE"; says("Match over", "no winner"); m.winnerId = "B"; says("White won the match", "the end");
     m.state = "SETUP"; m.maps.clear(); says("Not started", "not started"); Is(v.Scene(), Scene::Pool, "not started");
-    m.scheduledAt = At(1, 19, 30); says("Starts 7:30 PM", "today");
-    m.scheduledAt = At(3, 19, 30); says("Starts Jan 3, 7:30 PM", "another day");
+    m.scheduledAt = On(1, 19, 30); says("Starts 7:30 PM", "today");
+    m.scheduledAt = On(3, 19, 30); says("Starts Jan 3, 7:30 PM", "another day");
     active = false; next(); Is(v.Scene(), Scene::Other, "another game");
     v.tooOld = "x"; Is(v.Scene(), Scene::TooOld, "too old");
     Is(View{.code = "ABC123"}.Scene(), Scene::Code, "a code"); Is(View{.code = "ABC123", .askedBy = "x"}.Scene(), Scene::Asked, "asked"); Is(View().Scene(), Scene::Connecting, "nothing yet");

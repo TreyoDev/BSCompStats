@@ -709,7 +709,7 @@ static void TestReplay(const fs::path& dir) {
     made.Keep(c);
     SameBytes("replay.bsor", made.Replay({.end = "clear", .shownScore = 57, .failed = true}), ReadFile(dir / "replay.bsor"));
     auto file = ReadFile(dir / "replay.bsor");
-    Yes("its sum", Net::Sha256({reinterpret_cast<const uint8_t*>(file.data()), file.size()}) == Read(new auto(Json(ReadFile(dir / "replay.kept.json"))))["sha256"].Text());
+    Yes("its sum", Net::Sha256({reinterpret_cast<const uint8_t*>(file.data()), file.size()}) == Json(ReadFile(dir / "replay.kept.json"))["sha256"].GetString());
 }
 
 /// A whole song through the recorder: nothing lost, in order, no batch too large, and it stops at the limit.
