@@ -32,7 +32,8 @@ static class Tests
     {
         examples = args[0];
         Log.Warn = s => Console.WriteLine("  warn: " + s);
-        foreach (var t in new Action[] { Examples, ReplayFile, Rings, BigBatches, Threads, Windows, Uploads, HeldAlone, HeldForNothing, SteppedOut, LeavingSlowly, LeftUnheard, NoSound, Stale, Playing, KeyMadeAnew })
+        foreach (var t in new Action[] { Examples, ReplayFile, Rings, BigBatches, Threads, Windows, Uploads, HeldAlone, HeldForNothing, SteppedOut, LeavingSlowly, LeftUnheard, NoSound, Stale, Playing, KeyMadeAnew,
+            Hosts, OldServer, Looks, OwnRunFirst, NothingInASong, PressedOnce, Asks, KeysStayHome, Forgetting })
         {
             Console.WriteLine(t.Method.Name);
             try { t(); } catch (Exception e) { Is(false, e.ToString()); }
@@ -206,7 +207,7 @@ static class Tests
     }
 
     static Frame At(float t) => new Frame { time = t, fps = 90, head = new Place { y = 1.7f, qw = 1 }, left = new Place { qw = 1 }, right = new Place { qw = 1 } };
-    static About Some(string hash = null) => new About { version = "0.2.0", platform = "pc", gameVersion = "1.40.8", hash = hash ?? new string('a', 40), difficulty = "Hard", mode = "Standard", environment = "E", height = 1.8f, jumpDistance = 18 };
+    static About Some(string hash = null) => new About { version = "0.3.0", platform = "pc", gameVersion = "1.40.8", hash = hash ?? new string('a', 40), difficulty = "Hard", mode = "Standard", environment = "E", height = 1.8f, jumpDistance = 18 };
 
     /// <summary>A computer that stood still for a while: far more than one batch holds, all at once.</summary>
     static void BigBatches()
@@ -313,7 +314,8 @@ static class Tests
         public bool slow;
         public bool CanEnter => menu;
         public bool InOtherSong => other;
-        public void Load(Run run, Action<int> percent, Action<string> d) { loads++; done = d; }
+        public Action onLoad;
+        public void Load(Run run, Action<int> percent, Action<string> d) { onLoad?.Invoke(); loads++; done = d; }
         public void Enter(Run run) { enters++; session.Record(); }
         public void BeginAt(double local) => beginsAt = local;
         public void Leave() { leaves++; if (slow) return; menu = true; session.Ended(); }
@@ -321,12 +323,14 @@ static class Tests
 
     static string Dir() { var d = Path.Combine(Path.GetTempPath(), "onefifteen-test-" + Guid.NewGuid().ToString("N")); Directory.CreateDirectory(d); File.WriteAllText(Path.Combine(d, "device.key"), "of15_test"); return d; }
 
-    static (Server, Pretend, Session, string) New()
+    static readonly JObject All3 = JObject.Parse("{\"name\":\"Test Site\",\"can\":[\"look\",\"watch\",\"manage\"]}");
+
+    static (Server, Pretend, Session, string) New(JObject site = null)
     {
-        var server = new Server();
+        var server = new Server { Site = site };
         var game = new Pretend();
         var dir = Dir();
-        var s = new Session(game, dir, new Uri("ws://127.0.0.1:" + server.Port + "/mod/ws"), "0.2.0", "pc", "1.40.8");
+        var s = new Session(game, dir, new Uri("ws://127.0.0.1:" + server.Port + "/mod/ws"), "0.3.0", "pc", "1.40.8");
         s.Connection.Waits = new[] { 20 };
         s.Replays.Waits = new[] { 0.05 };
         s.SetAccount("7", "Name", "steam");
@@ -584,7 +588,7 @@ static class Tests
         server.Cut();
         server.Forget();
         Is(Until(() => server.Said("hello"), tick), "again after the drop");
-        Is((string)server.Heard.First(m => (string)m["type"] == "hello")["runId"] == id && (int)server.Heard.First(m => (string)m["type"] == "hello")["protocol"] == 2, "hello has the run and speaks 2");
+        Is((string)server.Heard.First(m => (string)m["type"] == "hello")["runId"] == id && (int)server.Heard.First(m => (string)m["type"] == "hello")["protocol"] == 3, "hello has the run and speaks 3");
         lock (server.Batches) server.Batches.Clear();
         Until(() => false, tick, 400);
         Is(server.BatchCount == 0, "nothing until it is asked for again");
@@ -644,5 +648,337 @@ static class Tests
         Is(server.Asked.Count(a => a.Contains("run_2")) == 1, "asked once");
         Is(!Directory.GetFiles(Path.Combine(dir, "replays", "unsent")).Any(), "nothing is left to send");
         r.Stop();
+    }
+
+    // ------------------------------------------------------------ looking around, organisers, other sites
+
+    static JObject PageOf(string file, string id = null)
+    {
+        var o = JObject.Parse(File.ReadAllText(Path.Combine(examples, "server.page." + file + ".json")));
+        if (id != null) o["at"]["id"] = id;
+        return o;
+    }
+    static readonly At Home = new At { page = "home" }, M1 = new At { page = "match", id = "m1" }, T1 = new At { page = "tournament", id = "t1" };
+
+    static void Hosts()
+    {
+        foreach (var (typed, want) in new[] { ("example.org", "example.org"), (" Example.ORG \n", "example.org"), ("https://example.org", "example.org"), ("https://example.org/", "example.org"), ("example.org:8443", "example.org:8443"),
+            ("example.org:443", "example.org"), ("example.org:0443", "example.org"), ("a-b.example.org", "a-b.example.org"), ("10.0.0.5:3000", "10.0.0.5:3000"), ("localhost:3000", "localhost:3000"), ("[::1]:3000", "[::1]:3000"), ("BS.treyo.dev:443", Sites.Ours) })
+            Is(Sites.Clean(typed) == want, "taken: " + typed + " as " + Sites.Clean(typed));
+        foreach (var typed in new[] { null, "", " ", "https://", "http://example.org", "ws://example.org", "wss://example.org", "https://https://example.org", "user@example.org", "user:pass@example.org", "example.org/path", "example.org//", "example.org?x", "example.org#x",
+            "example.org:", "example.org:0", "example.org:65536", "example.org:123456", "example.org:80:80", "exa mple.org", "example..org", ".example.org", "example.org.", "-a.org", "a-.org", "a_b.org", "žofie.org", "[::2]", "[::1", "::1", "example.org\\x", "example.org\nevil.org",
+            "%65xample.org", "../results", "..", new string('a', 64) + ".org", string.Join(".", Enumerable.Repeat("abcdefgh", 30)) })
+            Is(Sites.Clean(typed) == null, "refused: " + typed + ", not " + Sites.Clean(typed));
+        foreach (var (host, want) in new[] { ("example.org", "wss://example.org/mod/ws"), ("example.org:8443", "wss://example.org:8443/mod/ws"), ("localhost:3000", "ws://localhost:3000/mod/ws"), ("127.0.0.1:3000", "ws://127.0.0.1:3000/mod/ws"), ("[::1]:3000", "ws://[::1]:3000/mod/ws"),
+            ("localhost.evil.org", "wss://localhost.evil.org/mod/ws"), ("127.0.0.1.evil.org", "wss://127.0.0.1.evil.org/mod/ws"), ("10.0.0.5", "wss://10.0.0.5/mod/ws") })
+            Is(Sites.AddressOf(host).ToString() == want, host + " is at " + Sites.AddressOf(host));
+        var dir = Dir();
+        File.WriteAllText(Path.Combine(dir, "sites.txt"), "example.org\nhttp://bad.org\n\nEXAMPLE.org\nlocalhost:3000\nuser@x.org\n" + Sites.Ours + "\n");
+        File.WriteAllText(Path.Combine(dir, "site.txt"), "nowhere.org");
+        var s = Local(dir, new Pretend(), new Server());
+        Is(string.Join(" ", s.All) == Sites.Ours + " example.org localhost:3000", "the list as written by hand: " + string.Join(" ", s.All));
+        Is(s.Host == Sites.Ours && s.Folder(Sites.Ours) == dir, "a site that is not in the list is not gone to, and ours keeps its files");
+        Is(s.Folder("example.org:8443") == Path.Combine(dir, "sites", "example.org_8443") && s.Folder("aux.org") == Path.Combine(dir, "sites", "_aux.org"), "each has its own folder");
+        Is(s.All.Concat(new[] { "[::1]", "localhost", "[::1]:3000", "example.org:3000" }).Select(s.Folder).Distinct().Count() == 7, "no two the same");
+        s.Stop();
+    }
+
+    static void OldServer()
+    {
+        var (server, game, s, _) = New();
+        Until(() => false, s.Tick, 100);
+        Is(s.Site == null && !s.Look(Home) && !s.Act(new Page(), new Can()), "nothing to look at, nothing to press");
+        server.Say(PageOf("home"));
+        server.Say(StateOf("loading"));
+        Is(Until(() => game.done != null, s.Tick) && s.Page == null, "a match goes on as ever");
+        game.done(null);
+        server.Say(StateOf("entering"));
+        Until(() => game.enters > 0, s.Tick);
+        s.Ready();
+        server.Say(StateOf("starting"));
+        Is(Until(() => game.beginsAt != 0, s.Tick), "begins");
+        s.Began(Some()); s.Finished(new Result { end = "clear", score = 5, shownScore = 5, maxScore = 10 }); s.Ended();
+        Is(Until(() => server.Said("result"), s.Tick), "and the result comes");
+        Is(server.Heard.All(m => new[] { "hello", "ping", "progress", "result" }.Contains((string)m["type"])), "it is told nothing it does not know: " + string.Join(" ", server.Heard.Select(m => (string)m["type"]).Distinct()));
+        s.Stop();
+    }
+
+    static void Looks()
+    {
+        var (server, game, s, _) = New(All3);
+        Is(Until(() => s.Site?.name == "Test Site", s.Tick), "the site's name");
+        Is(s.Look(Home) && Until(() => server.Last("look")?["at"]?["page"]?.ToString() == "home", s.Tick), "home");
+        server.Say(PageOf("home"));
+        Is(Until(() => s.Page?.tournaments.Count == 2 && s.Page.live[0].teams[0].wins == 1, s.Tick), "what is there");
+        var before = s.Page;
+        s.Look(new At { page = "home" });
+        Is(s.Page == before && server.Count("look") == 1, "the same again is not asked again");
+        s.Look(T1);
+        Is(s.Page == null, "another page begins empty");
+        server.Say(PageOf("home"));
+        server.Say(PageOf("tournament", "t2"));
+        Until(() => false, s.Tick, 100);
+        Is(s.Page == null, "answers to other questions are thrown away");
+        server.Say(PageOf("tournament"));
+        Is(Until(() => s.Page?.matches.Count == 3, s.Tick), "its matches");
+        server.Forget();
+        server.Cut();
+        Is(Until(() => server.Last("look")?["at"]?["id"]?.ToString() == "t1", s.Tick) && s.Page != null, "asked again after a drop, and still on screen");
+        server.Forget();
+        s.Look(null);
+        Is(Until(() => server.Last("look")?["at"]?.Type == JTokenType.Null, s.Tick) && s.Page == null, "closed, and said so");
+        s.Look(Home);
+        var closed = 0;
+        s.Closing += () => closed++;
+        server.Site = null;
+        server.Cut();
+        Is(Until(() => closed == 1, s.Tick) && s.LookingAt == null, "the server is an older one now: all closed");
+        s.Stop();
+    }
+
+    /// <summary>Whatever is open is gone, and the server told so, before the map of the player's own run is loaded. Even when something of it fails.</summary>
+    static void OwnRunFirst()
+    {
+        var (server, game, s, dir) = New(All3);
+        s.Stop();
+        var order = new List<string>();
+        var sites = Local(dir, game, server);
+        s = sites.Session;
+        var around = new Around(sites, m => order.Add("watch " + m), () => { if (order.Contains("watch m1")) { order.Add("unwatch"); throw new Exception("a fault of the watcher (meant to be here)"); } });
+        game.onLoad = () => order.Add("load, looking at " + (s.LookingAt?.page ?? "nothing") + ", open " + around.Now.path.Count + around.Now.watching + around.Now.sites + (around.Now.typed ?? "-"));
+        s.Start();
+        Is(Until(() => s.Site != null, sites.Tick), "connected");
+        around.Home(); around.Tournament("t1"); around.Match("m1");
+        Is(around.Now.path.Count == 3, "three pages deep");
+        var page = PageOf("match"); page["page"]["run"]["phase"] = "playing";
+        server.Say(page);
+        Is(Until(() => around.CanWatch, sites.Tick), "something to watch");
+        around.Watch(); around.ShowSites(true); around.StartTyping(); around.Type("x");
+        server.Forget();
+        server.Say(StateOf("loading"));
+        Is(Until(() => game.loads == 1, sites.Tick), "loads");
+        Is(string.Join("; ", order) == "watch m1; unwatch; load, looking at nothing, open 0FalseFalse-", string.Join("; ", order));
+        Is(Until(() => server.Said("progress", "loading"), sites.Tick), "says it loads");
+        lock (server.Batches) Is(server.Heard.FindIndex(m => (string)m["type"] == "look") is int l && l >= 0 && l < server.Heard.FindIndex(m => (string)m["type"] == "progress") && server.Heard[l]["at"].Type == JTokenType.Null, "after the server was told that nothing is open");
+        around.Home(); around.ShowSites(true); around.StartTyping();
+        Is(around.Now.path.Count == 0 && !around.Now.sites && around.Now.typed == null && !s.Look(Home) && !sites.CanMove && !sites.Use("localhost:1"), "and nothing opens until it is over");
+        server.Say(StateOf("picking"));
+        Until(() => s.State.run == null, sites.Tick);
+        Is(!sites.CanMove && !s.Look(Home), "not while its map is still on the way");
+        game.done(null);
+        Is(Until(() => sites.CanMove, sites.Tick) && s.LookingAt == null && around.Now.path.Count == 0, "over: nothing comes back by itself");
+        around.Home();
+        Is(around.Now.path.Count == 1, "but it can be opened");
+        // the same run once more, as when an organiser takes something back
+        server.Say(StateOf("loading"));
+        Is(Until(() => game.loads == 2, sites.Tick) && around.Now.path.Count == 0, "closed again");
+        sites.Stop();
+    }
+
+    static void NothingInASong()
+    {
+        var (server, game, s, _) = New(All3);
+        Until(() => s.Site != null, s.Tick);
+        s.Look(Home);
+        server.Forget();
+        var closed = 0;
+        s.Closing += () => closed++;
+        game.other = true; game.menu = false;
+        Is(Until(() => server.Last("look")?["at"]?.Type == JTokenType.Null, s.Tick) && closed == 1, "in another song: closed");
+        Is(!s.Look(Home), "nor opened there");
+        game.other = false; game.menu = true;
+        Until(() => false, s.Tick, 100);
+        Is(s.LookingAt == null, "and not back by itself");
+        s.Look(Home);
+        Hold(server, game, s);
+        server.Forget();
+        var handed = 0;
+        s.Heard += h => { if (h.page != null || h.message?.type == "page") handed++; };
+        foreach (var step in new[] { "held", "playing" })
+        {
+            Is(!s.Look(M1), step + ": nothing is opened");
+            server.Say(PageOf("home"));
+            // the other way round, as another server may write it
+            var o = PageOf("home"); o.Remove("type"); o["type"] = "page"; server.Say(o);
+            Until(() => false, s.Tick, 100);
+            Is(handed == 0 && s.Page == null, step + ": a page does not reach the game's thread");
+            if (step == "playing") break;
+            server.Say(StateOf("starting"));
+            Until(() => game.beginsAt != 0, s.Tick);
+            s.Began(Some());
+        }
+        server.Cut();
+        Is(Until(() => server.Said("hello"), s.Tick), "a drop during the song");
+        Until(() => false, s.Tick, 100);
+        Is(!server.Said("look") && !server.Said("act"), "looks at nothing after it either");
+        s.Stop();
+    }
+
+    static void PressedOnce()
+    {
+        var (server, game, s, _) = New(All3);
+        Until(() => s.Site != null, s.Tick);
+        s.Look(M1);
+        server.Say(PageOf("match.manage"));
+        Is(Until(() => s.Page?.manage != null, s.Tick), "something to press");
+        Can can(string what) => s.Page.manage.can.First(c => c.action == what);
+        Is(s.Act(s.Page, can("undo")) && s.Acting && !s.Act(s.Page, can("stop")), "one at a time");
+        Is(Until(() => server.Said("act"), s.Tick), "sent");
+        var a = server.Last("act");
+        Is((string)a["matchId"] == "m1" && (int)a["after"] == 3 && a["mapId"] == null && a["runId"] == null, "with what was on screen: " + a);
+        server.Say(new { type = "done", id = Guid.NewGuid().ToString(), ok = true, error = (string)null });
+        Until(() => false, s.Tick, 50);
+        Is(s.Acting, "somebody else's answer is none");
+        server.Say(new { type = "done", id = (string)a["id"], ok = false, error = "That start is gone." });
+        Is(Until(() => !s.Acting, s.Tick) && s.ActError == "That start is gone.", "answered, with why not");
+        Is(s.Act(s.Page, can("anyway")) && s.ActError == null, "the next press clears it");
+        Is(Until(() => server.Count("act") == 2, s.Tick) && (string)server.Last("act")["runId"] == "run_0000000000000000000001" && server.Last("act")["after"] == null, "a run is named by its id");
+        server.Cut();
+        Is(Until(() => !s.Acting, s.Tick) && s.ActError == "Connection lost", "the line is lost");
+        server.Forget();
+        Is(Until(() => server.Said("look"), s.Tick), "back");
+        Until(() => false, s.Tick, 200);
+        Is(!server.Said("act"), "and never sent again");
+        s.ActMs = 100;
+        s.Act(s.Page, can("stop"));
+        Is(Until(() => !s.Acting, s.Tick, 1000) && s.ActError == "No answer" && server.Count("act") == 1, "let go of without an answer, sent once");
+        server.Away = true;
+        server.Cut();
+        Until(() => !s.Connected, s.Tick);
+        Is(!s.Act(s.Page, can("stop")) && s.ActError == "No connection", "nothing is kept for later");
+        server.Away = false;
+        server.Forget();
+        Until(() => server.Said("look"), s.Tick);
+        Until(() => false, s.Tick, 100);
+        Is(!server.Said("act"), "nor sent later");
+        Is(!s.Act(s.Page, new Can { action = "stop", runId = "x" }), "what the page does not offer cannot be pressed");
+        s.Stop();
+    }
+
+    static void Asks()
+    {
+        var server = new Server { Site = All3 };
+        var sites = Local(Dir(), new Pretend(), server);
+        var s = sites.Session;
+        var around = new Around(sites, m => { }, () => { });
+        s.Start();
+        Until(() => s.Site != null, sites.Tick);
+        around.Match("m1");
+        server.Say(PageOf("match.manage"));
+        Until(() => s.Page?.manage != null, sites.Tick);
+        Can can(string what) => s.Page.manage.can.First(c => c.action == what);
+        around.Press(can("undo"));
+        Is(around.Now.sure != null && !s.Acting, "asks first");
+        around.No();
+        Is(around.Now.sure == null && !s.Acting, "no");
+        around.Press(can("undo"));
+        var o = PageOf("match.manage");
+        server.Say(o);
+        var old = s.Page;
+        Until(() => s.Page != old, sites.Tick);
+        around.Yes();
+        Is(s.Acting, "yes, to a page that offers the same");
+        Is(Until(() => server.Said("act"), sites.Tick), "sent");
+        server.Say(new { type = "done", id = (string)server.Last("act")["id"], ok = true, error = (string)null });
+        Until(() => !s.Acting, sites.Tick);
+        around.Press(can("undo"));
+        o["page"]["manage"]["after"] = 4;
+        server.Say(o);
+        old = s.Page;
+        Until(() => s.Page != old, sites.Tick);
+        around.Yes();
+        Is(!s.Acting && around.Now.sure == null, "the last ban is another one by now: nothing is done");
+        around.Press(can("stop"));
+        Is(s.Acting, "without a question at once");
+        around.Choose("pm1"); Is(around.Now.map == "pm1", "chosen"); around.Choose("pm1"); Is(around.Now.map == null, "let go of");
+        Is(around.Back() && around.Now.path.Count == 0 && !around.Back(), "back to the match, and out");
+        sites.Stop();
+    }
+
+    /// <summary>All the sites a test has are on this computer; "ours" is the server given.</summary>
+    static Sites Local(string dir, Pretend game, Server ours)
+    {
+        var sites = new Sites(dir, (folder, address) =>
+        {
+            var s = new Session(game, folder, address, "0.3.0", "pc", "1.40.8");
+            s.Connection.Waits = new[] { 20 };
+            s.Replays.Waits = new[] { 0.05 };
+            return s;
+        }, new Uri("ws://127.0.0.1:" + ours.Port + "/mod/ws"));
+        sites.Moved += () => { game.session = sites.Session; sites.Session.Start(); };
+        game.session = sites.Session;
+        return sites;
+    }
+
+    /// <summary>Two sites, back and forth: each only ever sees its own key, results and replays.</summary>
+    static void KeysStayHome()
+    {
+        Server ours = new Server { Site = All3 }, other = new Server { Site = All3, Unknown = true };
+        var dir = Dir();
+        var game = new Pretend();
+        var sites = Local(dir, game, ours);
+        var there = "127.0.0.1:" + other.Port;
+        sites.Session.Start();
+        Is(Until(() => sites.Session.Site != null, sites.Tick), "at ours");
+        // a result nobody has confirmed, and a replay
+        sites.Session.Store.Add(new Result { id = "r1", runId = "run_1", end = "clear" }, () => { });
+        var b = new Bsor(Some()) { Result = new Result { end = "clear" } };
+        b.Add(At(1));
+        sites.Session.Replays.Save("run_1", b);
+        Is(!sites.Use(there), "not to a site that is not in the list");
+        Is(sites.Add("https://" + there) && sites.Add(there) && sites.All.Count == 2 && !sites.Add("a b"), "added once");
+        Is(sites.Use(there) && !sites.CanMove, "on the way");
+        var old = sites.Session;
+        Is(Until(() => sites.Session != old, sites.Tick) && sites.Host == there, "there");
+        Is(Until(() => other.Said("link.new"), sites.Tick), "asks for a code");
+        Is(other.Keys.All(k => k == "") && sites.Session.Store.Key == null, "with no key of anybody's");
+        other.Unknown = false;
+        other.Say(new { type = "linked", key = "of15_other", player = "Erin" });
+        Is(Until(() => other.Keys.Contains("Bearer of15_other"), sites.Tick), "linked there");
+        Is(Until(() => sites.Session.Linked && sites.Session.Site != null, sites.Tick), "and knows it");
+        Until(() => false, sites.Tick, 200);
+        Is(!other.Said("result") && other.Asked.Count == 0, "our results and replays are not offered to it");
+        ours.Forget();
+        var saw = ours.Keys.Count;
+        Is(sites.Use(Sites.Ours) && Until(() => ours.Said("result"), sites.Tick), "back at ours, whose result was kept");
+        Is(ours.Keys.Count > saw && ours.Keys.All(k => k == "Bearer of15_test"), "with the key it had: " + string.Join(", ", ours.Keys.Distinct()));
+        Is(Until(() => { sites.Tick(); return File.Exists(Path.Combine(dir, "sites", there.Replace(':', '_'), "device.key")); }, () => { }), "the other key is in its own folder");
+        Is(File.ReadAllText(Path.Combine(dir, "device.key")) == "of15_test", "ours as it was");
+        Is(sites.Use(there) && Until(() => sites.Host == there && sites.Session.Site != null, sites.Tick), "there again");
+        Is(other.Keys.Last() == "Bearer of15_other" && other.Keys.All(k => k == "" || k == "Bearer of15_other"), "with its own key still");
+        sites.Stop();
+        Is(new Sites(dir, (folder, address) => new Session(game, folder, address, "0.3.0", "pc", "1.40.8")).Host == there, "and there after a restart");
+        Is(ours.Keys.Concat(ours.Asked).All(k => !k.Contains("of15_other")) && other.Keys.Concat(other.Asked).All(k => !k.Contains("of15_test")), "no key ever went to the other");
+    }
+
+    static void Forgetting()
+    {
+        Server ours = new Server { Site = All3 }, other = new Server { Site = All3 };
+        var dir = Dir();
+        var game = new Pretend();
+        var there = "127.0.0.1:" + other.Port;
+        File.WriteAllText(Path.Combine(dir, "sites.txt"), there + "\nlocalhost:1\n");
+        var sites = Local(dir, game, ours);
+        var results = Path.Combine(sites.Folder(there), "results");
+        Directory.CreateDirectory(results);
+        var key = Path.Combine(sites.Folder(there), "device.key");
+        File.WriteAllText(key, "of15_other");
+        File.WriteAllText(Path.Combine(results, "r1.json"), Json.Write(new Result { id = "r1", runId = "run_1" }));
+        sites.Session.Start();
+        string why = "";
+        sites.Removed += w => why = w;
+        Is(!sites.Remove(Sites.Ours, sites.Session.Mod) && !sites.Remove("example.org", sites.Session.Mod), "not ours, nor one that is not there");
+        Is(sites.Remove(there, sites.Session.Mod) && Until(() => why != "", sites.Tick) && why == Sites.NotSent && sites.All.Contains(there), "not while results wait for it");
+        File.Delete(Path.Combine(results, "r1.json"));
+        why = "";
+        Is(sites.Remove(there, sites.Session.Mod) && !sites.Use(there), "on its way out");
+        Is(Until(() => other.Said("unlink"), sites.Tick), "it is told");
+        other.Say(new { type = "unlinked" });
+        Is(Until(() => why == null, sites.Tick) && !sites.All.Contains(there) && File.ReadAllText(key) == "", "forgotten, with its key");
+        Is(other.Keys.All(k => k == "Bearer of15_other") && ours.Keys.All(k => k == "Bearer of15_test") && !ours.Said("unlink"), "with its own key, and ours was not touched");
+        why = "";
+        Is(sites.Remove("localhost:1", sites.Session.Mod) && Until(() => why == null, sites.Tick, 8000), "one that is not there any more goes too");
+        sites.Stop();
+        Is(File.ReadAllText(Path.Combine(dir, "sites.txt")) == "", "the list is empty");
     }
 }

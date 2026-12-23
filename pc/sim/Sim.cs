@@ -111,12 +111,12 @@ static class Sim
         Log.Warn = s => Console.Error.WriteLine("WARN " + s);
         ThreadPool.SetMinThreads(8, 8);
         var game = new Pretend();
-        var session = new Session(game, args[1], new Uri(args[0]), "0.2.0", "pc", "1.40.8");
+        var session = new Session(game, args[1], new Uri(args[0]), "0.3.0", "pc", "1.40.8");
         session.Connection.Waits = new[] { 50, 50, 100, 200 };
         session.Replays.Waits = new[] { 0.2, 0.5, 1 };
         session.SetAccount(Environment.GetEnvironmentVariable("SIM_ID") ?? "1", Environment.GetEnvironmentVariable("SIM_NAME") ?? "x");
         game.session = session;
-        session.Heard += h => { if (h.message != null) Out(new { ev = "seen", h.message, h.state }); };
+        session.Heard += h => { if (h.page != null) Out(new { ev = "page", h.page.at, h.page.page }); else if (h.message != null) Out(new { ev = "seen", h.message, h.state }); };
 
         var commands = new ConcurrentQueue<string>();
         new Thread(() => { string l; while ((l = Console.ReadLine()) != null) commands.Enqueue(l); Environment.Exit(0); }) { IsBackground = true }.Start();
@@ -134,6 +134,10 @@ static class Sim
                 else if (w[0] == "back") session.Start();
                 else if (w[0] == "stepout") session.StepOut();
                 else if (w[0] == "stepin") session.StepIn();
+                // look home, look tournament <id>, look match <id>, look nothing
+                else if (w[0] == "look") session.Look(w[1] == "nothing" ? null : new At { page = w[1], id = w.Length > 2 ? w[2] : null });
+                // act <action> [mapId or runId]: what the page offers
+                else if (w[0] == "act") session.Act(session.Page, session.Page?.manage?.can.FirstOrDefault(x => x.action == w[1] && (w.Length < 3 || x.mapId == w[2] || x.runId == w[2])));
                 else if (w[0] == "raw") session.Connection.Say(new Newtonsoft.Json.Linq.JRaw(c.Substring(4)));
             }
             session.Tick();

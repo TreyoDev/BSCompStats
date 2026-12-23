@@ -13,7 +13,7 @@ namespace OneFifteen.Core
     /// </summary>
     public sealed class Connection
     {
-        public struct Heard { public ServerMessage message; public State state; public bool opened, closed; }
+        public struct Heard { public ServerMessage message; public State state; public PageMessage page; public bool opened, closed; }
 
         readonly Uri uri;
         readonly Func<string> key;
@@ -32,6 +32,9 @@ namespace OneFifteen.Core
             get => picture;
             set { picture = value; if (value != null) value.Wake = () => line?.Wake(); }
         }
+
+        /// <summary>Something is open to look at. Else a page is not even read: nobody waits for it, and there may be a song on.</summary>
+        public volatile bool Looking;
 
         /// <summary>Waits between tries, in milliseconds.</summary>
         public int[] Waits = { 1000, 2000, 4000, 5000 };
@@ -158,6 +161,7 @@ namespace OneFifteen.Core
 
         void Read(string text)
         {
+            if (!Looking && text.StartsWith("{\"type\":\"page\"", StringComparison.Ordinal)) return;
             var m = Json.Read<ServerMessage>(text);
             if (m.type == "pong") { clock.Pong(m.t, m.time); return; }
             if (m.type == "welcome") clock.Welcome(m.time);
@@ -169,8 +173,9 @@ namespace OneFifteen.Core
                 if (m.type == "live.send") p.Send(m.next); else if (m.next is int n) p.Have(n);
                 return;
             }
+            if (m.type == "page" && !Looking) return;
             // read here, so the game's thread gets it ready made
-            heard.Enqueue(new Heard { message = m, state = m.type == "state" ? Json.Read<State>(text) : null });
+            heard.Enqueue(new Heard { message = m, state = m.type == "state" ? Json.Read<State>(text) : null, page = m.type == "page" ? Json.Read<PageMessage>(text) : null });
         }
 
         async Task Send(Line l)

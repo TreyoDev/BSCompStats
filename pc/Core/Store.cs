@@ -62,7 +62,7 @@ namespace OneFifteen.Core
 
         string FileOf(string id) => Path.Combine(resultsDir, id + ".json");
 
-        static void Replace(string path, string text)
+        internal static void Replace(string path, string text)
         {
             var part = path + ".new";
             using (var f = new FileStream(part, FileMode.Create, FileAccess.Write))

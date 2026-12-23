@@ -17,6 +17,10 @@ sealed class Server
     NetworkStream ws;
     public int Port => ((IPEndPoint)listener.LocalEndpoint).Port;
     public bool Away, Unknown;
+    /// <summary>What the welcome says about the site. Null: an old server.</summary>
+    public JObject Site;
+    /// <summary>The Authorization of every connection, "" where there was none.</summary>
+    public readonly List<string> Keys = new List<string>();
     public readonly List<JObject> Heard = new List<JObject>();
     public readonly List<byte[]> Batches = new List<byte[]>();
     /// <summary>Whether each message was text, in the order they came.</summary>
@@ -42,7 +46,7 @@ sealed class Server
             var h = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             for (string l; (l = Line(s)) != "";) h[l.Substring(0, l.IndexOf(':'))] = l.Substring(l.IndexOf(':') + 1).Trim();
             if (Away) return;
-            if (h.ContainsKey("Sec-WebSocket-Key")) { Socket(s, h["Sec-WebSocket-Key"]); return; }
+            if (h.ContainsKey("Sec-WebSocket-Key")) { lock (Asked) Keys.Add(h.TryGetValue("Authorization", out var k) ? k : ""); Socket(s, h["Sec-WebSocket-Key"]); return; }
             var body = Exactly(s, h.TryGetValue("Content-Length", out var n) ? int.Parse(n) : 0);
             lock (Asked) Asked.Add(first[0] + " " + first[1] + " " + string.Join(";", h.Where(x => x.Key.StartsWith("X-") || x.Key == "Authorization" || x.Key == "Transfer-Encoding").Select(x => x.Key + "=" + x.Value)));
             var text = Encoding.UTF8.GetBytes(Replay(first[0], first[1].Split('/').Last(), body));
@@ -79,7 +83,7 @@ sealed class Server
             var m = JObject.Parse(Encoding.UTF8.GetString(whole.ToArray()));
             if ((string)m["type"] == "ping") Say(new { type = "pong", t = m["t"], time = Now });
             lock (Batches) { Heard.Add(m); Order.Add(true); }
-            if ((string)m["type"] == "hello") Say(new { type = "welcome", protocol = 2, linked = !Unknown, time = Now });
+            if ((string)m["type"] == "hello") Say(Site == null ? (object)new { type = "welcome", protocol = 2, linked = !Unknown, time = Now } : new { type = "welcome", protocol = 3, linked = !Unknown, time = Now, site = Site });
         }
     }
 
@@ -89,13 +93,15 @@ sealed class Server
     {
         var b = Encoding.UTF8.GetBytes(message as string ?? Newtonsoft.Json.JsonConvert.SerializeObject(message));
         var f = new List<byte> { 0x81 };
-        if (b.Length < 126) f.Add((byte)b.Length); else { f.Add(126); f.Add((byte)(b.Length >> 8)); f.Add((byte)b.Length); }
+        if (b.Length < 126) f.Add((byte)b.Length); else if (b.Length > 65535) { f.Add(127); for (var i = 7; i >= 0; i--) f.Add((byte)((long)b.Length >> 8 * i)); } else { f.Add(126); f.Add((byte)(b.Length >> 8)); f.Add((byte)b.Length); }
         f.AddRange(b);
         lock (gate) try { ws.Write(f.ToArray(), 0, f.Count); } catch (Exception) { }
     }
 
     public void Cut() { lock (gate) try { ws?.Close(); } catch (Exception) { } }
     public bool Said(string type, string state = null) { lock (Batches) return Heard.Any(m => (string)m["type"] == type && (state == null || (string)m["state"] == state)); }
+    public JObject Last(string type) { lock (Batches) return Heard.LastOrDefault(m => (string)m["type"] == type); }
+    public int Count(string type) { lock (Batches) return Heard.Count(m => (string)m["type"] == type); }
     public void Forget() { lock (Batches) { Heard.Clear(); } }
     public int BatchCount { get { lock (Batches) return Batches.Count; } }
 }
