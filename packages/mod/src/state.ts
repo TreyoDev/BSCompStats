@@ -1,6 +1,7 @@
 import { displayDifficulty } from '@bscs/core/beatleader';
 import { buildPickBanContext, currentStep, mapResult, parseFormat, parsePointsCurve, parseReplayCounting, parseScoringMode, resolveMapPlan, tallyMaps, type Scoring } from '@bscs/core/match';
 import { prisma, type Prisma } from '@bscs/db';
+import { pictureId } from './pictures.js';
 import { OPEN_PHASES, type PlayerState, type RunPhase, type State, type ToViewer } from './protocol.js';
 
 /** What the server knows and the database does not: who is connected, and how far a download is. */
@@ -188,8 +189,8 @@ export async function buildState(playerId: string, presence: Presence, cache: Ma
   }
 
   const teamOf = (t: typeof match.teamA, won: number) => ({
-    id: t.id, name: t.name, color: t.color, color2: t.colorSecondary, logo: t.logo, wins: won,
-    players: t.members.filter((m) => m.available || match.state === 'COMPLETE').map((m) => show(m.player)),
+    id: t.id, name: t.name, color: t.color, color2: t.colorSecondary, logo: t.logo, picture: pictureId('team', t.logo), wins: won,
+    players: t.members.filter((m) => m.available || match.state === 'COMPLETE').map((m) => show(m.player)).map((p) => ({ ...p, picture: pictureId('player', p.avatar) })),
   });
   return {
     ...base,

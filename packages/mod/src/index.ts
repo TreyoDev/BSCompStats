@@ -4,6 +4,7 @@ export * from './secrets.js';
 export * from './links.js';
 export * from './runs.js';
 export * from './state.js';
+export * from './pictures.js';
 export * from './replays.js';
 
 /** Redis: something about the mod changed on the site, so the server should look again. */

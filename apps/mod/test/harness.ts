@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { afterAll, afterEach, beforeAll, beforeEach } from 'vitest';
 import { Redis } from 'ioredis';
 import { prisma } from '@bscs/db';
-import { MOD_CHANNEL, newDeviceKey, sha256 } from '@bscs/mod';
+import { MOD_CHANNEL, newDeviceKey, pictureFor, sha256 } from '@bscs/mod';
 import { startServer } from '../src/server.js';
 import { FakeGame, until } from './fake-game.js';
 import { makeGame } from './sim-game.js';
@@ -27,10 +27,12 @@ export const filesDir = mkdtempSync(join(tmpdir(), 'mod-files-'));
 export const replayDir = process.env.REPLAY_DIR || mkdtempSync(join(tmpdir(), 'mod-replays-'));
 /** Read when the server starts. */
 export const disk = { minFreeGb: 0 };
+/** Read each time. */
+export const allowed = { pictureFor };
 export const redis = new Redis(redisUrl);
 export const poke = () => redis.publish(MOD_CHANNEL, '{}');
 export const url = () => `ws://127.0.0.1:${server.port}/mod/ws`;
-export const start = (port = 0) => startServer({ port, host: '127.0.0.1', redisUrl, filesDir, replays: { dir: replayDir, minFreeGb: disk.minFreeGb } });
+export const start = (port = 0) => startServer({ port, host: '127.0.0.1', redisUrl, filesDir, replays: { dir: replayDir, minFreeGb: disk.minFreeGb }, pictureFor: (...a) => allowed.pictureFor(...a) });
 
 export function game(key: string | null, name = 'game', account?: { id: string; name: string }) {
   const g = makeGame(FakeGame, url(), key, name, account);

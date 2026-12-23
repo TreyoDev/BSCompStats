@@ -25,13 +25,13 @@ w('server.pong',{'type':'pong','t':123456.5,'time':1767999590123})
 w('server.ack',{'type':'ack','id':U,'counted':True,'reason':None})
 w('server.ack.not-counted',{'type':'ack','id':U,'counted':False,'reason':'An organiser stopped this map.'})
 w('server.error',{'type':'error','message':'That message could not be read.'})
-P=lambda i,n:{'id':i,'name':n,'avatar':None}
+P=lambda i,n,**k:{'id':i,'name':n,'avatar':None,**k}
 def m(i,h,n,st='open',team=None,order=None,**k):
     o={'id':i,'hash':h,'difficulty':'ExpertPlus','mode':'Standard','name':n,'artist':'Artist','mapper':'Mapper','label':'Expert+','category':'Tech','bpm':174,'duration':150,'status':st,'teamId':team,'order':order,'played':False,'winnerId':None,'lineups':{},'scores':[]}; o.update(k); return o
 s={'type':'state','rev':1,'you':{'id':'p1','name':'Erin','avatar':None,'teamId':'A','teamName':'Maroon','teamColor':'#7a0019'},'active':True,'event':{'id':'t1','name':'Winter Cup'},'match':None,'run':None,'stopped':[]}
 w('server.state.no-match',s)
 s=copy.deepcopy(s); s['rev']=2
-s['match']={'id':'m1','name':'Maroon vs White','state':'PICKBAN','scheduledAt':1767999000000,'teams':[{'id':'A','name':'Maroon','color':'#7a0019','color2':'#d9c79f','logo':'msu','wins':1,'players':[P('p1','Erin'),P('p2','Trey')]},{'id':'B','name':'White','color':'#e8e8e8','color2':'#7a0019','logo':None,'wins':0,'players':[P('p3','Kaiden'),P('p4','Žofie 音')]}],'winnerId':None,'turn':{'teamId':'B','action':'PICK','waitingForMapId':None},
+s['match']={'id':'m1','name':'Maroon vs White','state':'PICKBAN','scheduledAt':1767999000000,'teams':[{'id':'A','name':'Maroon','color':'#7a0019','color2':'#d9c79f','logo':'msu','picture':'0f1e2d3c4b5a69788796a5b4c3d2e1f0','wins':1,'players':[P('p1','Erin',picture='00112233445566778899aabbccddeeff'),P('p2','Trey')]},{'id':'B','name':'White','color':'#e8e8e8','color2':'#7a0019','logo':None,'picture':None,'wins':0,'players':[P('p3','Kaiden',picture=None),P('p4','Žofie 音')]}],'winnerId':None,'turn':{'teamId':'B','action':'PICK','waitingForMapId':None},
  'maps':[m('pm1',H2,'First Song','picked','A',1,played=True,winnerId='A',lineups={'A':['p1','p2'],'B':['p3','p4']},scores=[{'playerId':'p1','teamId':'A','accuracy':0.9512},{'playerId':'p3','teamId':'B','accuracy':0.9401}]),m('pm2',H,'Second "Song" \\ é'),m('pm3','f'*40,'Banned Song','banned','B',artist=None,mapper=None,category=None),m('pm4','e'*40,'Last Song','tiebreaker')]}
 w('server.state.picking',s)
 s=copy.deepcopy(s); s['rev']=3; s['match']['turn']={'teamId':'A','action':'BAN','waitingForMapId':'pm2'}; s['match']['maps'][1].update(status='picked',teamId='B',order=2,lineups={'A':['p1','p2'],'B':['p3','p4']})

@@ -117,15 +117,19 @@ export type Progress = z.infer<typeof progress>;
 
 // ---------------------------------------------------------------- the server says
 
-const player = z.object({ id, name: z.string(), avatar: z.string().nullable() });
+/** A small square picture: GET /mod/pictures/<this>. Another picture has another id. Null: there is none. Not sent by older servers. */
+const picture = z.string().regex(/^[0-9a-f]{32}$/).nullish();
+
+const player = z.object({ id, name: z.string(), avatar: z.string().nullable(), picture });
 const team = z.object({
   id,
   name: z.string(),
   /** "#rrggbb" */
   color: z.string(),
   color2: z.string(),
-  /** A path on the site, or null. */
+  /** A path on the site, or null. Games use `picture`. */
   logo: z.string().nullable(),
+  picture,
   wins: z.number().int(),
   players: z.array(player),
 });

@@ -26,12 +26,14 @@
         "color": "#7a0019",
         "color2": "#d9c79f",
         "logo": "msu",
+        "picture": "0f1e2d3c4b5a69788796a5b4c3d2e1f0",
         "wins": 1,
         "players": [
           {
             "id": "p1",
             "name": "Erin",
-            "avatar": null
+            "avatar": null,
+            "picture": "00112233445566778899aabbccddeeff"
           },
           {
             "id": "p2",
@@ -46,12 +48,14 @@
         "color": "#e8e8e8",
         "color2": "#7a0019",
         "logo": null,
+        "picture": null,
         "wins": 0,
         "players": [
           {
             "id": "p3",
             "name": "Kaiden",
-            "avatar": null
+            "avatar": null,
+            "picture": null
           },
           {
             "id": "p4",

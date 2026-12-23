@@ -15,6 +15,7 @@
     "@bscs/db": "*",
     "@bscs/mod": "*",
     "ioredis": "^5.4.2",
+    "sharp": "^0.35.4",
     "ws": "^8.18.0"
   },
   "devDependencies": {

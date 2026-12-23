@@ -77,6 +77,12 @@ is. `link.expired`: ask for a new code. `unlink` is the player's own "Not you?".
 
 With the same header: `GET /mod/maps/<hash>.zip` and `GET /mod/covers/<hash>`, for maps the tournament uses.
 
+`GET /mod/pictures/<picture>`: a team's logo (PNG, clear where it is not square) or a player's picture (JPEG), always 128 x 128 and a few
+KB. `picture` is in `state`, on `match.teams[]` and their `players[]`; null when there is none, left out by older servers. It is only an
+id: a new picture has a new one, so a game may keep what it has for as long as it likes. A game gets those of the match it shows and no
+others. 404: not there, show the screen without it and say nothing. `logo` and `avatar` are where the site has them: a game never
+fetches from there. No downloads, decoding or textures while a song is on.
+
 ## Replays
 
 The mod records every run it plays as an open BSOR file (`.bsor`), keeps it on its own disk, and gives it to the server afterwards.

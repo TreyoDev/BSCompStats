@@ -8,10 +8,11 @@ import { WebSocketServer, type WebSocket } from 'ws';
 import { prisma } from '@bscs/db';
 import {
   advance, buildState, createLink, deviceInSong, deviceOf, deviceSeen, fromGame, keepModReplay, linkStatus, looksLikeDeviceKey, matchOf, MAX_REPLAY_BYTES,
-  MOD_CHANNEL, MOD_LIVE_CHANNEL, MOD_ONLINE_KEY, OLDEST_PROTOCOL, pictureRun, PROTOCOL, reconcile, recordProgress, recordResult, replayWanted, tryAgain,
+  MOD_CHANNEL, MOD_LIVE_CHANNEL, MOD_ONLINE_KEY, OLDEST_PROTOCOL, pictureFor, pictureRun, PROTOCOL, reconcile, recordProgress, recordResult, replayWanted, tryAgain,
   unlinkDevice, useDevice, type Answer, type FromGame, type FromServer, type Game, type Hello, type Live, type MatchCache, type State,
 } from '@bscs/mod';
 import { serveFile } from './files.js';
+import { servePicture } from './images.js';
 import { Pictures, type Picture } from './live.js';
 import { log } from './log.js';
 import { viewerKey, Viewers } from './viewers.js';
@@ -73,6 +74,8 @@ export interface Options {
   filesDir: string;
   /** Where kept replays go. Without it none are taken in, and games keep theirs. */
   replays?: { dir: string; minFreeGb: number };
+  /** Whose pictures a game may have. Another one only in tests that show made-up matches. */
+  pictureFor?: typeof pictureFor;
 }
 
 export async function startServer(options: Options): Promise<{ port: number; stop: () => Promise<void> }> {
@@ -367,12 +370,15 @@ export async function startServer(options: Options): Promise<{ port: number; sto
     }
     const replay = /^\/mod\/replays\/([\w-]{1,64})$/.exec(path);
     if (replay && (req.method === 'GET' || req.method === 'PUT')) return onReplay(req, replay[1]!, ({ http, body }) => reply(http, body));
-    const file = /^\/mod\/(maps|covers)\/([0-9a-f]{40})(?:\.zip)?$/.exec(path);
+    const file = /^\/mod\/(?:(maps|covers)\/([0-9a-f]{40})(?:\.zip)?|pictures\/([0-9a-f]{32}))$/.exec(path);
     if (!file || req.method !== 'GET') return reply(404, { error: 'Not found.' });
     const key = keyFrom(req);
-    if (!key || !looksLikeDeviceKey(key) || !(await deviceOf(key))) return reply(401, { error: 'Link this game first.' });
-    const served = await serveFile(options.filesDir, file[1] as 'maps' | 'covers', file[2]!);
-    if (!served) return reply(404, { error: 'That map could not be found.' });
+    const device = key && looksLikeDeviceKey(key) ? await deviceOf(key) : null;
+    if (!device) return reply(401, { error: 'Link this game first.' });
+    const picture = file[3];
+    const from = picture ? await (options.pictureFor ?? pictureFor)(device.playerId, picture) : null;
+    const served = picture ? from && (await servePicture(options.filesDir, picture, from)) : await serveFile(options.filesDir, file[1] as 'maps' | 'covers', file[2]!);
+    if (!served) return reply(404, { error: picture ? 'There is no such picture.' : 'That map could not be found.' });
     res.writeHead(200, { 'content-type': served.type, 'content-length': served.bytes, 'cache-control': 'private, max-age=86400' });
     // (closes the file too when the game goes away half way)
     pipeline(createReadStream(served.path), res, () => {});
