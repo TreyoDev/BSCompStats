@@ -13,6 +13,8 @@ namespace OneFifteen.Core
         public bool watching;
         /// <summary>The pool map an organiser has chosen.</summary>
         public string map;
+        /// <summary>What was on when it was chosen: another pick, ban or start, and it is chosen no more.</summary>
+        public string mapFor;
         /// <summary>The press that is asked about first.</summary>
         public Can sure;
         /// <summary>How many picks and bans there were when it was asked.</summary>
@@ -29,6 +31,9 @@ namespace OneFifteen.Core
         public string trust;
         /// <summary>What was wrong with it.</summary>
         public string note;
+
+        /// <summary>For mapFor.</summary>
+        public static string For(Page p) => p?.manage == null ? null : p.manage.after + " " + p.run?.id;
 
         public Step Last => path.Count == 0 ? null : path[path.Count - 1];
         public At At => Last?.at;

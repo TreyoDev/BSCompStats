@@ -77,7 +77,8 @@ namespace OneFifteen::Core {
         const std::shared_ptr<const Core::Page>& Page() const { return page; }
         /// An organiser's press on what `on` offers. Sent once: whether it worked, `Done` says or the next page shows.
         bool Act(const Core::Page& on, const Core::Can& what);
-        /// A press is on its way: nothing else is to be pressed until it is answered, or 8 seconds are over.
+        /// A press is on its way: nothing else is to be pressed until it is answered, or 8 seconds are over. When it worked, also until the
+        /// page shows it: a second press on the old one would only get an error.
         bool Acting() const { return !acting.empty(); }
         /// Why the last press came to nothing.
         const MaybeText& ActError() const { return actError; }
@@ -177,6 +178,8 @@ namespace OneFifteen::Core {
         std::shared_ptr<const Core::Page> page;
         Text acting;
         double actedAt = 0;
+        bool acted = false;
+        static constexpr double PageComesMs = 1500;
         MaybeText actError;
         Text closedFor;
         double actMs;

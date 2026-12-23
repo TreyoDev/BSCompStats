@@ -88,6 +88,11 @@ namespace OneFifteen {
         /// What an organiser may press in the match that is open.
         const Core::Manage* Manage() const { return Away() && page && page->match && page->manage && Has("manage") ? &*page->manage : nullptr; }
         bool Offers(const Text& map) const;
+        /// The map an organiser's buttons go for: the one chosen, for as long as it has any and nothing else has happened, else the one that is
+        /// waited for or next. While a map is on, only that one, for no other is on screen, and only when chosen: the players come first then.
+        const Core::MatchMap* Chosen() const;
+        /// The press that is asked about, as the page has it now: who is late, for one, may have changed since. Null when it is not there any more.
+        const Core::Can* Asked() const;
         bool CanLook() const { return linked && !tooOld && Has("look") && !busy && !Away(); }
         bool CanWatch() const { return Away() && page && page->match && Has("watch") && !busy && page->run && page->run->phase == "playing"; }
 
@@ -103,6 +108,8 @@ namespace OneFifteen {
         /// What is going on.
         OneFifteen::Scene Story() const;
         const Core::MatchMap* Map(const MaybeText& id) const { return Match() ? Match()->MapOf(id) : nullptr; }
+        /// The map of `news`, in the player's own match only. Matches of one tournament have the same maps.
+        const Core::MatchMap* New() const { return Away() ? nullptr : Map(news); }
         /// The map of the run that is on.
         const Core::MatchMap* Now() const { return Run() ? Map(Run()->mapId) : nullptr; }
         const Core::MatchMap* Last() const;

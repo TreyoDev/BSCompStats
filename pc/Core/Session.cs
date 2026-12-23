@@ -94,7 +94,10 @@ namespace OneFifteen.Core
         public At LookingAt { get; private set; }
         /// <summary>What the server has said about that. Null: nothing yet.</summary>
         public Page Page { get; private set; }
-        /// <summary>A press is on its way: nothing else is to be pressed until it is answered, or 8 seconds are over.</summary>
+        /// <summary>
+        /// A press is on its way: nothing else is to be pressed until it is answered, or 8 seconds are over. When it worked, also until the page
+        /// shows it: a second press on the old one would only get an error.
+        /// </summary>
         public bool Acting => acting != null;
         /// <summary>Why the last press came to nothing.</summary>
         public string ActError { get; private set; }
@@ -104,6 +107,8 @@ namespace OneFifteen.Core
         public double ActMs = 8000;
         string acting, closedFor;
         double actedAt;
+        bool acted;
+        const double PageComesMs = 1500;
         /// <summary>For tests: every message as it is acted on.</summary>
         public event Action<Connection.Heard> Heard;
 
@@ -178,7 +183,7 @@ namespace OneFifteen.Core
             ActError = null;
             var m = new ActMessage { id = Guid.NewGuid().ToString(), matchId = page.match.id, action = what.action, mapId = what.mapId, runId = what.runId };
             if (what.action == "pick" || what.action == "ban" || what.action == "undo") m.after = page.manage.after;
-            if (connection.Say(m)) { acting = m.id; actedAt = Clock.Local; }
+            if (connection.Say(m)) { acting = m.id; actedAt = Clock.Local; acted = false; }
             else ActError = "No connection";
             Changed?.Invoke();
             return acting != null;
@@ -219,13 +224,13 @@ namespace OneFifteen.Core
             if (left) return;
             var changed = false;
             if (LookingAt != null && game.InOtherSong) { Close(); changed = true; }
-            if (Acting && Clock.Local - actedAt > ActMs) { acting = null; ActError = "No answer"; changed = true; }
+            if (Acting && Clock.Local - actedAt > (acted ? PageComesMs : ActMs)) { acting = null; ActError = acted ? null : "No answer"; changed = true; }
             while (connection.TryHear(out var h))
             {
                 changed = true;
                 if (h.opened) Opened();
-                else if (h.closed && Acting) { acting = null; ActError = "Connection lost"; }
-                else if (h.page != null) { if (h.page.at?.Same(LookingAt) == true) Page = h.page.page; }
+                else if (h.closed && Acting) { acting = null; ActError = acted ? null : "Connection lost"; }
+                else if (h.page != null) { if (h.page.at?.Same(LookingAt) == true) { Page = h.page.page; if (acted) acting = null; } }
                 else if (h.message != null) Hear(h.message, h.state);
                 Heard?.Invoke(h);
             }
@@ -274,12 +279,15 @@ namespace OneFifteen.Core
                     else if (LookingAt != null) connection.Say(new LookMessage { at = LookingAt });
                     break;
                 case "done":
-                    if (m.id != acting) break;
-                    acting = null;
+                    if (m.id != acting || acted) break;
+                    if (m.ok) { acted = true; actedAt = Clock.Local; }
+                    else acting = null;
                     ActError = m.ok ? null : m.error ?? "Not done";
                     break;
                 case "update":
                     TooOld = m.message;
+                    // else Back would first go through pages that nobody sees
+                    Close();
                     connection.Stop();
                     break;
                 case "link.code":
@@ -296,8 +304,6 @@ namespace OneFifteen.Core
                     AskForCode();
                     break;
                 case "linked":
-                    // it becomes part of every request
-                    if (m.key == null || !Regex.IsMatch(m.key, @"^[\x21-\x7e]{1,200}\z")) { Log.Warn("A key that cannot be one"); break; }
                     Code = AskedBy = null;
                     store.SaveKey(m.key);
                     connection.Again();

@@ -207,7 +207,7 @@ namespace OneFifteen
         }
     }
 
-    /// <summary>For the name of a site: just what such a name can have in it. The game's own keyboard has no hyphen to rely on.</summary>
+    /// <summary>For the name of a site: just what such a name can have in it. The game's ":" is a single dot, so its key says what it is for. The game's own keyboard has no hyphen to rely on.</summary>
     sealed class Keys
     {
         readonly Group g;
@@ -226,7 +226,7 @@ namespace OneFifteen
                 for (var i = 0; i < rows[r].Length; i++)
                 {
                     var key = rows[r][i].ToString();
-                    new Push(g, key, 80 - (rows[r].Length * 15.1f - 1.4f) / 2 + i * 15.1f, 34.6f + r * 10.5f, 13.7f, 9.3f, false, () => room.Type(key));
+                    new Push(g, key == ":" ? "Port" : key, 80 - (rows[r].Length * 15.1f - 1.4f) / 2 + i * 15.1f, 34.6f + r * 10.5f, 13.7f, 9.3f, false, () => room.Type(key));
                 }
         }
         public bool On { set => g.On = value; }
@@ -387,7 +387,7 @@ namespace OneFifteen
             map = new Label(g);
             for (var i = 0; i < buttons.Length; i++) { var n = i; buttons[i] = new Push(g, "", 0, 0, 10, 9, false, () => room.Press(what[n])); }
             ask = new Group(g);
-            question = new Label(ask, 5, 45, 68, 12, 5.6f, Align.Center, Look.Ink, 4.4f, 3);
+            question = new Label(ask, 5, 39.8f, 68, 22, 5.6f, Align.Center, Look.Ink, 3.8f, 5);
             new Push(ask, "Yes", 9, 65, 28, 11, false, room.Yes);
             new Push(ask, "No", 41, 65, 28, 11, false, room.No);
         }
@@ -412,11 +412,12 @@ namespace OneFifteen
         public void Show(View v)
         {
             var can = v.Manage.can;
-            var chosen = v.Map(v.open.map);
+            var chosen = v.Chosen;
             List<List<Can>> always = Rows(can.Where(c => c.mapId == null).ToList()), ofMap = Rows(chosen == null ? new List<Can>() : can.Where(c => c.mapId == chosen.id).ToList());
-            var asks = v.open.sure != null;
+            var asked = v.Asked;
+            var asks = asked != null;
             ask.On = asks;
-            if (asks) question.Text = v.open.sure.sure;
+            if (asks) question.Text = asked.sure ?? v.open.sure.sure;
 
             // from the bottom up: what is always there, above it what goes for the map, and the players in the room that is left
             var used = 0;
@@ -435,7 +436,7 @@ namespace OneFifteen
                     }
                 return rows.Count == 0 ? bottom : y;
             }
-            var top = asks ? 43 : Put(always, Low);
+            var top = asks ? 40 : Put(always, Low);
             map.On = !asks && chosen != null;
             if (map.On)
             {
@@ -458,7 +459,7 @@ namespace OneFifteen
             for (var i = 0; i < players.Length; i++)
             {
                 var c = columns[i / 6];
-                var on = i % 6 < c.Count && high >= 5.6f;
+                var on = i % 6 < c.Count && high >= 4.7f;
                 players[i].On = on;
                 if (on) players[i].Show(c[i % 6], sides[i / 6], false, 4 + i / 6 * 35.6f, from + i % 6 * (high + 1), 34.4f, high, run != null, false);
             }
@@ -472,7 +473,7 @@ namespace OneFifteen
         readonly Group g, normal, ask;
         readonly Row[] rows = new Row[4];
         readonly Label note, question, place;
-        readonly Push up, down;
+        readonly Push up, down, add;
         int first;
         public SiteList(Group on, IRoom room)
         {
@@ -491,7 +492,7 @@ namespace OneFifteen
                 r.remove = new Push(r.g, "Remove", 50.6f, 1.2f, 18, 8.6f, false, () => room.AskRemove(r.shown));
             }
             new Push(normal, "Back", 4, 66, 16.4f, 10, false, () => room.ShowSites(false));
-            new Push(normal, "Add", 21.9f, 66, 16.4f, 10, false, room.StartTyping);
+            add = new Push(normal, "Add", 21.9f, 66, 16.4f, 10, false, room.StartTyping);
             up = new Push(normal, "Up", 39.8f, 66, 16.4f, 10, false, () => room.ScrollSites(first - rows.Length));
             down = new Push(normal, "Down", 57.6f, 66, 16.4f, 10, false, () => room.ScrollSites(first + rows.Length));
             ask = new Group(g);
@@ -509,6 +510,8 @@ namespace OneFifteen
             if (ask.On) question.Text = "Remove " + v.open.remove + "?";
             first = Mathf.Clamp(v.open.firstSite, 0, (Math.Max(1, v.sites.Count) - 1) / rows.Length * rows.Length);
             up.On = first > 0; down.On = first + rows.Length < v.sites.Count;
+            // it would begin the name anew
+            add.On = v.open.typed == null;
             note.On = !string.IsNullOrEmpty(v.open.note) && v.open.typed == null; note.Text = v.open.note ?? "";
             place.On = !note.On && v.sites.Count > rows.Length;
             place.Text = first / rows.Length + 1 + " / " + ((v.sites.Count + rows.Length - 1) / rows.Length);

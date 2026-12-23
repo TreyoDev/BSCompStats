@@ -369,6 +369,18 @@ namespace OneFifteen
             p1.run = new Run { mapId = "7", phase = "playing" }; Is(Off("match", p1).CanWatch, true, "watching"); Is(Off("match", p1, null, w => w.busy = true).CanWatch, false, "not with a run of ours on");
             Is(Off("match", p1, o => o.watching = true).Scene, Scene.Watching, "watched"); Is(Off("match", p1, o => o.typed = "").Scene, Scene.Typing, "typing"); Is(Off("match", p1, o => { o.typed = "x"; o.trust = "x"; }).Scene, Scene.Trust, "the question");
             p1.run = new Run { mapId = "7", phase = "done" }; Is(Off("match", p1).Scene, Scene.Pool, "a run that is over");
+            // what an organiser's buttons go for
+            var pool = new Match { id = "o", state = "PICKBAN", teams = m.teams, maps = { new MatchMap { id = "7", name = "Seventh", status = "picked", order = 1, played = true }, new MatchMap { id = "8", name = "Eighth", status = "picked", order = 2 }, new MatchMap { id = "9", name = "Ninth", status = "open" } } };
+            Can B(string what, string map = null, string run = null, string sure = null) => new Can { action = what, mapId = map, runId = run, label = what, sure = sure };
+            var p2 = new Page { page = "match", match = pool, manage = new Manage { after = 2, can = new List<Can> { B("load", "8"), B("reopen", "7"), B("undo", null, null, "Undo?") } } };
+            string Chosen(string map = null, string on = "2 ") => Off("match", p2, o => { o.map = map; o.mapFor = on; }).Chosen?.id;
+            Is(Chosen(), "8", "the next one by itself"); Is(Chosen("7"), "7", "another by hand"); Is(Chosen("7", "1 "), "8", "chosen before the last pick"); Is(Chosen("9"), "8", "one with nothing to press");
+            pool.turn = new Turn { waitingForMapId = "7" }; Is(Chosen(), "7", "the one waited for"); pool.turn = new Turn { teamId = "A", action = "PICK" }; p2.manage.can[0] = B("pick", "9"); Is(Chosen(), null, "none to be picked by itself");
+            p2.run = new Run { id = "r", mapId = "8", phase = "loading" }; p2.manage.can.Add(B("restart", "8")); Is(Chosen(), null, "the players come first"); Is(Chosen("8", "2 r"), "8", "the one that is on"); Is(Chosen("7", "2 r"), null, "none that is not on screen");
+            string Asked(Can c, int after = 2) => Off("match", p2, o => { o.sure = c; o.after = after; }).Asked?.sure;
+            Is(Asked(B("undo", null, null, "Undo?")), "Undo?", "asked"); Is(Asked(B("undo", null, null, "Undo?"), 1), null, "not about the ban before"); Is(Asked(B("stop", null, "r", "Stop?")), null, "nor what is not offered any more");
+            p2.manage.can.Add(B("anyway", null, "r", "Without b and c?")); Is(Asked(B("anyway", null, "r", "Without b?")), "Without b and c?", "who is late by now");
+            Is(Off("match", new Page { page = "match", match = pool }, null, w => w.news = "9").Scene, Scene.Pool, "news of our own match is none of another");
             Card C(string state, bool live = false, long? at = null) => new Card { id = "c", state = state, live = live, scheduledAt = at };
             Is(Words.When(C("PICKBAN", true), now, out _), "Live", "live"); Is(Words.When(C("PICKBAN"), now, out _), "Now", "going on"); Is(Words.When(C("COMPLETE"), now, out _), "Over", "over");
             Is(Words.When(C("SETUP"), now, out _), "Not started", "no time"); Is(Words.When(C("SETUP", false, m.scheduledAt), now, out _), "Jan 3, 7:30 PM", "its time");

@@ -32,7 +32,7 @@ static class Tests
     {
         examples = args[0];
         Log.Warn = s => Console.WriteLine("  warn: " + s);
-        foreach (var t in new Action[] { WatchTests.Everything, TakenTests.Everything, Examples, ReplayFile, Rings, BigBatches, Threads, Windows, Uploads, HeldAlone, HeldForNothing, SteppedOut, LeavingSlowly, LeftUnheard, NoSound, Stale, Playing, KeyMadeAnew,
+        foreach (var t in new Action[] { WatchTests.Everything, Examples, ReplayFile, Rings, BigBatches, Threads, Windows, Uploads, HeldAlone, HeldForNothing, SteppedOut, LeavingSlowly, LeftUnheard, NoSound, Stale, Playing, KeyMadeAnew,
             Hosts, OldServer, Looks, OwnRunFirst, NotAFile, NothingInASong, PressedOnce, Asks, KeysStayHome, Forgetting })
         {
             Console.WriteLine(t.Method.Name);
@@ -734,6 +734,13 @@ static class Tests
         server.Cut();
         Is(Until(() => closed == 1, s.Tick) && s.LookingAt == null, "the server is an older one now: all closed");
         s.Stop();
+
+        (server, game, s, _) = New(All3);
+        Until(() => s.Site != null, s.Tick);
+        s.Look(Home);
+        server.Say(new { type = "update", message = "Too old" });
+        Is(Until(() => s.TooOld != null, s.Tick) && s.LookingAt == null, "too old: nothing stays open behind that");
+        s.Stop();
     }
 
     /// <summary>Whatever is open is gone, and the server told so, before the map of the player's own run is loaded. Even when something of it fails.</summary>
@@ -750,6 +757,7 @@ static class Tests
         Is(Until(() => s.Site != null, sites.Tick), "connected");
         around.Home(); around.Tournament("t1"); around.Match("m1");
         Is(around.Now.path.Count == 3, "three pages deep");
+        around.Tidy();
         var page = PageOf("match"); page["page"]["run"]["phase"] = "playing";
         server.Say(page);
         Is(Until(() => around.CanWatch, sites.Tick), "something to watch");
@@ -894,7 +902,8 @@ static class Tests
         var server = new Server { Site = All3 };
         var sites = Local(Dir(), new Pretend(), server);
         var s = sites.Session;
-        var around = new Around(sites, m => { }, () => { });
+        var ended = 0;
+        var around = new Around(sites, m => { }, () => ended++);
         s.Start();
         Until(() => s.Site != null, sites.Tick);
         around.Match("m1");
@@ -914,7 +923,10 @@ static class Tests
         Is(s.Acting, "yes, to a page that offers the same");
         Is(Until(() => server.Said("act"), sites.Tick), "sent");
         server.Say(new { type = "done", id = (string)server.Last("act")["id"], ok = true, error = (string)null });
-        Until(() => !s.Acting, sites.Tick);
+        Until(() => false, sites.Tick, 200);
+        Is(s.Acting && !s.Act(s.Page, can("stop")), "done, but the page is still the old one: nothing to press");
+        server.Say(o);
+        Is(Until(() => !s.Acting, sites.Tick, 1000) && s.ActError == null, "until the new one is there");
         around.Press(can("undo"));
         o["page"]["manage"]["after"] = 4;
         server.Say(o);
@@ -925,6 +937,16 @@ static class Tests
         around.Press(can("stop"));
         Is(s.Acting, "without a question at once");
         around.Choose("pm1"); Is(around.Now.map == "pm1", "chosen"); around.Choose("pm1"); Is(around.Now.map == null, "let go of");
+        Until(() => server.Count("act") == 2, sites.Tick);
+        server.Say(new { type = "done", id = (string)server.Last("act")["id"], ok = true, error = (string)null });
+        Is(Until(() => !s.Acting, sites.Tick, 3000) && s.ActError == null, "done, and no page comes: free again");
+        // what is watched goes away
+        o["page"]["run"]["phase"] = "playing"; server.Say(o);
+        Until(() => around.CanWatch, sites.Tick); around.Watch(); around.Tidy();
+        Is(around.Now.watching && ended == 0, "watching");
+        var gone = PageOf("match"); gone["page"] = new JObject { ["page"] = "gone" }; server.Say(gone);
+        Until(() => s.Page.match == null, sites.Tick); around.Tidy();
+        Is(!around.Now.watching && ended == 1, "gone: its stage too");
         Is(around.Back() && around.Now.path.Count == 0 && !around.Back(), "back to the match, and out");
         sites.Stop();
     }

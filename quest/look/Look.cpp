@@ -82,6 +82,20 @@ namespace OneFifteen {
         return m && std::any_of(m->can.begin(), m->can.end(), [&](auto& c) { return c.mapId == map; });
     }
 
+    const MatchMap* View::Chosen() const {
+        if (!Manage()) return nullptr;
+        if (auto own = Map(open.map); own && open.mapFor == Open::For(page.get()) && Offers(own->id) && (!Now() || Now() == own)) return own;
+        if (Now()) return nullptr;
+        for (auto m : {Match()->turn ? Map(Match()->turn->waitingForMapId) : nullptr, Next()}) if (m && Offers(m->id)) return m;
+        return nullptr;
+    }
+    const Can* View::Asked() const {
+        auto m = Manage();
+        if (!open.sure || !m || m->after != open.after) return nullptr;
+        for (auto& c : m->can) if (c.action == open.sure->action && c.mapId == open.sure->mapId && c.runId == open.sure->runId) return &c;
+        return nullptr;
+    }
+
     Scene View::Scene() const {
         if (open.trust) return Scene::Trust;
         if (open.typed) return Scene::Typing;
@@ -108,7 +122,7 @@ namespace OneFifteen {
         if (!m || m->teams.size() < 2) return NoMatch;
         if (Now()) return steppedOut && !Away() ? Out : Run;
         if (m->state == "COMPLETE") return Over;
-        if (Map(news)) return Between;
+        if (New()) return Between;
         if (m->state == "SETUP" || (m->turn && !Map(m->turn->waitingForMapId))) return Pool;
         return Last() || Next() ? Between : Pool;
     }
@@ -120,7 +134,7 @@ namespace OneFifteen {
     }
 
     const MatchMap* View::Last() const {
-        if (auto m = Map(news)) return m;
+        if (auto m = New()) return m;
         const MatchMap* last = nullptr;
         for (auto& m : Match()->maps) if (Done(m) && m.order && (!last || *m.order > *last->order)) last = &m;
         return last;

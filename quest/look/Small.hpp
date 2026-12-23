@@ -110,21 +110,23 @@ namespace OneFifteen {
         /// `known`: whether anything is known about how far they are.
         void Show(const RunPlayer& p, const Side& s, bool you, float x, float y, float w, float h, bool known = true, bool faces = true) {
             g.At(x, y);
-            auto size = std::min(5.8f, h * 0.62f);
+            auto size = std::clamp(h * 0.62f, 3.6f, 5.8f);
             strip.At(0, 0, 3, h); strip.Color(s.line);
             card.At(1.4f, 0, w - 1.4f, h);
             auto c = Look::Ink;
             auto word = known ? Words::Player(p, c) : Text();
             auto ready = word == "Ready";
             float wide = Label::Width(word, size) * 1.05f, all = wide + (ready ? 6.4f : 0);
-            state.At(w - 2 - wide, 0, wide, h, size); state.Text(word); state.Color(c);
+            auto loading = p.online && p.state == "downloading" && p.percent;
+            // in a low row the words stand clear of the bar
+            auto room = loading && h < 6 ? h - 1 : h;
+            state.At(w - 2 - wide, 0, wide, room, size); state.Text(word); state.Color(c);
             tick.On(ready); tick.At(w - 2 - all, h / 2 - 2.2f, 4.4f, 4.4f);
             // no faces where the rows are low, or the names need the room
             float d = faces && h > 6 ? std::min(6.6f, h - 2.2f) : 0, left = d > 0 ? d + 4.6f : 3.6f;
             if (d > 0) face.Show(p.name, PictureOf(s.team, p.id), 3, (h - d) / 2, d);
             else face.Off();
-            name.At(left, 0, w - 3.4f - all - left, h, size, 3.8f); name.Text(p.name + (you ? " (you)" : ""));
-            auto loading = p.online && p.state == "downloading" && p.percent;
+            name.At(left, 0, w - 3.4f - all - left, room, size, 3.6f); name.Text(p.name + (you ? " (you)" : ""));
             track.On(loading); bar.On(loading);
             if (!loading) return;
             track.At(2.6f, h - 1, w - 3.8f, 1); bar.At(2.6f, h - 1, (w - 3.8f) * std::clamp<int64_t>(*p.percent, 0, 100) / 100, 1);

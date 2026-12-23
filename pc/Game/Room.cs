@@ -190,6 +190,7 @@ namespace OneFifteen
             if (s.InSong) return;
             try
             {
+                Host.Instance.Around.Tidy();
                 if (news.Hear(s.State) is string id)
                 {
                     latest = id;

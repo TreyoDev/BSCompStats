@@ -260,21 +260,23 @@ namespace OneFifteen
         public void Show(RunPlayer p, Side s, bool you, float x, float y, float w, float h, bool known = true, bool faces = true)
         {
             g.At(x, y);
-            var size = Mathf.Min(5.8f, h * 0.62f);
+            var size = Mathf.Clamp(h * 0.62f, 3.6f, 5.8f);
             strip.At(0, 0, 3, h); strip.Color = s.Line;
             card.At(1.4f, 0, w - 1.4f, h);
             var c = Look.Ink;
             var word = known ? Words.Player(p, out c) : "";
             var ready = word == "Ready";
             float wide = Label.Width(word, size) * 1.05f, all = wide + (ready ? 6.4f : 0);
-            state.At(w - 2 - wide, 0, wide, h, size); state.Text = word; state.Color = c;
+            track.On = bar.On = p.online && p.state == "downloading" && p.percent != null;
+            // in a low row the words stand clear of the bar
+            var room = track.On && h < 6 ? h - 1 : h;
+            state.At(w - 2 - wide, 0, wide, room, size); state.Text = word; state.Color = c;
             tick.On = ready; tick.At(w - 2 - all, h / 2 - 2.2f, 4.4f, 4.4f);
             // no faces where the rows are low, or the names need the room
             float d = faces && h > 6 ? Mathf.Min(6.6f, h - 2.2f) : 0, left = d > 0 ? d + 4.6f : 3.6f;
             if (d > 0) face.Show(p.name, s.Team.players.FirstOrDefault(q => q.id == p.id)?.picture, 3, (h - d) / 2, d);
             else face.Off();
-            name.At(left, 0, w - 3.4f - all - left, h, size, 3.8f); name.Text = p.name + (you ? " (you)" : "");
-            track.On = bar.On = p.online && p.state == "downloading" && p.percent != null;
+            name.At(left, 0, w - 3.4f - all - left, room, size, 3.6f); name.Text = p.name + (you ? " (you)" : "");
             if (!track.On) return;
             track.At(2.6f, h - 1, w - 3.8f, 1); bar.At(2.6f, h - 1, (w - 3.8f) * Mathf.Clamp(p.percent.Value, 0, 100) / 100, 1);
         }
@@ -311,7 +313,7 @@ namespace OneFifteen
         {
             // with more than four a team only your own side fits; the others are on the left screen
             shown = m.id;
-            ring.On = v.open.map == m.id && v.Manage != null;
+            ring.On = v.Chosen == m;
             touch.On = v.Manage != null && v.Manage.can.Any(c => c.mapId == m.id);
             var players = v.Scene == Scene.Run ? v.Run.players : new List<RunPlayer>();
             var columns = sides.Select(s => players.Where(p => p.teamId == s.Team.id).ToList()).ToArray();
@@ -576,7 +578,7 @@ namespace OneFifteen
                 var inRow = Math.Min(columns, n - row * columns);
                 tiles[i].Show(maps[i], sides, kind, 80 - (w * inRow + gap * (inRow - 1)) / 2 + i % columns * (w + gap), y0 + row * (h + 2), w, h);
                 var map = maps[i].id;
-                tiles[i].Offer(v.Manage != null && v.Manage.can.Any(c => c.mapId == map), v.Manage != null && v.open.map == map);
+                tiles[i].Offer(v.Manage != null && v.Manage.can.Any(c => c.mapId == map), v.Chosen == maps[i]);
             }
         }
     }

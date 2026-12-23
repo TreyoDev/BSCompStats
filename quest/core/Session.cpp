@@ -67,12 +67,16 @@ namespace OneFifteen::Core {
             inOther = other;
             if (other) { Close(); changed = true; }
         }
-        if (Acting() && Clock::Local() - actedAt > actMs) { acting.clear(); actError = "No answer"; changed = true; }
+        if (Acting() && Clock::Local() - actedAt > (acted ? PageComesMs : actMs)) {
+            acting.clear();
+            if (!acted) actError = "No answer";
+            changed = true;
+        }
         Connection::Heard h;
         while (connection.TryHear(h)) {
             changed = true;
             if (h.opened) Opened();
-            else if (h.closed) { if (Acting()) { acting.clear(); actError = "Connection lost"; } }
+            else if (h.closed) { if (Acting()) { acting.clear(); if (!acted) actError = "Connection lost"; } }
             else {
                 Hear(h.message);
                 if (Heard) Heard(h.message);
@@ -155,6 +159,8 @@ namespace OneFifteen::Core {
             else if (at) connection.Say(Core::Look(at));
         } else if (m.type == "update") {
             tooOld = m.message.value_or("One Fifteen is too old for this tournament.");
+            // else Back would first go through pages that nobody sees
+            Close();
             connection.Stop();
         } else if (m.type == "link.code") {
             linkId = m.linkId.value_or("");
@@ -182,11 +188,14 @@ namespace OneFifteen::Core {
             replays.Poke();
         } else if (m.type == "page") {
             // one for what was open before is of no use to anyone
-            if (at && m.page && m.page->at == *at) page = m.page;
+            if (at && m.page && m.page->at == *at) {
+                page = m.page;
+                if (acted) acting.clear();
+            }
         } else if (m.type == "done") {
-            if (!Acting() || m.id != acting) return;
-            acting.clear();
-            if (!m.ok) actError = m.error.value_or("Not done");
+            if (!Acting() || acted || m.id != acting) return;
+            if (m.ok) { acted = true; actedAt = Clock::Local(); }
+            else { acting.clear(); actError = m.error.value_or("Not done"); }
             if (Done) Done(m.ok, actError);
         } else if (m.type == "error") Log::Warn("The server said: " + m.message.value_or(""));
     }
@@ -224,6 +233,7 @@ namespace OneFifteen::Core {
         if (connection.Say(Core::Act(id, on.match->id, what, on.manage->after))) {
             acting = id;
             actedAt = Clock::Local();
+            acted = false;
         } else actError = "No connection";
         Changed();
         return Acting();

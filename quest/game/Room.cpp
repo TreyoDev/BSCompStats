@@ -181,6 +181,7 @@ namespace OneFifteen {
         if (!room.flow) return Shut();
         // whatever is wrong with the picture, the match goes on
         Safely("Showing the room", [&] {
+            Game::Instance->around.Tidy();
             if (auto id = room.news.Hear(s.State())) {
                 room.latest = id;
                 room.forget = Core::Clock::Local() + 20000;

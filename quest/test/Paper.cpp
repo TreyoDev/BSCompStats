@@ -315,6 +315,7 @@ static View ReadView(const rapidjson::Value& v, std::optional<WatchNow>& watch) 
     o["path"].Each([&](Read s) { to.open.path.push_back({ReadAt(s["at"]), s["first"].Int()}); });
     to.open.watching = o["watching"].Yes(); to.open.sites = o["sites"].Yes(); to.open.firstSite = o["firstSite"].Int();
     to.open.map = o["map"].OptText(); to.open.remove = o["remove"].OptText(); to.open.typed = o["typed"].OptText(); to.open.trust = o["trust"].OptText(); to.open.note = o["note"].OptText();
+    to.open.mapFor = o["mapFor"].Text(); to.open.after = o["after"].Int();
     if (auto c = o["sure"]) to.open.sure = ReadCan(c);
     watch.reset();
     if (auto w = r["watch"]) {
@@ -336,6 +337,7 @@ static bool Does(const string& word, const string& did) {
         {"Back", {"Back", "HideSites"}}, {"Matches", {"Home"}}, {"Watch", {"Watch"}}, {"Use this game", {"Take"}}, {"Go back in", {"GoIn"}}, {"Site", {"ShowSites"}}, {"Unlink", {"Unlink"}}, {"Not you?", {""}}, {"Keep", {""}},
         {"Sound on", {"Sound"}}, {"Sound off", {"Sound"}}, {"Yes", {"Yes"}}, {"No", {"No"}}, {"Delete", {"Erase"}}, {"Add", {"Typed", "Trust", "StartTyping"}}, {"Remove", {"Remove", "AskRemove *"}},
         {"Up", {"Scroll *", "ScrollSites *"}}, {"Down", {"Scroll *", "ScrollSites *"}}, {"(a row or tile)", {"Match *", "Tournament *", "Choose *", "Use *"}}};
+    if (word == "Port") return did == "Type :";
     if (word.size() == 1) return did == "Type " + word;
     auto a = all.find(word);
     if (a == all.end()) return did.starts_with("Press ");
@@ -486,6 +488,22 @@ static void Check() {
     Yes(w.Same(w), "the same"); { auto o = w; o.open.map = "7"; Yes(!w.Same(o), "a map chosen is something new"); o = w; o.site->can.pop_back(); Yes(!w.Same(o), "so is another site"); WatchNow n; o = w; o.watch = &n; Yes(!o.Same(o), "watching never stands still"); }
     w.open.watching = true; Is(w.Scene(), Scene::Watching, "watched"); w.open.typed = "x"; Is(w.Scene(), Scene::Typing, "typing"); w.open.trust = "x"; Is(w.Scene(), Scene::Trust, "the question");
     Is(with("done").Scene(), Scene::Pool, "a run that is over");
+    // what an organiser's buttons go for
+    Match pool;
+    pool.id = "o"; pool.state = "PICKBAN"; pool.teams = m.teams;
+    pool.maps.resize(3);
+    for (auto i = 0; i < 3; i++) { pool.maps[i].id = std::to_string(7 + i); pool.maps[i].status = i < 2 ? "picked" : "open"; if (i < 2) pool.maps[i].order = i + 1; }
+    pool.maps[0].played = true;
+    auto button = [](const char* what, MaybeText map = {}, MaybeText run = {}, MaybeText sure = {}) { return Can{what, what, map, run, sure}; };
+    p1 = of("match"); p1.match = pool; p1.manage.emplace(); p1.manage->after = 2; p1.manage->can = {button("load", "8"), button("reopen", "7"), button("undo", {}, {}, "Undo?")};
+    auto chosen = [&](MaybeText map = {}, const char* on = "2 ") { auto w = there(); w.open.map = map; w.open.mapFor = on; auto c = w.Chosen(); return c ? c->id : Text("-"); };
+    Is(chosen(), "8", "the next one by itself"); Is(chosen("7"), "7", "another by hand"); Is(chosen("7", "1 "), "8", "chosen before the last pick"); Is(chosen("9"), "8", "one with nothing to press");
+    p1.match->turn = Turn{"", "", "7"}; Is(chosen(), "7", "the one waited for"); p1.match->turn = Turn{"A", "PICK", {}}; p1.manage->can[0] = button("pick", "9"); Is(chosen(), "-", "none to be picked by itself");
+    p1.run.emplace(); p1.run->id = "r"; p1.run->mapId = "8"; p1.run->phase = "loading"; p1.manage->can.push_back(button("restart", "8")); Is(chosen(), "-", "the players come first"); Is(chosen("8", "2 r"), "8", "the one that is on"); Is(chosen("7", "2 r"), "-", "none that is not on screen");
+    auto asked = [&](Can c, int after = 2) { auto w = there(); w.open.sure = c; w.open.after = after; auto a = w.Asked(); return a ? a->sure.value_or("") : Text("-"); };
+    Is(asked(button("undo", {}, {}, "Undo?")), "Undo?", "asked"); Is(asked(button("undo", {}, {}, "Undo?"), 1), "-", "not about the ban before"); Is(asked(button("stop", {}, "r", "Stop?")), "-", "nor what is not offered any more");
+    p1.manage->can.push_back(button("anyway", {}, "r", "Without b and c?")); Is(asked(button("anyway", {}, "r", "Without b?")), "Without b and c?", "who is late by now");
+    p1.manage.reset(); p1.run.reset(); { auto w = there(); w.news = "9"; Is(w.Scene(), Scene::Pool, "news of our own match is none of another"); }
     Color tint;
     auto card = [](const char* state, bool live = false, std::optional<int64_t> at = {}) { Card c; c.id = "c"; c.state = state; c.live = live; c.scheduledAt = at; return c; };
     Is(Words::When(card("PICKBAN", true), now, tint), "Live", "live"); Is(Words::When(card("PICKBAN"), now, tint), "Now", "going on"); Is(Words::When(card("COMPLETE"), now, tint), "Over", "over");

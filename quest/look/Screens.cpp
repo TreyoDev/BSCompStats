@@ -140,7 +140,7 @@ namespace OneFifteen {
 
         void Show(const View& v, const MatchMap& m, const Sides& sides) {
             shown = m.id;
-            ring.On(v.Manage() && v.open.map == m.id);
+            ring.On(v.Chosen() == &m);
             touch->On(v.Offers(m.id));
             // with more than four a team only your own side fits; the others are on the left screen
             std::vector<const RunPlayer*> columns[2];
@@ -396,7 +396,7 @@ namespace OneFifteen {
                 if (i >= n) continue;
                 auto row = i / columns, inRow = std::min(columns, n - row * columns);
                 tiles[i]->Show(*maps[i], sides, kind, 80 - (w * inRow + gap * (inRow - 1)) / 2 + i % columns * (w + gap), y0 + row * (h + 2), w, h);
-                tiles[i]->Offer(v.Offers(maps[i]->id), v.Manage() && v.open.map == maps[i]->id);
+                tiles[i]->Offer(v.Offers(maps[i]->id), v.Chosen() == maps[i]);
             }
         }
     };

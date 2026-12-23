@@ -184,7 +184,7 @@ namespace OneFifteen {
             for (std::string_view row : {"1234567890", "qwertyuiop", "asdfghjkl-", "zxcvbnm.:"}) {
                 for (size_t i = 0; i < row.size(); i++) {
                     Text key(1, row[i]);
-                    keys.push_back(std::make_unique<Push>(g, key, 80 - (row.size() * 15.1f - 1.4f) / 2 + i * 15.1f, 34.6f + r * 10.5f, 13.7f, 9.3f, false, [&room, key] { room.Type(key); }));
+                    keys.push_back(std::make_unique<Push>(g, key == ":" ? "Port" : key, 80 - (row.size() * 15.1f - 1.4f) / 2 + i * 15.1f, 34.6f + r * 10.5f, 13.7f, 9.3f, false, [&room, key] { room.Type(key); }));
                 }
                 r++;
             }
@@ -341,7 +341,7 @@ namespace OneFifteen {
             map = std::make_unique<Label>(g);
             for (size_t i = 0; i < Most; i++) buttons.push_back(std::make_unique<Push>(g, "", 0, 0, 10, 9, false, [this, i, &room] { room.Press(what[i]); }));
             ask = std::make_unique<Group>(g);
-            question = std::make_unique<Label>(*ask, Label::Place{5, 45, 68, 12, 5.6f, 4.4f, 3}, Align::Center);
+            question = std::make_unique<Label>(*ask, Label::Place{5, 39.8f, 68, 22, 5.6f, 3.8f, 5}, Align::Center);
             yes = std::make_unique<Push>(*ask, "Yes", 9, 65, 28, 11, false, [&room] { room.Yes(); });
             no = std::make_unique<Push>(*ask, "No", 41, 65, 28, 11, false, [&room] { room.No(); });
         }
@@ -361,11 +361,12 @@ namespace OneFifteen {
 
         void Show(const View& v) {
             auto& can = v.Manage()->can;
-            auto chosen = v.Map(v.open.map);
+            auto chosen = v.Chosen();
             auto always = RowsOf(can, {}), ofMap = chosen ? RowsOf(can, chosen->id) : Rows();
-            auto asks = v.open.sure.has_value();
+            auto asked = v.Asked();
+            auto asks = asked != nullptr;
             ask->On(asks);
-            if (asks) question->Text(v.open.sure->sure.value_or(""));
+            if (asks) question->Text(asked->sure ? *asked->sure : v.open.sure->sure.value_or(""));
 
             // from the bottom up: what is always there, above it what goes for the map, and the players in the room that is left
             size_t used = 0;
@@ -382,7 +383,7 @@ namespace OneFifteen {
                     }
                 return rows.empty() ? bottom : y;
             };
-            auto top = asks ? 43 : put(always, Low);
+            auto top = asks ? 40 : put(always, Low);
             map->On(!asks && chosen);
             if (!asks && chosen) {
                 top = put(ofMap, always.empty() ? Low : top - 3) - 7;
@@ -408,7 +409,7 @@ namespace OneFifteen {
             auto high = std::min(7.4f, (top - 3 - from + 1) / n - 1);
             for (size_t i = 0; i < Most; i++) {
                 auto& c = columns[i / 6];
-                auto on = i % 6 < c.size() && high >= 5.6f;
+                auto on = i % 6 < c.size() && high >= 4.7f;
                 players[i]->g.On(on);
                 if (on) players[i]->Show(c[i % 6], sides[i / 6], false, 4 + i / 6 * 35.6f, from + i % 6 * (high + 1), 34.4f, high, run, false);
             }
@@ -461,6 +462,8 @@ namespace OneFifteen {
             auto n = static_cast<int>(v.sites.size());
             first = std::clamp(v.open.firstSite, 0, (std::max(1, n) - 1) / Most * Most);
             up->On(first > 0); down->On(first + Most < n);
+            // it would begin the name anew
+            add->On(!v.open.typed);
             auto says = !v.open.note.value_or("").empty() && !v.open.typed;
             note.On(says); note.Text(v.open.note.value_or(""));
             place.On(!says && n > Most);

@@ -15,6 +15,8 @@ namespace OneFifteen::Core {
         bool watching = false;
         /// The pool map an organiser has chosen.
         MaybeText map;
+        /// What was on when it was chosen: another pick, ban or start, and it is chosen no more.
+        Text mapFor;
         /// The press that is asked about first, and how many picks and bans there were then.
         std::optional<Can> sure;
         int after = 0;
@@ -30,6 +32,9 @@ namespace OneFifteen::Core {
         MaybeText trust;
         /// What was wrong with it.
         MaybeText note;
+
+        /// For mapFor.
+        static Text For(const Page* p) { return p && p->manage ? std::to_string(p->manage->after) + " " + (p->run ? p->run->id : Text()) : Text(); }
 
         const Step* Last() const { return path.empty() ? nullptr : &path.back(); }
         bool operator==(const Open&) const = default;
@@ -60,6 +65,8 @@ namespace OneFifteen::Core {
         void Scroll(int first);
         bool CanWatch() const;
         void Watch();
+        /// Called when a page has come. What is watched may be gone, or not for this player any more: its stage does not stay either.
+        void Tidy();
 
         // ---- organisers
         /// A map's tile: pressed again it is let go of.

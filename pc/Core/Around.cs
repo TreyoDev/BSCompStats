@@ -99,10 +99,24 @@ namespace OneFifteen.Core
             Set(o => { o.watching = true; o.sure = null; });
         }
 
+        /// <summary>Called when a page has come. What is watched may be gone, or not for this player any more: its stage does not stay either.</summary>
+        public void Tidy()
+        {
+            if (!Now.watching || session.Page == null || session.Page.match != null) return;
+            unwatch();
+            Set(o => o.watching = false);
+        }
+
         // ---- organisers
 
         /// <summary>A map's tile: pressed again it is let go of.</summary>
-        public void Choose(string map) => Set(o => { o.map = o.map == map ? null : map; o.sure = null; });
+        public void Choose(string map) => Set(o =>
+        {
+            var on = Open.For(session.Page);
+            o.map = o.map == map && o.mapFor == on ? null : map;
+            o.mapFor = on;
+            o.sure = null;
+        });
 
         public void Press(Can what)
         {
@@ -156,6 +170,8 @@ namespace OneFifteen.Core
             if (host == null) return;
             sites.Add(host);
             Set(o => { o.trust = o.typed = null; o.sites = true; });
+            // whoever adds one wants to go there. Its list stays open, with the way back in it
+            Use(host);
         }
     }
 }

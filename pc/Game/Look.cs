@@ -123,6 +123,25 @@ namespace OneFifteen
         public bool CanLook => linked && tooOld == null && Has("look") && !busy && !Away;
         public bool CanWatch => Opened?.match != null && Has("watch") && !busy && page.run?.phase == "playing";
 
+        /// <summary>
+        /// The map an organiser's buttons go for: the one chosen, for as long as it has any and nothing else has happened, else the one that is
+        /// waited for or next. While a map is on, only that one, for no other is on screen, and only when chosen: the players come first then.
+        /// </summary>
+        public MatchMap Chosen
+        {
+            get
+            {
+                if (Manage == null) return null;
+                bool offered(MatchMap m) => m != null && Manage.can.Any(c => c.mapId == m.id);
+                if (Map(open.map) is MatchMap own && open.mapFor == Open.For(page) && offered(own) && (Now == null || Now == own)) return own;
+                if (Now != null) return null;
+                return new[] { Map(Match.turn?.waitingForMapId), Next }.FirstOrDefault(offered);
+            }
+        }
+        /// <summary>The press that is asked about, as the page has it now: who is late, for one, may have changed since. Null when it is not there any more.</summary>
+        public Can Asked => open.sure == null || Manage == null || Manage.after != open.after ? null
+            : Manage.can.FirstOrDefault(c => c.action == open.sure.action && c.mapId == open.sure.mapId && c.runId == open.sure.runId);
+
         State other;
         Page otherOf;
         /// <summary>The match that is open as if it were the player's own, so that the same screens show it.</summary>
@@ -181,17 +200,19 @@ namespace OneFifteen
                 if (m == null || m.teams == null || m.teams.Count < 2) return Scene.NoMatch;
                 if (Now != null) return steppedOut && !Away ? Scene.Out : Scene.Run;
                 if (m.state == "COMPLETE") return Scene.Over;
-                if (Map(news) != null) return Scene.Between;
+                if (Map(News) != null) return Scene.Between;
                 if (m.state == "SETUP" || (m.turn != null && Map(m.turn.waitingForMapId) == null)) return Scene.Pool;
                 return Last != null || Next != null ? Scene.Between : Scene.Pool;
             }
         }
 
+        /// <summary>Of the player's own match only. Matches of one tournament have the same maps.</summary>
+        string News => Away ? null : news;
         public MatchMap Map(string id) => id == null ? null : Match?.maps.FirstOrDefault(m => m.id == id);
         public static bool Done(MatchMap m) => m.winnerId != null || m.played;
         /// <summary>The map of the run that is on.</summary>
         public MatchMap Now => Run == null ? null : Map(Run.mapId);
-        public MatchMap Last => Map(news) ?? Match.maps.Where(m => Done(m) && m.order != null).OrderByDescending(m => m.order).FirstOrDefault();
+        public MatchMap Last => Map(News) ?? Match.maps.Where(m => Done(m) && m.order != null).OrderByDescending(m => m.order).FirstOrDefault();
         public MatchMap Next => (Map(Match.turn?.waitingForMapId) is MatchMap w && !Done(w) ? w : null) ?? Match.maps.Where(m => !Done(m) && m.order != null).OrderBy(m => m.order).FirstOrDefault();
         /// <summary>Watching goes on changing in the same objects: that is never the same.</summary>
         public bool Same(View v) => v != null && v.state == state && v.linked == linked && v.connected == connected && v.steppedOut == steppedOut && v.tooOld == tooOld && v.code == code && v.askedBy == askedBy && v.news == news

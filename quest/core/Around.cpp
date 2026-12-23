@@ -66,10 +66,20 @@ namespace OneFifteen::Core {
         Changed();
     }
 
+    void Around::Tidy() {
+        auto& p = sites.Session().Page();
+        if (!now.watching || !p || p->match) return;
+        now.watching = false;
+        unwatch();
+        Changed();
+    }
+
     // ------------------------------------------------------------ organisers
 
     void Around::Choose(const Text& map) {
-        now.map = now.map == map ? MaybeText() : map;
+        auto on = Open::For(sites.Session().Page().get());
+        now.map = now.map == map && now.mapFor == on ? MaybeText() : map;
+        now.mapFor = on;
         now.sure.reset();
         Changed();
     }
@@ -78,7 +88,8 @@ namespace OneFifteen::Core {
         auto& s = sites.Session();
         auto page = s.Page();
         if (s.Acting() || !page || !page->manage) return;
-        if (what.sure && now.sure != what) {
+        // (one that was asked about before another pick or ban is not on screen any more)
+        if (what.sure && (now.sure != what || now.after != page->manage->after)) {
             now.sure = what;
             now.after = page->manage->after;
             Changed();
@@ -162,10 +173,13 @@ namespace OneFifteen::Core {
     }
     void Around::Trust() {
         if (!now.trust) return;
-        sites.Add(*now.trust);
+        auto host = *now.trust;
+        sites.Add(host);
         now.trust.reset();
         now.typed.reset();
         now.sites = true;
         Changed();
+        // whoever adds one wants to go there. Its list stays open, with the way back in it
+        Use(host);
     }
 }
