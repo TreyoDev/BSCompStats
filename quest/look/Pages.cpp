@@ -468,15 +468,15 @@ namespace OneFifteen {
             title.Text("Sites");
             what.Text("Unlinks this game there");
             for (auto i = 0; i < Most; i++) rows.push_back(std::make_unique<Site>(normal, 15 + i * 12.3f, room));
+            sendLog = std::make_unique<Push>(normal, "Send log", 4, 53, 34, 10, false, [this] { this->room.AskLog(true); });
             back = std::make_unique<Push>(normal, "Back", 4, 66, 16.4f, 10, false, [this] { this->room.ShowSites(false); });
             add = std::make_unique<Push>(normal, "Add", 21.9f, 66, 16.4f, 10, false, [this] { this->room.StartTyping(); });
             up = std::make_unique<Push>(normal, "Up", 39.8f, 66, 16.4f, 10, false, [this] { this->room.ScrollSites(first - Most); });
             down = std::make_unique<Push>(normal, "Down", 57.6f, 66, 16.4f, 10, false, [this] { this->room.ScrollSites(first + Most); });
-            sendLog = std::make_unique<Push>(normal, "Send log", 4, 53, 34, 10, false, [this] { this->room.AskLog(true); });
             send.Text("Send your log?");
             const char* lines[] = {"for its admins: what this mod did,", "errors of the game, your mods,", "headset and hardware."};
             for (auto i = 0; i < 3; i++) {
-                what3.push_back(std::make_unique<Label>(asks, Spot{5, 30.4f + i * 5.4f, 68, 5.4f, 5}, Align::Center, Look::Muted));
+                what3.push_back(std::make_unique<Label>(asks, Label::Place{5, 30.4f + i * 5.4f, 68, 5.4f, 5}, Align::Center, Look::Muted));
                 what3.back()->Text(lines[i]);
             }
             yes = std::make_unique<Push>(asks, "Send", 9, 51, 28, 11, true, [this] { this->room.SendLog(); });
