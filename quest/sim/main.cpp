@@ -296,7 +296,7 @@ int main(int argc, char** argv) {
 
     Pretend game;
     Sites sites(argv[2], [&](const std::filesystem::path& dir, const string& server) {
-        return std::make_unique<Session>(game, Session::Setup{.dir = dir, .server = server, .mod = {"0.1.0", "quest", "1.40.8_7379"}, .waits = {50, 50, 100, 200}, .replayWaits = {200, 500, 1000}, .actMs = std::atof(env("SIM_ACT_MS", "8000").c_str()),
+        return std::make_unique<Session>(game, Session::Setup{.dir = dir, .server = server, .mod = {"0.1.1", "quest", "1.40.8_7379"}, .waits = {50, 50, 100, 200}, .replayWaits = {200, 500, 1000}, .actMs = std::atof(env("SIM_ACT_MS", "8000").c_str()),
             .log = &log, .folder = "com.beatgames.beatsaber", .logTimes = {std::atof(env("SIM_LOG_EVERY", "120000").c_str()), std::atof(env("SIM_LOG_GAP", "10000").c_str()), {300, 600, 900}}});
     }, argv[1]);
     std::unique_ptr<Watch> watch;

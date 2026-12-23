@@ -10,6 +10,7 @@
 #include <cstdio>
 #include <ctime>
 #include <fstream>
+#include <sstream>
 #include <utility>
 
 #include "Session.hpp"
@@ -184,7 +185,7 @@ namespace OneFifteen::Core {
         std::error_code e;
         fs::create_directories(folder, e);
         auto before = ReadEnd(Of(0), 1 << 16);
-        if (fs::exists(Of(0), e)) for (auto n = 3; n > 0; n--) if (fs::exists(Of(n - 1), e)) fs::rename(Of(n - 1), Of(n), e);
+        if (fs::exists(Of(0), e)) for (auto n = Old; n > 0; n--) if (fs::exists(Of(n - 1), e)) fs::rename(Of(n - 1), Of(n), e);
         // (still there: it could not be moved, and is gone on in, though not for ever)
         auto left = fs::exists(Of(0), e) ? fs::file_size(Of(0), e) : 0;
         size = e || left == static_cast<uintmax_t>(-1) ? 0 : static_cast<size_t>(left);
@@ -264,7 +265,7 @@ namespace OneFifteen::Core {
         constexpr std::string_view word = " INFO  Start ";
         constexpr size_t time = 24;
         std::vector<Start> all;
-        for (auto n = 3; n >= 0; n--) {
+        for (auto n = Old; n >= 0; n--) {
             std::error_code e;
             if (!fs::is_regular_file(Of(n), e)) continue;
             std::ifstream f(Of(n), std::ios::binary);
@@ -275,6 +276,22 @@ namespace OneFifteen::Core {
             if (!e && IsId(name)) all.push_back({name, Of(n), bytes});
         }
         return all;
+    }
+
+    std::string LogFile::Whose(const fs::path& file) {
+        constexpr std::string_view word = " INFO  This is ";
+        std::string who;
+        std::istringstream lines(ReadEnd(file, 4 << 20));
+        for (std::string line; std::getline(lines, line);) {
+            if (line.compare(std::min<size_t>(24, line.size()), word.size(), word)) continue;
+            // as Session::Note writes it: "This is <name> (<id>), match". A name may have anything in it, so the last of these
+            auto end = line.rfind("), match");
+            auto begin = end == std::string::npos ? end : line.rfind('(', end);
+            if (begin == std::string::npos || begin + 1 == end) continue;
+            auto id = line.substr(begin + 1, end - begin - 1);
+            if (id.find_first_of(" \t)") == std::string::npos) who = id;
+        }
+        return who;
     }
 
     std::string LogFile::Whole(const fs::path& file, const std::string& key, std::string_view game, uint64_t& size) {

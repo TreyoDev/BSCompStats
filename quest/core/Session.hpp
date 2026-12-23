@@ -201,6 +201,8 @@ namespace OneFifteen::Core {
 
         // for the log
         Text noted, notedRun;
+        /// The player whose logs may be sent.
+        Text sender;
         double beginsAt = 0;
     };
 

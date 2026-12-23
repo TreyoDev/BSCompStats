@@ -541,6 +541,12 @@ class Logs(Site):
         if not path.startswith('/mod/logs/'): return super().http(method, path, h, body, c)
         a = self.answer; self.got.append((method, path[10:], h, body.decode('utf-8'), time.time()))
         return a(c) if callable(a) else a
+class Bare(Logs):
+    def socket(self, ws):
+        while True:
+            x = ws.read()
+            if x['type'] == 'hello': self.said.append(x); ws.say(type='welcome', protocol=3, linked=False, time=1, site=self.site)
+            if x['type'] == 'link.new': ws.say(type='link.code', linkId='idid', secret='sesese', code='K7PX4M', expiresAt=0)
 QUICK = {'SIM_LOG_EVERY': '400', 'SIM_LOG_GAP': '150'}
 def choice(s): p = s.dir + '/send-logs.txt'; return open(p).read() if os.path.exists(p) else None
 def idof(s, n=''): return re.match(r'\S+ INFO  Start ([0-9a-f-]{36})$', logged(s, n).split('\n')[0]).group(1)
@@ -551,7 +557,7 @@ check('never asked', room('sites')['logs'] == 'ask' and still(m) and not m.got a
 o = room('logs off'); check('no, and back to the list', o['logs'] == 'off' and not o['log'] and o['sites']); until('written', lambda: choice(s) == 'off\n'); check('no is no', still(m) and not m.got)
 s.tell('log secret Bearer %s and %s in /home/anna/ModData/com.beatgames.beatsaber/x' % (KEY, KEY)); s.tell('log ünï\u2028 😀'); room('asklogs'); check('yes', room('logs on')['logs'] == 'on'); until('at once', lambda: m.got, 1)
 method, id, h, body, _ = m.got[0]
-check('as agreed', method == 'PUT' and id == idof(s) and h['content-type'].startswith('text/plain') and int(h['content-length']) == len(body.encode()) and h['authorization'] == 'Bearer ' + KEY and h['x-game'] == 'quest 0.1.0 1.40.8_7379', h)
+check('as agreed', method == 'PUT' and id == idof(s) and h['content-type'].startswith('text/plain') and int(h['content-length']) == len(body.encode()) and h['authorization'] == 'Bearer ' + KEY and h['x-game'] == 'quest 0.1.1 1.40.8_7379', h)
 check('whole, without the key', body.split('\n')[0].endswith('INFO  Start ' + id) and KEY not in body and 'secret Bearer ... and ... in .../com.beatgames.beatsaber/x' in body and 'anna' not in body and '😀' in body, body[-600:])
 check('nothing new: not again', still(m)); check('how much is there', choice(s) == 'on\n%s %d\n' % (id, size(s)), choice(s)); n = len(m.got)
 s.tell('log it grew'); until('again', lambda: len(m.got) == n + 1, 2); check('all of it, by the same name', m.got[-1][1] == id and 'it grew' in m.got[-1][3] and m.got[-1][3].startswith(body[:200])); check('and quiet', still(m))
@@ -567,7 +573,7 @@ m.answer = hangs; n = len(m.got); s.tell('log more'); until('on its way', lambda
 until('written', lambda: choice(s) == 'off\n'); m.answer = (200, b'{"kept":true}'); s.tell('log private'); check('nothing more', still(m) and 'private' not in m.got[-1][3]); s.p.kill(); s.p.wait() # (the key is in this one: we said it)
 
 # a crash in the first moment, before anything was sent: the next start brings it, the older first; and never one that nobody said yes to
-d = tempfile.mkdtemp(dir=tmp); open(d + '/device.key', 'w').write(KEY); os.mkdir(d + '/logs'); open(d + '/logs/log.txt', 'w').write('2026-12-23T20:00:00.000Z INFO  Start 00000000-0000-4000-8000-000000000001\nnot for you\n')
+d = tempfile.mkdtemp(dir=tmp); open(d + '/device.key', 'w').write(KEY); os.mkdir(d + '/logs'); open(d + '/logs/log.txt', 'w').write('2026-12-23T20:00:00.000Z INFO  Start 00000000-0000-4000-8000-000000000001\n2026-12-23T20:00:00.001Z INFO  This is Somebody Else (p2), match m1\nnot for you\n')
 open(d + '/send-logs.txt', 'w').write('on\n00000000-0000-4000-8000-000000000009 17\nrubbish\n../../x 3\n')
 p = subprocess.Popen([*run_with, os.path.join(build, 'core-sim'), 'wss://localhost:1/mod/ws', d], stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, text=True)
 until('on the list before anything else', lambda: ' 0\n' in open(d + '/send-logs.txt').read()); p.stdin.write('log last words\n'); p.stdin.flush(); until('said', lambda: 'last words' in open(d + '/logs/log.txt').read()); p.kill(); p.wait()
@@ -575,6 +581,30 @@ m = Logs(); s = Sim(good, m, d, env=QUICK); until('both', lambda: len(m.got) >= 
 check('and no other', still(m) and {g[1] for g in m.got} == {idof(s), idof(s, '.1')} and choice(s) == 'on\n%s %d\n%s %d\n' % (idof(s, '.1'), size(s, '.1'), idof(s), size(s)), (choice(s), size(s, '.1'), size(s), [(g[1], len(g[3])) for g in m.got], logged(s))); check('the old one once', sum(g[1] == idof(s, '.1') for g in m.got) == 1)
 # unlinked: forgotten, for the next one may be somebody else
 m.ws.say(type='unlinked'); until('forgotten', lambda: choice(s) is None); check('asked again', room('sites')['logs'] == 'ask' and still(m)); s.end()
+
+# a yes is for the older ones too: this player's and nobody's, not somebody else's
+def begun(d, n, *lines, start=None):
+    os.makedirs(d + '/logs', exist_ok=True); i = start or '00000000-0000-4000-8000-%012d' % n
+    open('%s/logs/log.%d.txt' % (d, n) if n else d + '/logs/log.txt', 'w').write(''.join('2026-12-23T20:00:00.000Z INFO  %s\n' % l for l in ('Start ' + i, *lines))); return i
+def fresh(answer=None, key=KEY):
+    d = tempfile.mkdtemp(dir=tmp)
+    if key: open(d + '/device.key', 'w').write(key)
+    if answer: open(d + '/send-logs.txt', 'w').write(answer)
+    return d
+ids = lambda m: [g[1] for g in m.got]
+d = fresh('off\n'); mine = begun(d, 9, 'This is Erin (x) (p), match m1', 'the trouble'); theirs = begun(d, 2, 'This is Erin (p), match m1', 'This is Somebody Else (p2), match m1', 'not for you'); nobodys = begun(d, 1, 'A code to link with is shown'); bare = begun(d, 0, 'This is P (p), match', 'no match then')
+m = Logs(); s = Sim(good, m, d, env=QUICK); met(m); s.tell('log before the yes'); check('no is no', still(m) and not m.got and choice(s) == 'off\n'); room('sites'); room('asklogs'); room('logs on'); until('four of the five', lambda: len(m.got) >= 4); check('and quiet', still(m))
+check('oldest first, each once', ids(m)[:4] == [mine, nobodys, bare, idof(s)] and set(ids(m)[4:]) <= {idof(s)}, ids(m)); check('each whole', 'the trouble' in m.got[0][3] and 'before the yes' in m.got[3][3]); check("somebody else's stays", theirs not in choice(s) and choice(s).count('\n') == 5, choice(s)); check('named as the server reads it', re.search(r'^\S+ INFO {2}This is P \(p\), match$', logged(s), re.M))
+# off for a start, on in the next one: what happened meanwhile, and all of before again
+room('asklogs'); until('off', lambda: choice(s) == 'off\n'); s.end(); m = Logs(); s = Sim(good, m, d, env=QUICK); met(m); s.tell('log while it was off'); time.sleep(1); off = idof(s); check('nothing', not m.got); s.end()
+m = Logs(); s = Sim(good, m, d, env=QUICK); met(m); check('still off', still(m) and not m.got); room('asklogs'); room('logs on'); until('that too', lambda: any(g[1] == off and 'while it was off' in g[3] for g in m.got) and idof(s) in ids(m)); check("still not somebody else's", still(m) and theirs not in ids(m)); s.end()
+# nobody is linked: only what is nobody's. Then somebody is: theirs come, the others do not
+m = Bare(); d = fresh('off\n', None); mine = begun(d, 3, 'This is P (p), match m1'); theirs = begun(d, 2, 'This is Else (p2), match m1'); nobodys = begun(d, 1, 'x'); s = Sim(good, m, d, env=QUICK); until('met', lambda: m.said); time.sleep(.2); room('asklogs'); room('logs on'); until('two', lambda: len(m.got) >= 2); check("nobody's, and this one", still(m) and set(ids(m)) == {nobodys, idof(s)}, ids(m)); s.end()
+open(d + '/device.key', 'w').write(KEY); m = Logs(); s = Sim(good, m, d, env=QUICK); until('mine now', lambda: mine in ids(m)); check('and no other', still(m) and theirs not in ids(m)); s.end()
+# the very first start of all ends at once, never linked, never asked. The next one links, says yes, and it is there
+d = fresh(None, None); p = subprocess.Popen([*run_with, os.path.join(build, 'core-sim'), 'wss://localhost:1/mod/ws', d], stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, text=True); p.stdin.write('log my first and last words\n'); p.stdin.flush()
+until('said', lambda: os.path.exists(d + '/logs/log.txt') and 'last words' in open(d + '/logs/log.txt').read()); p.kill(); p.wait(); check('nobody was asked', not os.path.exists(d + '/send-logs.txt')); open(d + '/device.key', 'w').write(KEY)
+m = Logs(); s = Sim(good, m, d, env=QUICK); met(m); check('nor sent without a yes', still(m) and not m.got); room('logs on'); until('both', lambda: len(m.got) >= 2); check('the first crash of all arrives', m.got[0][1] == idof(s, '.1') and 'my first and last words' in m.got[0][3] and m.got[1][1] == idof(s) and 'ended without closing' in m.got[1][3]); s.end()
 
 # what goes wrong is said once, tried again, and does not make the log grow by itself
 for bad in ((503, b'{"error":"The server is busy. Try again in a moment."}'), (429, b'{"error":"That is enough for today."}'), (500, b'<html>'), (302, b''), (200, b'{}'), (200, b'nonsense'), (lambda c: None), (lambda c: c.sendall(b'HTTP/1.1 200 OK\r\nContent-Length: 50\r\n\r\n{"kept"'))):
@@ -585,12 +615,6 @@ for bad in ((404, b'Not found'), (413, b'{"error":"It is too long."}')):
 
 # a site that takes none; and without a link, from the list
 good.seen.clear(); m = Site(); d = tempfile.mkdtemp(dir=tmp); open(d + '/device.key', 'w').write(KEY); open(d + '/send-logs.txt', 'w').write('on\n'); s = Sim(good, m, d, env=QUICK); met(m); room('sites'); o = room('asklogs'); check('no logs, no question', not o['log'] and o.get('logs') is None); time.sleep(.6); check('nothing goes there', not any('/logs/' in p for p, _ in good.seen)); s.end()
-class Bare(Logs):
-    def socket(self, ws):
-        while True:
-            x = ws.read()
-            if x['type'] == 'hello': self.said.append(x); ws.say(type='welcome', protocol=3, linked=False, time=1, site=self.site)
-            if x['type'] == 'link.new': ws.say(type='link.code', linkId='idid', secret='sesese', code='K7PX4M', expiresAt=0)
 m = Bare(); s = Sim(good, m, tempfile.mkdtemp(dir=tmp), env=QUICK); until('met', lambda: m.said); time.sleep(.2); room('sites'); room('asklogs'); room('logs on'); until('sent', lambda: m.got); check('without a key', 'authorization' not in m.got[0][2]); check('neither code nor secret', 'K7PX4M' not in m.got[0][3] and 'sesese' not in m.got[0][3] and 'A code to link with is shown' in m.got[0][3]); s.end()
 
 # another site has its own answer, and gets nothing of it

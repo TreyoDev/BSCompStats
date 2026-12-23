@@ -162,6 +162,7 @@ namespace OneFifteen::Core {
                 without->run.reset();
                 state = without;
             }
+            if (state->you.id != sender) logs.Who(sender = state->you.id);
             // (a song that is on has no use for it)
             if (song != Song::Beginning && song != Song::Playing) Note();
             // once, when it comes: then nothing can be opened until it is over
@@ -215,6 +216,7 @@ namespace OneFifteen::Core {
             // a song that is on is left alone; its result waits on disk for the next key
             store.SaveKey("");
             logs.Forget();
+            sender.clear();
             state = nullptr;
             Close();
             AskForCode();
@@ -238,10 +240,11 @@ namespace OneFifteen::Core {
         } else if (m.type == "error") Log::Warn("The server said: " + m.message.value_or(""));
     }
 
-    /// For the log: whose game this is and what the run is at, when it has changed.
+    /// For the log: whose game this is and what the run is at, when it has changed. The first line is read again: by LogFile::Whose, and on the
+    /// server for the matches.
     void Session::Note() {
         auto& s = *state;
-        auto who = "This is " + s.you.name + " (" + s.you.id + "), " + (s.match ? "match " + s.match->id : "no match") + (s.active ? "" : ", another game is in use");
+        auto who = "This is " + s.you.name + " (" + s.you.id + "), match" + (s.match ? " " + s.match->id : Text()) + (s.active ? "" : ", another game is in use");
         if (who != noted) Log::Info(noted = who);
         Text what = "No run";
         if (auto& r = s.run) {

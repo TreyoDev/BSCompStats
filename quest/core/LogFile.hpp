@@ -11,7 +11,7 @@
 #include <vector>
 
 namespace OneFifteen::Core {
-    /// Our own log: log.txt in its folder, and the three before it. Adding a line takes no lock and touches no disk: a thread of its own
+    /// Our own log: log.txt in its folder, and the ten before it. Adding a line takes no lock and touches no disk: a thread of its own
     /// writes, at once, so that what was said before a crash is there after it.
     class LogFile {
     public:
@@ -40,6 +40,8 @@ namespace OneFifteen::Core {
         struct Start { std::string id; std::filesystem::path file; uint64_t size; };
         /// The starts of the game there is still a file of, oldest first. Slow, like the next. Not for the game's thread.
         std::vector<Start> Starts() const;
+        /// The player whose a start was: the last one it names. Empty when it was never linked. Slow too.
+        static std::string Whose(const std::filesystem::path& file);
         /// All of a file, without what is nobody's business. `game`: the name of the folder that is the game's; what is above it is left out.
         /// `size`: how much of the file that was. Empty when it cannot be read.
         static std::string Whole(const std::filesystem::path& file, const std::string& key, std::string_view game, uint64_t& size);
@@ -57,6 +59,7 @@ namespace OneFifteen::Core {
         void Put(const Said& s);
         void Out(std::string_view bytes);
 
+        static constexpr int Old = 10;
         const size_t most, end;
         std::filesystem::path folder;
         std::filesystem::path Of(int n) const { return folder / ("log" + (n ? "." + std::to_string(n) : std::string()) + ".txt"); }

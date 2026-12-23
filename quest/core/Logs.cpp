@@ -90,12 +90,19 @@ namespace OneFifteen::Core {
     void Logs::Forget() {
         {
             std::lock_guard lock(gate);
+            who.clear();
             if (kept.answer == Answer::None) return;
             kept = {};
             dirty = true;
+            looked = false;
             if (going) going->Now();
         }
         news.notify_all();
+    }
+
+    void Logs::Who(const Text& id) {
+        { std::lock_guard lock(gate); who = id; looked = false; }
+        Poke(true);
     }
 
     void Logs::Takes(bool any) {
@@ -138,12 +145,29 @@ namespace OneFifteen::Core {
         lock.lock();
     }
 
-    /// Oldest first. Those whose file is gone are forgotten.
+    /// Oldest first. Those whose file is gone are forgotten, and older ones that may be sent come on the list.
     std::vector<LogFile::Start> Logs::ToSend() {
         std::vector<LogFile::Start> all;
         if (!log || !log->Turned()) return all;
         auto there = log->Starts();
+        std::set<std::string> known;
+        { std::lock_guard lock(gate); for (auto& s : kept.starts) known.insert(s.first); }
+        for (auto& t : there) {
+            if (t.id == log->Id() || known.contains(t.id) || whose.contains(t.id)) continue;
+            // (a song: looked at again after it)
+            if (quiet) return all;
+            whose[t.id] = LogFile::Whose(t.file);
+        }
         std::lock_guard lock(gate);
+        // (no longer, perhaps)
+        if (kept.answer != Answer::On) return all;
+        for (auto& t : there) {
+            if (Find(kept.starts, t.id) != kept.starts.end()) continue;
+            auto of = whose.find(t.id);
+            if (t.id != log->Id() && (of == whose.end() || (!of->second.empty() && of->second != who))) continue;
+            kept.starts.push_back({t.id, 0});
+            dirty = true;
+        }
         // (this start stays in any case: a disk that is full now may not be for ever)
         if (std::erase_if(kept.starts, [&](auto& s) { return s.first != log->Id() && std::none_of(there.begin(), there.end(), [&](auto& t) { return t.id == s.first; }); })) dirty = true;
         for (auto& t : there) if (auto s = Find(kept.starts, t.id); s != kept.starts.end() && s->second != t.size && !tooLong.contains(t.id)) all.push_back(t);
@@ -195,6 +219,7 @@ namespace OneFifteen::Core {
                 lock.unlock();
                 try { todo = ToSend(); } catch (const std::exception&) { todo.clear(); }
                 lock.lock();
+                if (quiet) looked = false;
                 continue;
             }
             if (todo.empty()) {

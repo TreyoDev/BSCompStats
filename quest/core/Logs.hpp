@@ -31,10 +31,12 @@ namespace OneFifteen::Core {
         ~Logs();
 
         Answer Said() const { std::lock_guard lock(gate); return kept.answer; }
-        /// Yes covers this start of the game, and those that come. No is at once.
+        /// Yes covers this start of the game, those that come, and the older ones that are this player's or nobody's. No is at once.
         void Say(bool on);
         /// The game is not linked any more: the next one to link may be somebody else.
         void Forget();
+        /// The player this game is linked to. One of somebody else's logs is not sent: they may have said no.
+        void Who(const Text& id);
         /// Whether the site takes any, as it says after connecting.
         void Takes(bool any);
         /// There may be something new to send. `fresh`: also when it went wrong just now.
@@ -74,6 +76,10 @@ namespace OneFifteen::Core {
         double due = INFINITY, last = -INFINITY;
         size_t failures = 0;
         std::set<std::string> tooLong;
+        /// Empty: not known, or not linked.
+        Text who;
+        /// Whose the older ones are that are not on the list. They do not change any more: each is read once. For the sender's thread.
+        std::map<std::string, std::string> whose;
         std::shared_ptr<Net::Stop> going;
         std::thread thread;
     };

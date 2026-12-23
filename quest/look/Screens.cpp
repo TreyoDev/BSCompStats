@@ -447,7 +447,7 @@ namespace OneFifteen {
             unlink(sure, "Unlink", 41, 59, 28, 11, false, [this, &room] { Ask(false); room.Unlink(); }) {
             what.Text("Unlinks this game");
             send.Text("Send your logs?");
-            for (auto l : {"by itself, while you are not in a song:", "what this mod did, errors of the game,", "your mods, headset and hardware.", "You can change this under Site."}) {
+            for (auto l : {"by itself, between songs, older ones too:", "what this mod did, errors of the game,", "your mods, headset and hardware.", "You can change this under Site."}) {
                 why.push_back(std::make_unique<Label>(logs, Label::Place{5, 30.4f + static_cast<float>(why.size()) * 5.4f, 68, 5.4f, 5}, Align::Center, Look::Muted));
                 why.back()->Text(l);
             }

@@ -1019,7 +1019,7 @@ static void TestLog(const fs::path& temp) {
     { L log; log.Open(temp); log.Add(L::Info, "fourth"); log.Flush(1000); }
     Yes("a crash", Slurp(now).find("WARN  Last time the game ended without closing") == 99 && Slurp(now).find("fourth") != string::npos);
     { L log; log.Open(temp); log.Add(L::Info, "fifth"); log.Close(); }
-    Yes("three before it", Holds(Slurp(before), "fourth") && Holds(Slurp(temp / "log.2.txt"), "third") && Holds(Slurp(temp / "log.3.txt"), "second") && !fs::exists(temp / "log.4.txt"));
+    Yes("those before it", Holds(Slurp(before), "fourth") && Holds(Slurp(temp / "log.2.txt"), "third") && Holds(Slurp(temp / "log.4.txt"), "said before") && !fs::exists(temp / "log.5.txt"));
 
     {
         L log(2000, 3000);
@@ -1055,7 +1055,9 @@ static void TestLog(const fs::path& temp) {
     log.Flush(1000);
     Yes("a start's first line", Slurp(now).find(" INFO  Start " + log.Id() + "\n") == 24);
     auto all = log.Starts();
-    Yes("four of them, the newest last", log.Turned() && all.size() == 4 && all[3].id == log.Id() && all[3].file == now && all[3].size == Slurp(now).size() && all[2].file == before && std::set<string>{all[0].id, all[1].id, all[2].id, all[3].id}.size() == 4);
+    std::set<string> ids;
+    for (auto& a : all) ids.insert(a.id);
+    Yes("all of them, the newest last", log.Turned() && all.size() == 8 && all[7].id == log.Id() && all[7].file == now && all[7].size == Slurp(now).size() && all[6].file == before && ids.size() == 8);
     uint64_t size = 0;
     Yes("whole, without the key", L::Whole(now, "secret-key", "", size) == L::Clean(Slurp(now), "secret-key", "") && size == Slurp(now).size() && L::Whole(now, "secret-key", "", size).ends_with("newest ...\n"));
     string noise;
@@ -1065,10 +1067,16 @@ static void TestLog(const fs::path& temp) {
     fs::rename(temp / "log.2.txt", temp / "two");
     fs::create_directories(temp / "log.2.txt");
     Spill(temp / "log.3.txt", "2026-12-23T20:00:00.000Z INFO  Start ../../../../../../../../../../../../x\n");
-    Yes("what is no log of ours is none", log.Starts().size() == 1);
+    Yes("what is no log of ours is none", log.Starts().size() == 5);
+    auto whose = [&](const string& s) { Spill(temp / "whose", s); return L::Whose(temp / "whose"); };
+    auto is = [&](const string& s) { return line("This is " + s); };
+    Yes("whose it is", whose(line("x") + is("Erin (x) (p1), match m1") + line("y")) == "p1" && whose(is("Erin (p1), match") + is("B (p2), match, another game is in use") + line("z")) == "p2" && whose(is("(p1), match (p3), match m1")) == "p3");
+    Yes("nobody's", whose("").empty() && whose(line("x")).empty() && whose(line("a\nThis is Erin (p1), match")).empty() && whose(is("Erin (), match") + is("Erin (p 1), match") + is("Erin")).empty() && whose(noise).empty() && L::Whose(temp / "none").empty());
     auto a = L::Whole(before, "", "", size);
     Yes("noise becomes text", size == noise.size() && a.find('\0') == string::npos && a.find('\xff') == string::npos);
     Yes("nothing there", L::Whole(temp / "log.2.txt", "", "", size).empty() && L::Whole(temp / "none", "", "", size).empty());
+    for (auto i = 0; i < 12; i++) { L l; l.Open(temp / "many"); l.Close(); }
+    Yes("ten before it, and no more", fs::exists(temp / "many" / "log.10.txt") && !fs::exists(temp / "many" / "log.11.txt"));
     fs::remove_all(temp);
     fs::create_directories(temp.parent_path());
     Spill(temp, "no folder");
