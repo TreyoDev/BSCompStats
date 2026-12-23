@@ -7,8 +7,8 @@
 namespace OneFifteen::Core {
     struct Pose { float time = 0; Places places; };
 
-    /// One piece of somebody's live picture, read: what Play.cpp writes. PROTOCOL.md, "The bytes".
-    struct Batch {
+    /// One batch of somebody's live picture, read: what Play.cpp writes. PROTOCOL.md, "The bytes".
+    struct Piece {
         Text runId;
         uint32_t seq = 0;
         bool last = false;
@@ -28,93 +28,123 @@ namespace OneFifteen::Core {
         MaybeText end;
 
         /// Null when any of it cannot be read.
-        static std::unique_ptr<const Batch> Read(std::span<const uint8_t> bytes);
-        /// Only which run's it is and its number.
-        static std::optional<std::pair<Text, uint32_t>> Head(std::span<const uint8_t> bytes);
+        static std::unique_ptr<const Piece> Read(std::span<const uint8_t> bytes);
+        /// Only the header: enough to know what is missing when the rest is not whole.
+        static std::unique_ptr<Piece> Head(std::span<const uint8_t> bytes);
         /// Roughly the memory it takes.
         size_t Size() const;
     };
     /// A batch as a viewer gets it: whose it is, and the batch.
     std::optional<std::pair<Text, std::span<const uint8_t>>> Unwrap(std::span<const uint8_t> bytes);
 
-    /// How a map's blocks come. What is not known is as usual.
-    struct Motion { float jumpDistance = 18, speed = 16; };
-
-    /// A block at a moment, in metres in front of the player's own origin, as the game moves it.
-    struct Block {
-        enum State : uint8_t { Coming, Cut, Missed };
-        Note note;
-        State state = Coming;
-        float x = 0, y = 0, z = 0;
-        /// Which way its arrow points, in degrees around z: 0 is down. Dots have one too when the map turns them.
-        float angle = 0;
-        /// Seconds since it was cut or missed.
-        float since = 0;
-        /// The arrow is a dot.
-        bool dot = false;
-    };
-    /// Where a block is at song time `t`. `raised`: how much higher blocks fly for this player (RaisedBy).
-    Block Fly(const Note& note, const Motion& motion, double t, float raised = 0);
-    float RaisedBy(float playerHeight);
-
-    /// What one player did, as far as it has come. Any song time in it can be asked for. For one thread at a time.
+    /// One player's song as far as it has come. For one thread at a time.
     class Timeline {
-        std::deque<std::unique_ptr<const Batch>> batches;
-        std::optional<Core::Begin> begin;
-        MaybeText end;
-        // what was so where the oldest that is still here begins
-        Core::Numbers before;
-        float heightBefore = 0;
+        std::deque<std::unique_ptr<const Piece>> pieces;
+        std::optional<Core::Begin> start;
+        // how things stood where the oldest that is still here begins
+        std::optional<Pose> posedBefore;
+        std::optional<Core::Numbers> before;
         int64_t next = 0;
         size_t size = 0;
-        double to = 0;
+        bool ended = false, any = false;
+        double from = 0, to = 0, at = 0, came = 0;
 
         size_t Find(double t) const;
 
     public:
-        /// How long a cut or a missed block can still be asked for, in seconds.
-        static constexpr double Lasts = 0.5;
-
         Timeline() = default;
         Timeline(Timeline&&) = default;
         Timeline& operator=(Timeline&&) = default;
 
-        void Add(std::unique_ptr<const Batch> b);
-        /// One that could not be read: the picture goes on after it.
-        void Skip() { next++; }
-        /// Takes the oldest out.
-        std::unique_ptr<const Batch> Drop();
+        /// `now`: Clock::Local.
+        void Add(std::unique_ptr<const Piece> p, double now);
+        /// One that cannot be read leaves a hole, and is not asked for again: it would be the same.
+        void Skip(uint32_t seq, bool last) { next = static_cast<int64_t>(seq) + 1; ended |= last; }
+        /// Takes the oldest out. The newest always stays.
+        std::unique_ptr<const Piece> Drop();
 
-        /// The first batch that is not here.
+        /// The next batch that is missing.
         int64_t Next() const { return next; }
-        bool Any() const { return !batches.empty(); }
-        /// Up to where it is known.
+        /// The last batch is in.
+        bool Ended() const { return ended; }
+        bool Any() const { return any; }
+        /// From where and up to where it goes, the server's time when that was closed, and when it came here.
+        double From() const { return from; }
         double To() const { return to; }
-        /// The song time where the oldest that is still here ends.
-        double Oldest() const { return batches.empty() ? 0 : batches.front()->to; }
-        size_t Count() const { return batches.size(); }
+        double At() const { return at; }
+        double Came() const { return came; }
+        /// Where the oldest piece ends; none when there is none that may go.
+        std::optional<double> Oldest() const { return pieces.size() > 1 ? std::optional(pieces.front()->to) : std::nullopt; }
         size_t Size() const { return size; }
-        /// Nothing comes after To().
-        const MaybeText& End() const { return end; }
-        const std::optional<Core::Begin>& Begin() const { return begin; }
+        const std::optional<Core::Begin>& Start() const { return start; }
 
-        /// False: nothing is known of where they were.
-        bool PlacesAt(double t, Places& out) const;
-        Core::Numbers NumbersAt(double t) const;
-        float HeightAt(double t) const;
-        /// Every block that is to be seen at `t`, into `out` (which is emptied first).
-        void BlocksAt(double t, float speed, std::vector<Block>& out) const;
+        /// Head and hands at a moment, between the two poses around it. False when there is none.
+        bool PoseAt(double t, Places& out) const;
+        /// The numbers as they stood at a moment. None before the first.
+        std::optional<Core::Numbers> NumbersAt(double t) const;
+        /// Calls `f` for every note whose own time lies between two moments. In no strict order.
+        template <class F> void Notes(double after, double until, F f) const {
+            // a cut is told when its swing is over, up to a second after it, and is made or missed around the note's own time
+            constexpr double Early = 1, Late = 2;
+            for (auto i = Find(after - Early); i < pieces.size() && pieces[i]->from <= until + Late; i++)
+                for (auto& n : pieces[i]->notes) if (n.noteTime >= after && n.noteTime <= until) f(n);
+        }
     };
 
-    /// The song time that is shown, the same for all players: ten seconds behind the newest, evenly.
-    class Playhead {
-        std::optional<double> at;
-        double last = 0, off = 0;
+    /// How far one player's picture goes, for the clock.
+    struct Reach { double from = 0, to = 0, at = 0, came = 0; bool playing = false; };
+
+    /// The one song time that is shown, for all players: 10 seconds behind the newest that anybody who is playing has sent. It runs evenly, by at
+    /// most 3% faster or slower, stands still when there is nothing left to show, and jumps only when it is far off.
+    class PictureClock {
+        std::optional<double> time, was, waitedFrom;
+        double rate = 0;
+        bool over = false, started = false, putting = false, holding = false, byArrival = false;
 
     public:
-        static constexpr double Behind = 10, Jump = 3, Most = 0.03;
-        /// `newest`: how far the song is, `end`: up to where anything is known, `now` in milliseconds.
-        double Move(double newest, double end, double now);
-        const std::optional<double>& At() const { return at; }
+        static constexpr double Behind = 10;
+        /// Song time in seconds. None: nothing to show yet.
+        const std::optional<double>& Time() const { return time; }
+        /// How fast it runs just now; 0 while it stands still.
+        double Rate() const { return rate; }
+        /// Everybody's picture has ended and has been shown.
+        bool Over() const { return over; }
+        /// Every frame. `now` is Clock::Local, `server` the server's time, both in milliseconds. `players`: those of whom there is anything.
+        void Frame(double now, double server, std::span<const Reach> players);
     };
+
+    /// One block, bomb or flash on a lane: metres of the real game from the player's own origin, x right, y up, z ahead.
+    struct Block {
+        enum What : uint8_t { Arrow, Dot, Link, Bomb, Flash, BadFlash } what = Arrow;
+        /// 0 left, 1 right; a bomb has none.
+        uint8_t side = 0;
+        /// Missed, and going away.
+        bool faded = false;
+        /// Around z, anticlockwise from "cut downwards", in degrees.
+        float x = 0, y = 0, z = 0, turn = 0, size = 0;
+    };
+
+    /// Where a lane stands in front of the viewer, in metres of their room.
+    struct Seat { float x = 0, y = 0, z = 0, turn = 0; };
+
+    /// The stage's sums, without the game: where blocks are at a moment, and where the lanes stand.
+    namespace Lane {
+        inline constexpr float Scale = 0.2f, Line = 0.6f;
+        inline constexpr int Most = 4;
+        /// When the map does not say.
+        inline constexpr float Distance = 18, Speed = 16;
+        /// The lane's floor, from behind the player to where blocks come from. The menu's screen is not far behind that.
+        inline constexpr float Near = -0.7f, Far = 7.8f, Wide = 2.7f;
+        inline constexpr float BlockSize = 0.44f;
+
+        /// Lanes stand on a part of a circle around the viewer, so that everybody is seen from right behind.
+        Seat At(int i, int count);
+        /// How a cut direction is turned, "down" being 0. None: a dot, for any direction.
+        std::optional<float> Turn(int direction);
+        /// A block at a moment: it comes at an even speed, rising to its place, and turns to its direction early on. None when there is nothing to
+        /// be seen of it. `lift`: how much higher everything is for a tall player.
+        std::optional<Block> At(const Note& n, double t, float distance, float speed, float lift);
+        /// Everything on one lane at a moment, into `out`, which is emptied first.
+        void All(const Timeline& line, double t, float distance, float speed, std::vector<Block>& out);
+    }
 }

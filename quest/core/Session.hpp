@@ -121,6 +121,8 @@ namespace OneFifteen::Core {
         Store& Disk() { return store; }
         Connection& Line() { return connection; }
         const Mod& Us() const { return mod; }
+        /// Where this session's site is.
+        const Text& Server() const { return server; }
         /// The key, for whoever fetches from the site this session is of. Any other gets nothing.
         Text KeyFor(const Text& of) const { return of == server ? store.Key() : Text(); }
 

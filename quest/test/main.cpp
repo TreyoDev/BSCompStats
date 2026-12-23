@@ -9,6 +9,8 @@
 #include <cstdlib>
 #include <fstream>
 #include <iterator>
+#include <random>
+#include <set>
 
 // their insides are tested too
 #include "../core/Play.cpp"
@@ -83,16 +85,20 @@ static void TestServerExamples(const fs::path& dir) {
         auto m = ServerMessage::From(text);
         Yes(name + " is read", m.has_value());
         auto got = Json(Seen(*m));
-        if (m->type == "state") {
+        // no picture and nothing said about one are the same
+        std::function<void(rapidjson::Value&)> tidy = [&](rapidjson::Value& v) {
+            if (v.IsArray()) for (auto& x : v.GetArray()) tidy(x);
+            if (!v.IsObject()) return;
+            if (auto p = v.FindMember("picture"); p != v.MemberEnd() && p->value.IsNull()) v.RemoveMember(p);
+            for (auto& x : v.GetObject()) tidy(x.value);
+        };
+        if (m->type == "state" || m->type == "page") {
             // all of it, nulls and all
             want.RemoveMember("type");
-            // no picture and nothing said about one are the same
-            auto tidy = [](rapidjson::Value& v) { if (auto p = v.FindMember("picture"); p != v.MemberEnd() && p->value.IsNull()) v.RemoveMember(p); };
-            if (want["match"].IsObject()) for (auto& t : want["match"]["teams"].GetArray()) {
-                tidy(t);
-                for (auto& p : t["players"].GetArray()) tidy(p);
-            }
-            Yes(name + " is understood whole", got["state"] == want);
+            got.RemoveMember("ev");
+            tidy(want);
+            tidy(got);
+            Yes(name + " is understood whole", m->type == "page" ? got == want : got["state"] == want);
         } else for (auto& field : want.GetObject()) {
             auto i = got["message"].FindMember(field.name);
             if (string(field.name.GetString()) == "protocol") continue;
@@ -104,6 +110,10 @@ static void TestServerExamples(const fs::path& dir) {
     // none of these may do harm
     for (auto s : {"", "{", "[]", "3", "{}", R"({"type":3})", "\xff\xfe"}) Yes(string("not a message: ") + s, !ServerMessage::From(s));
     for (auto s : {R"({"type":"state"})", R"({"type":"state","match":{"teams":[]},"run":7,"you":[]})", R"({"type":"new one","time":1e300})", R"({"type":"live.send","runId":4,"next":"x"})"}) Yes(s, ServerMessage::From(s).has_value());
+    for (auto s : {R"({"type":"page"})", R"({"type":"page","at":null,"page":{"page":"home","live":[{"teams":[]},3],"tournaments":[null]}})", R"({"type":"page","at":{"page":"match"},"page":{"page":"match","match":{}}})",
+                   R"({"type":"page","page":{"page":"tournament"}})", R"({"type":"welcome","site":[]})", R"({"type":"done"})"}) Seen(*ServerMessage::From(s));
+    Yes("a page that makes no sense is gone", ServerMessage::From(R"({"type":"page","page":{"page":"match","match":{"teams":[]}}})")->page->page == "gone");
+    Yes("a server says no more than it may", ServerMessage::From("{\"type\":\"page\",\"page\":{\"page\":\"home\",\"tournaments\":[" + [] { string s; for (int i = 0; i < 5000; i++) s += "{},"; return s; }() + "{}]}}")->page->tournaments.size() == 100);
     Yes("a match without two teams is none", !ServerMessage::From(R"({"type":"state","match":{"teams":[]}})")->state->match);
     ServerMessage::From("{\"type\":" + string(200000, '['));
 }
@@ -111,16 +121,24 @@ static void TestServerExamples(const fs::path& dir) {
 // ------------------------------------------------------------ what we say
 
 static void TestGameExamples(const fs::path& dir) {
-    auto same = [&](const char* name, const string& ours) {
-        auto want = Json(ReadFile(dir / (string("game.") + name + ".json"))), got = Json(ours);
+    // made where they are said: net.py hears them. hello.old is what an earlier mod said
+    std::set<string> seen{"game.hello.old", "game.link.new", "game.link.resume", "game.ping", "game.take", "game.unlink", "viewer.ping"};
+    auto compare = [&](const string& name, const string& ours, bool older = false) {
+        seen.insert(name);
+        auto want = Json(ReadFile(dir / (name + ".json"))), got = Json(ours);
+        // the same words from a mod that spoke 2
+        if (older) want["protocol"] = Protocol;
+        if (name == "game.look.nothing") { Yes(name, got == want); return; }
         // what is null in an example we leave out
         for (auto i = want.MemberBegin(); i != want.MemberEnd();) i = i->value.IsNull() ? want.RemoveMember(i) : i + 1;
         if (!(got == want)) std::printf("ours: %s\n", ours.c_str());
-        Yes(string("game.") + name, got == want);
+        Yes(name, got == want);
     };
+    auto same = [&](const char* name, const string& ours, bool older = false) { compare(string("game.") + name, ours, older); };
     const string R = "run_0000000000000000000001";
-    same("hello", Hello({"0.1.0", "pc", "1.40.8"}, Account{"76561190000000001", "Example"}, true, "", {}));
-    same("hello.again", Hello({"0.1.0", "quest", "1.40.8_7379"}, {}, false, R, {"run_0000000000000000000000"}));
+    same("hello", Hello({"0.1.0", "pc", "1.40.8"}, Account{"76561190000000001", "Example"}, true, "", {}), true);
+    same("hello.3", Hello({"0.3.0", "pc", "1.40.8"}, {}, true, "", {}));
+    same("hello.again", Hello({"0.1.0", "quest", "1.40.8_7379"}, {}, false, R, {"run_0000000000000000000000"}), true);
     same("progress.downloading", Progress(R, "downloading", {}, 42));
     same("progress.loaded", Progress(R, "loaded"));
     same("progress.failed", Progress(R, "failed", "The map could not be downloaded."));
@@ -129,6 +147,60 @@ static void TestGameExamples(const fs::path& dir) {
     auto r = Result::From(text);
     Yes("a result is read back from the disk", r.has_value());
     same("result", r->Json());
+
+    same("look.nothing", Look({}));
+    same("look.home", Look(At{"home", ""}));
+    same("look.tournament", Look(At{"tournament", "t1"}));
+    same("look.match", Look(At{"match", "m1"}));
+    const string U = "3f2b8c1e-5d47-4a0c-9b1e-6a7f0c2d9e11";
+    auto act = [&](const char* action, MaybeText map, MaybeText run, int after) { same((string("act.") + action).c_str(), Act(U, "m1", Can{action, "", map, run, {}}, after)); };
+    for (auto a : {"load", "restart", "close", "reopen"}) act(a, "pm2", {}, 7);
+    for (auto a : {"start", "anyway", "stop"}) act(a, {}, R, 7);
+    act("pick", "pm2", {}, 1);
+    act("ban", "pm3", {}, 2);
+    act("undo", {}, {}, 3);
+    compare("viewer.watch", WatchMatch("m1", {}));
+    compare("viewer.watch.again", WatchMatch("m1", {{R, "p1", 412}, {R, "p3", 0}}));
+    compare("viewer.watch.numbers", WatchMatch("m1", {}, false));
+    for (auto& f : fs::directory_iterator(dir)) {
+        auto name = f.path().stem().string();
+        if (f.path().extension() == ".json" && (!name.rfind("game.", 0) || !name.rfind("viewer.", 0))) Yes(name + " is said by nobody", seen.count(name));
+    }
+}
+
+static void TestFeedExamples(const fs::path& dir) {
+    auto count = 0;
+    for (auto& f : fs::directory_iterator(dir)) {
+        auto name = f.path().filename().string();
+        if (name.rfind("feed.", 0)) continue;
+        count++;
+        auto text = ReadFile(f.path());
+        auto want = Json(text);
+        auto m = FeedMessage::From(text);
+        Yes(name + " is read", m && m->type == want["type"].GetString());
+        Write w(m->type.c_str());
+        if (m->type == "watching") {
+            w.Put("matchId", m->matchId);
+            if (auto& r = m->run) {
+                w.Open("run").Put("id", r->id).Put("mapId", r->mapId).Put("hash", r->hash).Put("difficulty", r->difficulty).Put("mode", r->mode).Put("attempt", r->attempt).Put("phase", r->phase);
+                OrNull(w, "startAt", r->startAt);
+                w.OpenList("players");
+                for (auto& p : r->players) w.Open(nullptr).Put("id", p.id).Put("name", p.name).Put("teamId", p.teamId).Put("state", p.state).Put("online", p.online).Close();
+                w.CloseList().Close();
+            } else w.Put("run", nullptr);
+        } else if (m->type == "numbers") {
+            w.Put("at", m->time).Put("runId", m->runId).OpenList("players");
+            for (auto& p : m->players)
+                w.Open(nullptr).Put("playerId", p.playerId).Put("songTime", p.songTime).Put("score", p.score).Put("maxSoFar", p.maxSoFar).Put("combo", p.combo).Put("misses", p.misses)
+                    .Put("health", std::round(p.health * 1000.0) / 1000).Put("failed", p.failed).Put("paused", p.paused).Close();
+            w.CloseList();
+        } else if (m->type == "pong") w.Put("t", m->t).Put("time", m->time);
+        else w.Put("message", m->message);
+        Yes(name + " is understood whole", Json(w.Done()) == want);
+    }
+    Yes("all kinds of them", count >= 5);
+    for (auto s : {"", "[]", "{}", R"({"type":7})"}) Yes("no feed message", !FeedMessage::From(s));
+    for (auto s : {R"({"type":"watching","run":[]})", R"({"type":"numbers","players":[1,{"score":1e99}]})", R"({"type":"watching","run":{"players":7}})"}) FeedMessage::From(s);
 }
 
 // ------------------------------------------------------------ the live picture
@@ -206,6 +278,377 @@ static void TestPicture(const fs::path& dir) {
         made.seq = static_cast<uint32_t>(r["seq"].Int());
         SameBytes("play." + name, made.Batch(ReadChunk(r), r["end"]["end"].Text()), ReadFile(dir / ("play." + name + ".bin")));
     }
+}
+
+static Net::Bytes BytesOf(const string& s) { return {s.begin(), s.end()}; }
+
+/// What was read, written again by the writer of the mod.
+static Net::Bytes Again(const Piece& p) {
+    static Picture none;
+    Recorder::Made made(none, [] {}, [](auto&, auto) {});
+    if (p.begin) made.begin = *p.begin;
+    made.begin.runId = p.runId;
+    made.seq = p.seq;
+    Recorder::Chunk c;
+    c.at = p.at;
+    c.from = static_cast<float>(p.from);
+    c.to = static_cast<float>(p.to);
+    c.lasted = 1000;
+    c.drawn = p.fps;
+    for (auto& x : p.poses) c.frames.push_back({x.time, 90, true, x.places});
+    c.notes = p.notes; c.numbers = p.numbers; c.walls = p.walls; c.heights = p.heights; c.pauses = p.pauses;
+    return made.Batch(c, p.end.value_or(""));
+}
+
+static void TestReading(const fs::path& dir) {
+    auto good = 0, bad = 0;
+    for (auto& f : fs::directory_iterator(dir)) {
+        auto name = f.path().filename().string();
+        if (name.rfind("play.", 0) || f.path().extension() != ".bin") continue;
+        auto file = ReadFile(f.path());
+        auto p = Piece::Read(BytesOf(file));
+        if (!name.rfind("play.bad.", 0)) {
+            bad++;
+            Yes(name + " is refused", !p);
+            continue;
+        }
+        good++;
+        Yes(name + " is read", p != nullptr);
+        auto want = file;
+        // the one with a section nobody knows: written again it is without
+        if (name == "play.new-section.bin") {
+            auto j = Json(ReadFile(dir / "play.new-section.json"));
+            Picture none;
+            Recorder::Made made(none, [] {}, [](auto&, auto) {});
+            made.begin.runId = Read(&j)["runId"].Text();
+            made.seq = static_cast<uint32_t>(Read(&j)["seq"].Int());
+            auto b = made.Batch(ReadChunk(Read(&j)), Read(&j)["end"]["end"].Text());
+            want = {b.begin(), b.end()};
+            Yes("something is skipped", want.size() < file.size());
+        }
+        SameBytes(name + ", read and written again", Again(*p), want);
+    }
+    Yes("five of each", good >= 5 && bad >= 5);
+
+    auto wrapped = BytesOf(ReadFile(dir / "viewer.batch.bin"));
+    auto u = Unwrap(wrapped);
+    Yes("a viewer's batch", u && u->first == "p1" && Piece::Read(u->second) != nullptr);
+    Yes("not one", !Unwrap(Net::Bytes{2}) && !Unwrap(Net::Bytes{2, 9, 'a'}) && !Unwrap(Net::Bytes{2, 0, 1}) && !Unwrap(Net::Bytes{1, 1, 'a'}) && !Unwrap(Net::Bytes{2, 1, ' '}));
+
+    // by hand: each of these spoils a good one
+    auto first = BytesOf(ReadFile(dir / "play.first.bin")), middle = BytesOf(ReadFile(dir / "play.middle.bin"));
+    auto spoilt = [&](const char* what, Net::Bytes b, auto how) { how(b); Yes(what, !Piece::Read(b)); };
+    size_t at = 28 + middle[2];
+    spoilt("ends before it begins", middle, [](auto& b) { b[20] = b[21] = b[22] = 0; b[23] = 0x80; });
+    spoilt("closed at no time", middle, [](auto& b) { b[14] = 0xf0; b[15] = 0x7f; });
+    spoilt("a run without a name", middle, [](auto& b) { b[2] = 0; });
+    spoilt("a name with a space", middle, [](auto& b) { b[30] = ' '; });
+    spoilt("too large", middle, [](auto& b) { b.resize(16385); });
+    spoilt("last without an end", middle, [](auto& b) { b[1] = 1; });
+    spoilt("the first, again and again", first, [](auto& b) { b[4] = 1; });
+    spoilt("the same section twice", middle, [&](auto& b) { auto n = 3 + (b[at + 1] | b[at + 2] << 8); Net::Bytes one(b.begin() + at, b.begin() + at + n); b.insert(b.end(), one.begin(), one.end()); });
+    auto text = string(first.begin(), first.end());
+    for (auto [from, to] : {std::pair{"\"height\"", "\"heighx\""}, {"\"#a82020\"", "\"#a8202z\""}, {"\"hash\"", "\"hasx\""}, {"\"leftHanded\": false", "\"leftHanded\": fals3"}, {"\"leftHanded\":false", "\"leftHanded\":fals3"}}) {
+        auto t = text;
+        auto i = t.find(from);
+        if (i == string::npos) continue;
+        t.replace(i, string(from).size(), to);
+        Yes(string("a beginning without ") + from, !Piece::Read(BytesOf(t)));
+    }
+}
+
+/// Any damage at all: an answer, never a crash, nothing read that is not there (run with the address sanitizer), and what is taken can be shown.
+static void TestDamage(const fs::path& dir, int times) {
+    std::vector<Net::Bytes> files;
+    std::vector<string> texts;
+    for (auto& f : fs::directory_iterator(dir)) {
+        auto name = f.path().filename().string();
+        if ((!name.rfind("play.", 0) || !name.rfind("viewer.batch", 0)) && f.path().extension() == ".bin") files.push_back(BytesOf(ReadFile(f.path())));
+        if ((!name.rfind("server.page", 0) || !name.rfind("feed.", 0)) && f.path().extension() == ".json") texts.push_back(ReadFile(f.path()));
+    }
+    // several at once, too, in one: large and strange
+    std::minstd_rand random(115);
+    auto upTo = [&](size_t n) { return static_cast<size_t>(random()) % std::max<size_t>(n, 1); };
+    auto taken = 0;
+    std::vector<Block> blocks;
+    for (int i = 0; i < times; i++) {
+        auto b = files[upTo(files.size())];
+        for (auto n = upTo(6); n--;) {
+            if (b.empty()) break;
+            auto at = upTo(b.size());
+            switch (upTo(7)) {
+                case 0: b[at] = static_cast<uint8_t>(random() >> 7); break;
+                case 1: b[at] ^= static_cast<uint8_t>(1 << upTo(8)); break;
+                case 2: b.resize(at); break;
+                case 3: b.insert(b.end(), upTo(200), static_cast<uint8_t>(random() >> 9)); break;
+                case 4: b.erase(b.begin() + at, b.begin() + std::min(b.size(), at + upTo(50))); break;
+                case 5: for (auto k = at; k < std::min(b.size(), at + 4); k++) b[k] = upTo(2) ? 0xff : 0x80; break;
+                default: b.insert(b.begin() + at, files[0].begin(), files[0].begin() + upTo(files[0].size())); break;
+            }
+        }
+        // exactly as large as it is: one byte too far is seen
+        auto exact = std::make_unique<uint8_t[]>(b.size());
+        std::copy(b.begin(), b.end(), exact.get());
+        std::span<const uint8_t> s(exact.get(), b.size());
+        if (auto u = Unwrap(s)) s = u->second;
+        auto head = Piece::Head(s);
+        auto p = Piece::Read(s);
+        Yes("nothing is whole without a header", !p || head);
+        if (!p) continue;
+        taken++;
+        Timeline line;
+        auto to = p->to, from = p->from;
+        line.Add(std::move(p), 0);
+        Places places;
+        for (auto t : {from, (from + to) / 2, to, to + 1e6}) {
+            line.PoseAt(t, places);
+            line.NumbersAt(t);
+            Lane::All(line, t, line.Start() ? line.Start()->jumpDistance : 0, static_cast<float>(upTo(100)), blocks);
+            for (auto& x : blocks) Yes("blocks are somewhere", std::isfinite(x.x) && std::isfinite(x.y) && std::isfinite(x.z) && std::isfinite(x.turn) && std::isfinite(x.size));
+        }
+    }
+    Yes("some are fine all the same", taken > times / 50);
+    for (int i = 0; i < times / 10; i++) {
+        auto t = texts[upTo(texts.size())];
+        for (auto n = 1 + upTo(4); n--;) {
+            auto at = upTo(t.size());
+            if (upTo(3)) t[at] = static_cast<char>(random() >> 7);
+            else t.erase(at, upTo(40));
+        }
+        if (auto m = ServerMessage::From(t)) Seen(*m);
+        FeedMessage::From(t);
+    }
+}
+
+// ------------------------------------------------------------ watching
+
+static std::unique_ptr<const Piece> Make(int seq, double from, double to, double at, std::vector<Note> notes = {}, bool last = false) {
+    auto p = std::make_unique<Piece>();
+    p->runId = "r";
+    p->seq = static_cast<uint32_t>(seq);
+    p->from = from;
+    p->to = to;
+    p->at = at;
+    p->last = last;
+    if (last) p->end = "clear";
+    if (!seq) p->begin = Begin{.height = 1.8f, .jumpDistance = 18};
+    for (auto t = from; t < to - 1e-9; t += 1 / 60.0) p->poses.push_back({static_cast<float>(t), {{static_cast<float>(t)}, {}, {}}});
+    p->numbers.push_back({.time = static_cast<float>(from), .score = static_cast<uint32_t>(seq)});
+    p->notes = std::move(notes);
+    return p;
+}
+
+static void TestTimeline() {
+    Timeline line;
+    Places p;
+    Yes("nothing yet", !line.Any() && !line.PoseAt(0, p) && !line.NumbersAt(0) && !line.Drop());
+    for (int i = 0; i < 40; i++) line.Add(Make(i, i * .25, (i + 1) * .25, i * 250, {Note{.time = i * .25f + .02f, .noteTime = i * .25f, .end = Note::Good}}), i);
+    Yes("in order", line.Next() == 40 && !line.Ended() && line.From() == 0 && line.To() == 10);
+    for (auto t : {0.0, .1234, 1.0, 3.7071, 9.98}) { Yes("a pose", line.PoseAt(t, p)); Is("between two", p.head.x, t, .001); }
+    Is("before the first", (line.PoseAt(-5, p), p.head.x), 0);
+    Is("after the last", (line.PoseAt(50, p), p.head.x), 9.983, .01);
+    Is("numbers of then", line.NumbersAt(3.3)->score, 13);
+    Yes("none before the first", !line.NumbersAt(-1));
+    auto notes = 0;
+    line.Notes(1, 2, [&](const Note& n) { notes++; Yes("only those", n.noteTime >= 1 && n.noteTime <= 2); });
+    Is("notes of a second", notes, 5);
+    auto size = line.Size();
+    for (int i = 0; i < 10; i++) line.Drop();
+    Yes("smaller", line.Size() < size && *line.Oldest() == 2.75);
+    Is("what was so before stays", line.NumbersAt(1)->score, 9);
+    while (line.Drop()) {}
+    Yes("the newest stays", line.Any() && line.To() == 10 && !line.Oldest());
+    line.Skip(40, false);
+    line.Add(Make(41, 10.25, 10.5, 0), 0);
+    Yes("a hole", line.Next() == 42 && line.PoseAt(10.1, p));
+    Is("nothing is made up in it", p.head.x, 9.983, .01);
+    line.Skip(42, true);
+    Yes("the last one counts even unread", line.Ended());
+
+    // the long way round is not taken
+    Timeline turn;
+    auto two = Make(0, 0, .01, 0);
+    auto q = std::make_unique<Piece>(*two);
+    q->poses = {{0, {{.qw = 1}, {}, {}}}, {.1f, {{.qw = -1}, {}, {}}}};
+    turn.Add(std::move(q), 0);
+    turn.PoseAt(.05, p);
+    Is("the same turn by its other name", std::abs(p.head.qw), 1);
+
+    for (auto i = 0; i < 4; i++) { auto s = Lane::At(i, 4); Is("all as far away", std::hypot(s.x, s.z), 2.45); }
+    Note n{.time = 5.02f, .noteTime = 5, .end = Note::Good, .color = 1, .lane = 2, .layer = 0, .direction = 1};
+    Yes("not there yet", !Lane::At(n, 4.4, 18, 16, 0));
+    auto b = Lane::At(n, 4.75, 18, 16, 0);
+    Yes("on its way", b && b->what == Block::Arrow && b->side == 1 && !b->faded);
+    Is("at the map's speed", b->z, .65 + .25 * 16);
+    Is("in its lane", b->x, .3);
+    b = Lane::At(n, 5, 18, 16, 0);
+    Is("at its height", b->y, .85);
+    Is("cut downwards", b->turn, 0);
+    b = Lane::At(n, 5.1, 18, 16, 0);
+    Yes("a flash where it was cut", b && b->what == Block::Flash && std::abs(b->z - (.65 - .02 * 16)) < .001);
+    Yes("and gone", !Lane::At(n, 5.2, 18, 16, 0));
+    n.end = Note::Miss;
+    b = Lane::At(n, 5.2, 18, 16, 0);
+    Yes("a missed one goes on", b && b->faded && b->z < -2 && b->size < 1);
+    Is("up is the other way round", *Lane::Turn(0), 180);
+    Yes("a dot has no way", !Lane::Turn(8));
+}
+
+/// The song time that is shown, for a whole song and whatever may happen in it. `server` runs an hour ahead of `now`.
+static void TestPictureClock() {
+    constexpr double Hour = 3600000;
+    struct Player { double to = 0, at = 0, came = 0; bool playing = true, any = false; };
+    struct Show {
+        PictureClock clock;
+        std::vector<Player> players;
+        double now = 1000, last = 0, fastest = 0, slowest = 9;
+        int jumps = 0;
+        explicit Show(int n) : players(n) {}
+        /// A frame of 1/90 s. `sends`: whether a batch of a player's arrives now; the song began at 1000.
+        void Run(double seconds, const std::function<double(int, double)>& closed) {
+            for (auto until = now + seconds * 1000; now < until; now += 1000 / 90.0) {
+                for (size_t i = 0; i < players.size(); i++) {
+                    auto& p = players[i];
+                    // the song time up to which their batches are here, in quarters
+                    auto to = std::floor(closed(static_cast<int>(i), (now - 1000) / 1000) * 4) / 4;
+                    if (to > p.to) { p.to = to; p.at = 1000 + to * 1000 + Hour; p.came = now; p.any = true; }
+                }
+                std::vector<Reach> r;
+                for (auto& p : players) if (p.any) r.push_back({0, p.to, p.at, p.came, p.playing});
+                auto before = clock.Time();
+                clock.Frame(now, now + Hour, r);
+                if (!before || !clock.Time()) continue;
+                auto step = (*clock.Time() - *before) * 90;
+                if (std::abs(step) > 1.5) jumps++;
+                else { fastest = std::max(fastest, step); slowest = std::min(slowest, step); }
+                Yes("never back", step > -.001);
+                auto end = 0.0;
+                for (auto& p : players) end = std::max(end, p.to);
+                Yes("never beyond what is there", *clock.Time() <= end + 1e-9);
+            }
+        }
+        double Behind() const { return (now - 1000) / 1000 - *clock.Time(); }
+        void Fresh() { fastest = 0; slowest = 9; jumps = 0; }
+    };
+    auto live = [](int, double t) { return t - .1; };
+    {
+        Show s(2);
+        s.Run(60, live);
+        Is("ten seconds behind", s.Behind(), 10, .2);
+        Yes("evenly", s.jumps == 0 && s.fastest <= 1.031 && s.slowest >= .969);
+        // the line is gone for eight seconds: nobody sees it
+        s.Fresh();
+        s.Run(8, [](int, double) { return 59.9; });
+        s.Run(20, live);
+        Yes("a gap of 8 seconds is not seen", s.jumps == 0 && s.slowest >= .969 && s.fastest <= 1.031);
+        // one of them is behind: the others go on
+        s.Run(20, [](int i, double t) { return i ? 80 : t - .1; });
+        Is("one who lags holds nobody up", s.Behind(), 10, .2);
+        // one leaves, the other plays to the end at 120
+        s.players[1].playing = false;
+        s.Run(20, [](int i, double t) { return i ? 80 : std::min(120.0, t - .1); });
+        s.players[0].playing = false;
+        s.Run(1, [](int i, double) { return i ? 80 : 120; });
+        Yes("not over before it is shown", !s.clock.Over());
+        s.Run(10, [](int i, double) { return i ? 80 : 120; });
+        Yes("then over, at its end", s.clock.Over() && *s.clock.Time() == 120);
+    }
+    {
+        // gone for longer than there is to show: it stands, and then goes on where it stood
+        Show s(1);
+        s.Run(30, live);
+        s.Run(18, [](int, double) { return 29.9; });
+        Is("stands at the end", *s.clock.Time(), 29.75, .01);
+        s.Run(20, live);
+        Is("and comes to where it should be", s.Behind(), 10, .3);
+    }
+    {
+        // someone who comes late, to a song that is 90 seconds old and comes at 30 seconds of it a second
+        Show s(1);
+        s.now += 90000;
+        s.Run(3, [](int, double t) { return std::min(t, (t - 90) * 30); });
+        Yes("not shown racing by", !s.clock.Time());
+        s.Run(10, live);
+        Yes("begins where it should", s.jumps == 0);
+        Is("late, and ten seconds behind", s.Behind(), 10, .3);
+    }
+    {
+        // somebody stands still for twenty seconds, and says so
+        Show s(1);
+        auto pause = [&](double at) { for (int i = 0; i < 90 * 20; i++) { s.now += 1000 / 90.0; s.players[0].at = s.now + Hour; s.players[0].came = s.now; std::vector<Reach> r{{0, at, s.now + Hour, s.now, true}}; auto was = *s.clock.Time(); s.clock.Frame(s.now, s.now + Hour, r); Yes("a pause shows nothing twice", *s.clock.Time() >= was - 1e-9 && *s.clock.Time() <= at); } };
+        s.Run(30, live);
+        pause(29.75);
+        Yes("and room is kept", *s.clock.Time() < 29.75 - 5);
+    }
+    PictureClock none;
+    none.Frame(0, 0, {});
+    Yes("nobody", !none.Time() && !none.Over());
+    // everything was over before we came
+    PictureClock late;
+    std::vector<Reach> done{{0, 5, 0, 0, false}};
+    for (int i = 0; i < 90 * 6; i++) late.Frame(i * 1000 / 90.0, 0, done);
+    Yes("what is over is shown from its beginning", late.Over());
+}
+
+// ------------------------------------------------------------ other sites
+
+static void TestHosts(const fs::path& temp) {
+    for (auto [typed, want] : {std::pair{"example.org", "example.org"}, {" Example.ORG \n", "example.org"}, {"https://example.org", "example.org"}, {"https://example.org/", "example.org"}, {"example.org:8443", "example.org:8443"},
+                               {"example.org:443", "example.org"}, {"example.org:0443", "example.org"}, {"a-b.example.org", "a-b.example.org"}, {"10.0.0.5:3000", "10.0.0.5:3000"}, {"localhost:3000", "localhost:3000"},
+                               {"[::1]:3000", "[::1]:3000"}, {"[::1]", "[::1]"}, {"localhost:80", "localhost"}, {"BS.treyo.dev", "bs.treyo.dev"}, {"bs.treyo.dev:443", "bs.treyo.dev"}}) {
+        auto got = Sites::Clean(typed);
+        Yes(string("taken: ") + typed + " as " + got.value_or("nothing"), got == string(want));
+        // whatever it is, the address is on that host and no other
+        auto u = Net::Url::From(Sites::AddressOf(*got));
+        Yes("its address", u.HostHeader() == want && u.path == "/mod/ws" && u.tls == !Net::IsHere(u.host));
+    }
+    for (string typed : {string(), string(" "), string("https://"), string("http://example.org"), string("ws://example.org"), string("wss://example.org"), string("https://https://example.org"), string("user@example.org"), string("user:pass@example.org"),
+                         string("example.org/path"), string("example.org//"), string("example.org?x"), string("example.org#x"), string("example.org\\x"), string("example.org:"), string("example.org:0"), string("example.org:65536"), string("example.org:123456"),
+                         string("example.org:80:80"), string("example.org:+80"), string("exa mple.org"), string("example.org\nevil.org"), string("example..org"), string(".example.org"), string("example.org."), string("-a.org"), string("a-.org"), string("a_b.org"),
+                         string("žofie.org"), string("[::2]"), string("[::1"), string("::1"), string("%65xample.org"), string("../results"), string(".."), string("a\0b.org", 7), string(64, 'a') + ".org", [] { string s; for (int i = 0; i < 30; i++) s += "abcdefgh."; return s + "org"; }()})
+        Yes("refused: " + typed, !Sites::Clean(typed));
+    Yes("only this device goes without encryption", Sites::AddressOf("localhost.evil.org") == "wss://localhost.evil.org/mod/ws" && Sites::AddressOf("127.0.0.1.evil.org") == "wss://127.0.0.1.evil.org/mod/ws" && Sites::AddressOf("10.0.0.5") == "wss://10.0.0.5/mod/ws"
+        && Sites::AddressOf("localhost:3000") == "ws://localhost:3000/mod/ws" && Sites::AddressOf("[::1]") == "ws://[::1]/mod/ws");
+    for (auto bad : {"ws://example.org/mod/ws", "http://example.org/x", "ws://user@localhost/", "wss://localhost@example.org/mod/ws", "wss://exam ple.org/", "wss://a.org\\@b.org/", "ftp://a.org/", "wss://"}) {
+        auto refused = false;
+        try { Net::Url::From(bad); } catch (const Net::Error&) { refused = true; }
+        Yes(string("no address of ours: ") + bad, refused);
+    }
+
+    fs::create_directories(temp);
+    std::ofstream(temp / "sites.txt") << "example.org\nhttp://bad.org\n\nEXAMPLE.org\r\nlocalhost:3000\nuser@x.org\nbs.treyo.dev\n";
+    std::ofstream(temp / "site.txt") << "nowhere.org";
+    Pretend game;
+    std::vector<string> made;
+    auto make = [&](const fs::path& dir, const string& server) { made.push_back(dir.string() + " " + server); return std::make_unique<Session>(game, Session::Setup{.dir = dir, .server = server, .mod = {"0.3.0", "quest", "1"}}); };
+    {
+        Sites s(temp, make);
+        Yes("the list as written by hand", s.All() == std::vector<string>{"bs.treyo.dev", "example.org", "localhost:3000"});
+        Yes("a site that is not in the list is not gone to, and ours keeps its files", s.Host() == "bs.treyo.dev" && made.back() == temp.string() + " wss://bs.treyo.dev/mod/ws");
+        std::set<fs::path> folders;
+        for (auto h : {"bs.treyo.dev", "example.org", "example.org:3000", "[::1]", "[::1]:3000", "localhost", "localhost:3000"}) folders.insert(s.Folder(h));
+        Yes("each has its own folder", folders.size() == 7 && s.Folder("example.org:8443") == temp / "sites" / "example.org_8443");
+        Yes("no host", !s.Add("http://x.org") && s.All().size() == 3);
+        Yes("not one that is not there", !s.Use("x.org") && !s.Remove("x.org") && !s.Remove("bs.treyo.dev"));
+        s.Session().Disk().SaveKey("of15_ours");
+        auto moved = 0;
+        s.Moved = [&] { moved++; };
+        Yes("gone to", s.Use("example.org") && !s.CanMove() && !s.Use("localhost:3000"));
+        for (auto from = Clock::Local(); !moved && Clock::Local() - from < 3000; usleep(1000)) s.Tick();
+        Yes("a session of its own", moved == 1 && s.Session().Disk().Key().empty() && s.Session().KeyFor("wss://bs.treyo.dev/mod/ws").empty());
+        s.Session().Disk().SaveKey("of15_theirs");
+        Yes("each key for its own site only", s.Session().KeyFor("wss://example.org/mod/ws") == "of15_theirs" && s.Session().KeyFor("wss://bs.treyo.dev/mod/ws").empty() && s.Session().KeyFor("wss://example.org:1/mod/ws").empty());
+    }
+    Yes("on the disk, each in its place", ReadFile(temp / "device.key") == "of15_ours" && ReadFile(temp / "sites/example.org/device.key") == "of15_theirs" && ReadFile(temp / "site.txt") == "example.org\n" && ReadFile(temp / "sites.txt") == "example.org\nlocalhost:3000\n");
+    {
+        Sites s(temp, make);
+        Yes("still there after a new start", s.Host() == "example.org" && s.Session().Disk().Key() == "of15_theirs");
+    }
+    fs::remove_all(temp);
+
+    // the sound of a map, for whoever watches
+    Yes("a sound's name", Watch::SoundFile(R"({"_songFilename":"song.egg"})") == "song.egg" && Watch::SoundFile(R"({"version":"4.0.0","audio":{"songFilename":"a b.ogg"}})") == "a b.ogg");
+    for (auto bad : {R"({"_songFilename":"../x"})", R"({"_songFilename":"a\\b"})", R"({"_songFilename":7})", "x", R"({"_songFilename":".."})"}) Yes("not a path", Watch::SoundFile(bad).empty());
 }
 
 static void TestReplay(const fs::path& dir) {
@@ -394,9 +837,16 @@ int main(int argc, char** argv) {
     if (!fs::exists(examples)) { std::puts("core: ok, but the protocol's examples are not here"); return 0; }
     TestServerExamples(examples);
     TestGameExamples(examples);
+    TestFeedExamples(examples);
     TestPicture(examples);
+    TestReading(examples);
+    auto times = getenv("DAMAGE");
+    TestDamage(examples, times ? std::atoi(times) : 20000);
+    TestTimeline();
+    TestPictureClock();
     TestReplay(examples);
     TestRecorder();
+    TestHosts(fs::temp_directory_path() / ("onefifteen-sites-" + std::to_string(getpid())));
     TestDisk(fs::temp_directory_path() / ("onefifteen-test-" + std::to_string(getpid())));
     TestStopMap(fs::temp_directory_path() / ("onefifteen-stop-" + std::to_string(getpid())));
     std::puts("core: ok");

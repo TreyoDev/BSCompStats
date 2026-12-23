@@ -21,13 +21,13 @@ namespace OneFifteen::Core {
         std::vector<WatchPlayer> players;
     };
     /// What the stage shows of one player. In the order of WatchNow::players.
-    struct Lane {
-        /// There is a picture of them.
+    struct Shown {
+        /// There is a picture of them at this moment.
         bool any = false;
         Places places;
         std::vector<Block> blocks;
+        /// Their own sabers. None: the map's.
         std::optional<std::pair<Text, Text>> colors;
-        bool leftHanded = false;
     };
 
     /// Somebody else's match, watched: a connection of its own to /mod/watch, and what it brought. PROTOCOL.md, "Viewers". One of these is one
@@ -37,22 +37,26 @@ namespace OneFifteen::Core {
         std::shared_ptr<Inner> inner;
 
     public:
-        static constexpr size_t MostBytes = 40 << 20;
+        /// The name of the song's sound file, from a map's Info.dat of any version. Empty when it does not say, or when it is a path.
+        static Text SoundFile(std::string_view info);
+
+        /// No more than this is kept.
+        static constexpr size_t Room = 40 << 20;
         /// `server`: the session's, with its key. Both are taken now, so that neither can be another site's later.
-        Watch(const Text& server, const Text& key, const Text& matchId, std::vector<int> waits = {1000, 2000, 4000, 5000}, size_t most = MostBytes);
+        Watch(const Text& server, const Text& key, const Text& matchId, std::vector<int> waits = {1000, 2000, 4000, 5000}, size_t room = Room);
         /// At once: nothing is read, kept or said after it.
         ~Watch();
         Watch(const Watch&) = delete;
 
-        /// Goes on to this moment (Clock::Local): once a frame, on the game's thread. `speed`: the map's jump speed, 0 when not known.
-        void Move(double now, float speed = 0);
-        /// The song time that is shown. None: no picture yet.
+        /// Once a frame, on the game's thread: moves the picture's clock on to `now` (Clock::Local) and looks everything up. `speed`: the map's jump speed,
+        /// 0 when it is not known.
+        void Frame(double now, float speed = 0);
+        /// The song time that is shown, and how fast it runs just now. None: no picture yet.
         const std::optional<double>& Time() const;
+        double Rate() const;
         const WatchNow& Now() const;
-        const std::vector<Lane>& Lanes() const;
-        /// Whether the server said that this cannot be watched, and why.
-        MaybeText Error() const;
-        /// What is held, for tests.
-        size_t Bytes() const;
+        const std::vector<Core::Shown>& Shown() const;
+        /// What is held of all players' pictures, in bytes.
+        size_t Held() const;
     };
 }

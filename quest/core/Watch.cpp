@@ -18,36 +18,36 @@ namespace OneFifteen::Core {
     struct Watch::Inner {
         const Text url, key, matchId;
         const std::vector<int> waits;
-        const size_t most;
+        const size_t room;
         Net::Stop stop;
+        Clock clock;
+        // its own thread's
+        bool saidUnreadable = false;
+        int many = 0;
 
         // ---- both threads, with `gate`
         struct Player {
             RunPlayer who;
             Timeline line;
-            std::optional<FeedNumbers> numbers;
-            /// When the last batch came.
-            double came = 0;
+            /// What their game says four times a second, 10 seconds ahead of the picture.
+            std::optional<FeedNumbers> live;
+            bool Playing() const { return who.state == "playing" && !line.Ended(); }
         };
         std::mutex gate;
         std::condition_variable wake;
         std::optional<Run> run;
         std::vector<Player> players;
-        size_t bytes = 0;
-        bool open = false, told = false;
-        MaybeText error;
+        size_t held = 0;
+        bool open = false, wasOpen = false, refused = false;
 
         // ---- the game's thread
-        Playhead head;
-        Text headRun;
-        std::optional<double> time;
-        // when the news began to come at the pace of a song, not all at once
-        double steadyAt = 0, steadyFrom = 0;
-        bool steady = false;
+        PictureClock time;
+        Text timeRun;
+        std::vector<Reach> reach;
         WatchNow now;
-        std::vector<Lane> lanes;
+        std::vector<Core::Shown> shown;
 
-        Inner(Text u, Text k, Text m, std::vector<int> w, size_t b) : url(std::move(u)), key(std::move(k)), matchId(std::move(m)), waits(std::move(w)), most(b) {}
+        Inner(Text u, Text k, Text m, std::vector<int> w, size_t r) : url(std::move(u)), key(std::move(k)), matchId(std::move(m)), waits(std::move(w)), room(r) {}
 
         // ------------------------------------------------------------ its own thread
 
@@ -59,14 +59,15 @@ namespace OneFifteen::Core {
                 auto was = false;
                 try { Talk(was); }
                 catch (const Net::Closed& e) {
-                    // the key may not see that any more: trying again is no use
+                    // trying again is no use
                     if (e.code == 4003) {
+                        Log::Info("Watching ended: the site took back the key");
                         std::lock_guard lock(gate);
-                        error = "This match cannot be watched";
                         open = false;
+                        refused = true;
                         return;
                     }
-                } catch (const std::exception& e) { if (!stop.Is() && !failures) Log::Info("Watching: " + Text(e.what())); }
+                } catch (const std::exception& e) { if (!stop.Is() && !failures) Log::Info("Watching: not connected: " + Text(e.what())); }
                 std::unique_lock lock(gate);
                 open = false;
                 failures = was && Clock::Local() - began > 5000 ? 0 : failures + 1;
@@ -78,22 +79,24 @@ namespace OneFifteen::Core {
 
         void Talk(bool& was) {
             Net::WebSocket socket(url, {{"Authorization", "Bearer " + key}}, SilentMs, stop);
+            // what is here already is not sent again
             std::vector<Have> have;
             {
                 std::lock_guard lock(gate);
-                if (run) for (auto& p : players) if (p.line.Next()) have.push_back({run->id, p.who.id, p.line.Next()});
+                for (auto& p : players) have.push_back({run->id, p.who.id, p.line.Next()});
             }
             socket.Text(WatchMatch(matchId, have), SilentMs, stop);
             was = true;
-            { std::lock_guard lock(gate); open = true; }
+            { std::lock_guard lock(gate); open = wasOpen = true; }
             auto heardAt = Clock::Local(), nextPing = 0.0;
+            auto pings = 0;
             while (!stop.Is()) {
-                auto now = Clock::Local();
-                if (now >= nextPing) {
-                    socket.Text(Write("ping").Put("t", now).Done(), SilentMs, stop);
-                    nextPing = now + PingMs;
+                auto at = Clock::Local();
+                if (at >= nextPing) {
+                    socket.Text(Write("ping").Put("t", at).Done(), SilentMs, stop);
+                    nextPing = at + (pings++ < 5 ? 200 : PingMs);
                 }
-                socket.Wait(static_cast<int>(std::clamp(std::ceil(nextPing - now), 0.0, 1000.0)), stop.signal);
+                socket.Wait(static_cast<int>(std::clamp(std::ceil(nextPing - at), 0.0, 1000.0)), stop.signal);
                 auto any = false;
                 auto more = socket.Read([this](std::string_view t) { Hear(t); }, any, SilentMs, stop, [this](std::span<const uint8_t> b) { Take(b); });
                 if (any) heardAt = Clock::Local();
@@ -104,106 +107,79 @@ namespace OneFifteen::Core {
 
         void Hear(std::string_view text) {
             auto m = FeedMessage::From(text);
-            if (!m) return;
+            if (!m) return Log::Warn("Watching: a message could not be read");
+            if (m->type == "pong") return clock.Pong(m->t, m->time);
+            if (m->type == "error") return Log::Warn("Watching: " + m->message.value_or(""));
             // what is let go of is taken apart after the lock
             std::vector<Player> old;
             std::lock_guard lock(gate);
             if (stop.Is()) return;
             if (m->type == "watching" && m->matchId == matchId) {
-                told = true;
-                error.reset();
-                if (!m->run || !run || run->id != m->run->id) {
-                    old.swap(players);
-                    bytes = 0;
-                }
+                old.swap(players);
+                auto same = m->run && run && run->id == m->run->id;
                 run = std::move(m->run);
+                held = 0;
                 if (!run) return;
                 if (run->players.size() > MostPlayers) run->players.resize(MostPlayers);
-                std::vector<Player> all;
                 for (auto& w : run->players) {
-                    auto i = std::find_if(players.begin(), players.end(), [&](auto& p) { return p.who.id == w.id; });
-                    if (i == players.end()) all.push_back({w});
-                    else {
-                        i->who = w;
-                        all.push_back(std::move(*i));
-                        players.erase(i);
-                    }
+                    Player p{w, {}, {}};
+                    if (same) for (auto& o : old) if (o.who.id == w.id) { p.line = std::move(o.line); p.live = o.live; o.who.id.clear(); break; }
+                    held += p.line.Size();
+                    players.push_back(std::move(p));
                 }
-                for (auto& p : players) bytes -= p.line.Size();
-                players.swap(all);
-                if (old.empty()) old.swap(all);
-            } else if (m->type == "numbers") {
-                if (!run || m->runId != run->id) return;
-                for (auto& n : m->players) for (auto& p : players) if (p.who.id == n.playerId) p.numbers = n;
-            } else if (m->type == "error") {
-                error = m->message.value_or("");
-                Log::Warn("Watching: the server said: " + *error);
-            }
+            } else if (m->type == "numbers" && run && m->runId == run->id)
+                for (auto& n : m->players) for (auto& p : players) if (p.who.id == n.playerId) p.live = n;
         }
 
         /// A batch: read before the lock, so that the game never waits for that.
-        void Take(std::span<const uint8_t> bytesOf) {
-            auto wrapped = Unwrap(bytesOf);
-            auto head = wrapped ? Batch::Head(wrapped->second) : std::nullopt;
-            if (!head) return Log::Warn("Watching: something that is no batch");
-            auto batch = Batch::Read(wrapped->second);
-            std::vector<std::unique_ptr<const Batch>> old;
+        void Take(std::span<const uint8_t> bytes) {
+            // the song so far may come all at once: with a breath now and then the game has its processor
+            if (++many % 64 == 0) std::this_thread::sleep_for(std::chrono::milliseconds(2));
+            auto wrapped = Unwrap(bytes);
+            auto head = wrapped ? Piece::Head(wrapped->second) : nullptr;
+            if (!head) return Unreadable("a batch without a header");
+            auto piece = Piece::Read(wrapped->second);
+            std::vector<std::unique_ptr<const Piece>> old;
             std::lock_guard lock(gate);
-            if (stop.Is() || !run || run->id != head->first) return;
+            if (stop.Is() || !run || run->id != head->runId) return;
             auto p = std::find_if(players.begin(), players.end(), [&](auto& x) { return x.who.id == wrapped->first; });
-            if (p == players.end() || head->second < p->line.Next()) return;
-            // the server sends without holes: whatever this is, asking again is the way out
-            if (head->second > p->line.Next()) throw Net::Error("a piece of the picture is missing");
-            if (!batch) {
-                Log::Warn("Watching: a batch of " + p->who.name + " cannot be read: " + std::to_string(head->second));
-                return p->line.Skip();
+            // (a lower number than the next one is a repeat)
+            if (p == players.end() || head->seq < p->line.Next()) return;
+            if (!piece) {
+                p->line.Skip(head->seq, head->last);
+                return Unreadable("batch " + std::to_string(head->seq) + " of " + p->who.name);
             }
-            p->came = Clock::Local();
-            bytes += batch->Size();
-            p->line.Add(std::move(batch));
-            // too much: what was shown longest ago goes first
-            while (bytes > most) {
+            held += piece->Size();
+            p->line.Add(std::move(piece), Clock::Local());
+            // the oldest goes first: 40 MB are hours, so it was shown long ago
+            while (held > room) {
                 Player* oldest = nullptr;
-                for (auto& x : players) if (x.line.Any() && (!oldest || x.line.Oldest() < oldest->line.Oldest())) oldest = &x;
-                if (!oldest) break;
+                for (auto& x : players) if (x.line.Oldest() && (!oldest || *x.line.Oldest() < *oldest->line.Oldest())) oldest = &x;
+                if (!oldest) return;
                 old.push_back(oldest->line.Drop());
-                bytes -= old.back()->Size();
+                held -= old.back()->Size();
             }
+        }
+
+        void Unreadable(const Text& what) {
+            if (saidUnreadable) return;
+            saidUnreadable = true;
+            Log::Warn("Watching: " + what + " could not be read; more of these will not be told");
         }
 
         // ------------------------------------------------------------ the game's thread
 
-        void Move(double local, float speed) {
+        void Frame(double local, float speed) {
             std::lock_guard lock(gate);
-            auto id = run ? run->id : Text();
-            if (headRun != id) {
-                headRun = id;
-                head = {};
-                steady = false;
-                steadyAt = 0;
-                time.reset();
+            if (auto id = run ? run->id : Text(); timeRun != id) {
+                timeRun = id;
+                time = {};
             }
+            reach.clear();
+            for (auto& p : players) if (p.line.Any()) reach.push_back({p.line.From(), p.line.To(), p.line.At(), p.line.Came(), p.Playing()});
+            time.Frame(local, local + clock.Ahead(), reach);
 
-            // how far the song is. While nothing comes from someone it is taken to go on, for as long as the ten seconds last: so a line that is
-            // gone for a moment is not seen. Someone who stands still says so, and those who are done count only when all are
-            auto newest = -1e9, end = -1e9;
-            auto allDone = true, any = false;
-            for (auto& p : players) allDone &= !p.line.Any() || Done(p, local);
-            for (auto& p : players) {
-                if (!p.line.Any()) continue;
-                any = true;
-                end = std::max(end, p.line.To());
-                auto silent = (local - p.came) / 1000;
-                if (!Done(p, local) || allDone) newest = std::max(newest, p.line.To() + (allDone ? silent : std::min(silent, Playhead::Behind)));
-            }
-            if (any && !steady) {
-                // someone who comes late gets the whole song so far at once: that is not to be seen racing by
-                if (!steadyAt || newest - steadyFrom > 2) { steadyAt = local; steadyFrom = newest; }
-                steady = local - steadyAt > 500;
-            }
-            if (any && steady) time = head.Move(newest, end, local);
-
-            now.runId = id;
+            now.runId = timeRun;
             if (!run) now.map.reset();
             else {
                 if (!now.map) now.map.emplace();
@@ -213,48 +189,42 @@ namespace OneFifteen::Core {
                 now.map->mode = run->mode;
             }
             now.players.resize(players.size());
-            lanes.resize(players.size());
-            auto over = run && (any ? allDone : run->phase == "done"), waiting = any;
-            for (size_t i = 0; i < players.size(); i++) Show(players[i], now.players[i], lanes[i], speed, local, over, waiting);
-            if (!run) over = false;
-            now.status = error ? "Over" : !open && told ? "Reconnecting" : over ? "Over" : !any && run && run->phase == "playing" && Heard() ? "" : !time || waiting ? "Waiting" : "";
+            shown.resize(players.size());
+            auto going = false;
+            for (size_t i = 0; i < players.size(); i++) {
+                Show(players[i], now.players[i], shown[i], speed);
+                going |= now.players[i].playing && !now.players[i].waiting;
+            }
+            auto over = refused || time.Over() || (run && reach.empty() && run->phase == "done");
+            now.status = over ? "Over" : !open && wasOpen ? "Reconnecting" : going ? "" : "Waiting";
         }
 
-        /// Nothing more comes of theirs: they said so, or the server did and it is quiet.
-        bool Done(const Player& p, double local) const {
-            auto& s = p.who.state;
-            return p.line.End() || (local - p.came > Playhead::Behind * 1000 && (run->phase == "done" || s == "lost" || s == "left" || s == "finished"));
-        }
-        bool Heard() const { return std::any_of(players.begin(), players.end(), [](auto& p) { return p.numbers.has_value(); }); }
-
-        /// `over` stays when nothing more is to be seen of this player, `waiting` when nothing goes on with them.
-        void Show(const Player& p, WatchPlayer& w, Lane& lane, float speed, double local, bool& over, bool& waiting) {
+        void Show(const Player& p, WatchPlayer& w, Core::Shown& s, float speed) {
             w.id = p.who.id;
             w.name = p.who.name;
             w.teamId = p.who.teamId;
-            lane.any = false;
-            if (time && p.line.Any()) {
-                auto& line = p.line;
-                auto t = std::min(*time, line.To());
-                auto done = Done(p, local) && *time >= line.To();
-                w.playing = !done;
-                w.waiting = !done && *time >= line.To();
-                over &= done;
-                waiting &= w.waiting || done;
-                auto n = line.NumbersAt(t);
-                Say(w, n.score, n.maxSoFar, n.combo, n.misses, n.failed);
-                lane.any = line.PlacesAt(t, lane.places);
-                line.BlocksAt(t, speed, lane.blocks);
-                if (auto& b = line.Begin()) { lane.colors = b->colors; lane.leftHanded = b->leftHanded; }
-                return;
+            auto& line = p.line;
+            auto& at = time.Time();
+            s.any = false;
+            s.blocks.clear();
+            if (!at || !line.Any()) {
+                // before the picture is there, and for those who have none: the numbers beside it
+                w.playing = p.who.state == "playing";
+                w.waiting = line.Any() || !p.live;
+                return p.live ? Say(w, p.live->score, p.live->maxSoFar, p.live->combo, p.live->misses, p.live->failed) : Say(w, 0, 0, 0, 0, false);
             }
-            lane.blocks.clear();
-            // no picture (yet): the numbers that come beside it
-            w.playing = p.who.state == "playing";
-            w.waiting = p.line.Any() || !p.numbers;
-            if (p.line.Any()) over = false;
-            if (auto& n = p.numbers) Say(w, n->score, n->maxSoFar, n->combo, n->misses, n->failed);
-            else Say(w, 0, 0, 0, 0, false);
+            // one who is behind the others stands still
+            auto t = std::min(*at, line.To());
+            auto shownAll = *at >= line.To();
+            w.playing = !shownAll || p.Playing();
+            w.waiting = shownAll && p.Playing();
+            auto n = line.NumbersAt(t).value_or(Core::Numbers{});
+            Say(w, n.score, n.maxSoFar, n.combo, n.misses, n.failed);
+            s.any = line.PoseAt(t, s.places);
+            if (auto& b = line.Start()) {
+                s.colors = b->colors;
+                Lane::All(line, t, b->jumpDistance, speed, s.blocks);
+            }
         }
         static void Say(WatchPlayer& w, int64_t score, int64_t most, int combo, int misses, bool failed) {
             w.score = static_cast<int>(std::min<int64_t>(score, INT32_MAX));
@@ -265,10 +235,9 @@ namespace OneFifteen::Core {
         }
     };
 
-    static Text Beside(const Text& server) { return server.substr(0, server.rfind('/') + 1) + "watch"; }
-
-    Watch::Watch(const Text& server, const Text& key, const Text& matchId, std::vector<int> waits, size_t most)
-        : inner(std::make_shared<Inner>(Beside(server), key, matchId, std::move(waits), most)) {
+    Watch::Watch(const Text& server, const Text& key, const Text& matchId, std::vector<int> waits, size_t room)
+        // ".../mod/ws" is where games talk, ".../mod/watch" beside it is for watching
+        : inner(std::make_shared<Inner>(server.substr(0, server.rfind('/') + 1) + "watch", key, matchId, std::move(waits), room)) {
         // looking an address up cannot be broken off, and nobody is to wait for that: the thread is on its own
         std::thread([i = inner] { i->Loop(); }).detach();
     }
@@ -280,15 +249,24 @@ namespace OneFifteen::Core {
             std::lock_guard lock(inner->gate);
             old.swap(inner->players);
             inner->run.reset();
-            inner->bytes = 0;
+            inner->held = 0;
         }
         inner->wake.notify_all();
     }
 
-    void Watch::Move(double now, float speed) { inner->Move(now, speed); }
-    const std::optional<double>& Watch::Time() const { return inner->time; }
+    void Watch::Frame(double now, float speed) { inner->Frame(now, speed); }
+    const std::optional<double>& Watch::Time() const { return inner->time.Time(); }
+    double Watch::Rate() const { return inner->time.Rate(); }
     const WatchNow& Watch::Now() const { return inner->now; }
-    const std::vector<Lane>& Watch::Lanes() const { return inner->lanes; }
-    MaybeText Watch::Error() const { std::lock_guard lock(inner->gate); return inner->error; }
-    size_t Watch::Bytes() const { std::lock_guard lock(inner->gate); return inner->bytes; }
+    const std::vector<Shown>& Watch::Shown() const { return inner->shown; }
+    size_t Watch::Held() const { std::lock_guard lock(inner->gate); return inner->held; }
+
+    Text Watch::SoundFile(std::string_view info) {
+        rapidjson::Document d;
+        if (!Parse(d, info)) return "";
+        Read r(&d);
+        auto name = r["_songFilename"].Text();
+        if (name.empty()) name = r["audio"]["songFilename"].Text();
+        return name == "." || name == ".." || name.find_first_of(std::string_view("/\\\0", 3)) != Text::npos ? "" : name;
+    }
 }

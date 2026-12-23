@@ -11,7 +11,8 @@
 #include <thread>
 
 #include "../core/Log.hpp"
-#include "../core/Session.hpp"
+#include "../core/Sites.hpp"
+#include "../core/Watch.hpp"
 
 using namespace OneFifteen::Core;
 using std::string;
@@ -32,6 +33,113 @@ static double Now() { return std::floor(std::chrono::duration<double, std::milli
 
 template <class T> static void OrNull(Write& w, const char* k, const std::optional<T>& v) { if (v) w.Put(k, *v); else w.Put(k, nullptr); }
 
+static void Put(Write& w, const std::optional<Match>& m) {
+    if (!m) { w.Put("match", nullptr); return; }
+    w.Open("match").Put("id", m->id).Put("name", m->name).Put("state", m->state);
+    OrNull(w, "scheduledAt", m->scheduledAt);
+    w.OpenList("teams");
+    for (auto& t : m->teams) {
+        w.Open(nullptr).Put("id", t.id).Put("name", t.name).Put("color", t.color).Put("color2", t.color2);
+        OrNull(w, "logo", t.logo);
+        w.Put("picture", t.picture);
+        w.Put("wins", t.wins).OpenList("players");
+        for (auto& p : t.players) { w.Open(nullptr).Put("id", p.id).Put("name", p.name); OrNull(w, "avatar", p.avatar); w.Put("picture", p.picture); w.Close(); }
+        w.CloseList().Close();
+    }
+    w.CloseList();
+    OrNull(w, "winnerId", m->winnerId);
+    if (m->turn) { w.Open("turn").Put("teamId", m->turn->teamId).Put("action", m->turn->action); OrNull(w, "waitingForMapId", m->turn->waitingForMapId); w.Close(); }
+    else w.Put("turn", nullptr);
+    w.OpenList("maps");
+    for (auto& x : m->maps) {
+        w.Open(nullptr).Put("id", x.id).Put("hash", x.hash).Put("difficulty", x.difficulty).Put("mode", x.mode).Put("name", x.name);
+        OrNull(w, "artist", x.artist); OrNull(w, "mapper", x.mapper);
+        w.Put("label", x.label);
+        OrNull(w, "category", x.category);
+        w.Put("bpm", x.bpm).Put("duration", x.duration).Put("status", x.status);
+        OrNull(w, "teamId", x.teamId); OrNull(w, "order", x.order);
+        w.Put("played", x.played);
+        OrNull(w, "winnerId", x.winnerId);
+        w.Open("lineups");
+        for (auto& [team, players] : x.lineups) w.Put(team.c_str(), players);
+        w.Close().OpenList("scores");
+        for (auto& c : x.scores) w.Open(nullptr).Put("playerId", c.playerId).Put("teamId", c.teamId).Put("accuracy", c.accuracy).Close();
+        w.CloseList().Close();
+    }
+    w.CloseList().Close();
+}
+
+static void Put(Write& w, const std::optional<Run>& r) {
+    if (!r) { w.Put("run", nullptr); return; }
+    w.Open("run").Put("id", r->id).Put("mapId", r->mapId).Put("hash", r->hash).Put("difficulty", r->difficulty).Put("mode", r->mode).Put("attempt", r->attempt);
+    w.Put("phase", r->phase).Put("mine", r->mine).Put("enter", r->enter);
+    OrNull(w, "startAt", r->startAt);
+    w.Put("noFail", r->noFail).OpenList("players");
+    for (auto& p : r->players) {
+        w.Open(nullptr).Put("id", p.id).Put("name", p.name).Put("teamId", p.teamId).Put("state", p.state).Put("online", p.online);
+        OrNull(w, "percent", p.percent); OrNull(w, "error", p.error);
+        w.Put("waived", p.waived);
+        w.Close();
+    }
+    w.CloseList();
+    OrNull(w, "waitingFor", r->waitingFor);
+    w.Close();
+}
+
+static void Put(Write& w, const char* list, const std::vector<Card>& cards) {
+    w.OpenList(list);
+    for (auto& c : cards) {
+        w.Open(nullptr).Put("id", c.id).Put("name", c.name).Put("state", c.state);
+        OrNull(w, "scheduledAt", c.scheduledAt);
+        w.OpenList("teams");
+        for (auto& t : c.teams) { w.Open(nullptr).Put("id", t.id).Put("name", t.name).Put("color", t.color).Put("color2", t.color2).Put("wins", t.wins); OrNull(w, "picture", t.picture); w.Close(); }
+        w.CloseList();
+        OrNull(w, "winnerId", c.winnerId);
+        w.Put("live", c.live).Put("mine", c.mine).Close();
+    }
+    w.CloseList();
+}
+
+static void Put(Write& w, const char* key, const Tournament& t) {
+    w.Open(key).Put("id", t.id).Put("name", t.name);
+    OrNull(w, "picture", t.picture);
+    w.Put("live", t.live).Put("matches", t.matches).Put("mine", t.mine).Put("manage", t.manage).Put("playable", t.playable).Close();
+}
+
+static void Put(Write& w, const At& at) {
+    w.Open("at").Put("page", at.page);
+    if (!at.id.empty()) w.Put("id", at.id);
+    w.Close();
+}
+
+static void Put(Write& w, const Page& p) {
+    Put(w, p.at);
+    w.Open("page").Put("page", p.page);
+    if (p.page == "home") {
+        w.OpenList("tournaments");
+        for (auto& t : p.tournaments) Put(w, nullptr, t);
+        w.CloseList();
+        Put(w, "live", p.live);
+    } else if (p.page == "tournament") {
+        Put(w, "tournament", *p.tournament);
+        Put(w, "matches", p.matches);
+    } else if (p.page == "match") {
+        w.Open("tournament").Put("id", p.tournament->id).Put("name", p.tournament->name).Close();
+        Put(w, p.match);
+        Put(w, p.run);
+        if (p.manage) {
+            w.Open("manage").Put("after", p.manage->after).OpenList("can");
+            for (auto& c : p.manage->can) {
+                w.Open(nullptr).Put("action", c.action).Put("label", c.label);
+                OrNull(w, "mapId", c.mapId); OrNull(w, "runId", c.runId); OrNull(w, "sure", c.sure);
+                w.Close();
+            }
+            w.CloseList().Close();
+        } else w.Put("manage", nullptr);
+    }
+    w.Close();
+}
+
 static void Put(Write& w, const State& s) {
     w.Open("state").Put("rev", s.rev);
     w.Open("you").Put("id", s.you.id).Put("name", s.you.name);
@@ -39,64 +147,24 @@ static void Put(Write& w, const State& s) {
     w.Close().Put("active", s.active);
     if (s.event) w.Open("event").Put("id", s.event->id).Put("name", s.event->name).Close();
     else w.Put("event", nullptr);
-    if (auto& m = s.match) {
-        w.Open("match").Put("id", m->id).Put("name", m->name).Put("state", m->state);
-        OrNull(w, "scheduledAt", m->scheduledAt);
-        w.OpenList("teams");
-        for (auto& t : m->teams) {
-            w.Open(nullptr).Put("id", t.id).Put("name", t.name).Put("color", t.color).Put("color2", t.color2);
-            OrNull(w, "logo", t.logo);
-            w.Put("picture", t.picture);
-            w.Put("wins", t.wins).OpenList("players");
-            for (auto& p : t.players) { w.Open(nullptr).Put("id", p.id).Put("name", p.name); OrNull(w, "avatar", p.avatar); w.Put("picture", p.picture); w.Close(); }
-            w.CloseList().Close();
-        }
-        w.CloseList();
-        OrNull(w, "winnerId", m->winnerId);
-        if (m->turn) { w.Open("turn").Put("teamId", m->turn->teamId).Put("action", m->turn->action); OrNull(w, "waitingForMapId", m->turn->waitingForMapId); w.Close(); }
-        else w.Put("turn", nullptr);
-        w.OpenList("maps");
-        for (auto& x : m->maps) {
-            w.Open(nullptr).Put("id", x.id).Put("hash", x.hash).Put("difficulty", x.difficulty).Put("mode", x.mode).Put("name", x.name);
-            OrNull(w, "artist", x.artist); OrNull(w, "mapper", x.mapper);
-            w.Put("label", x.label);
-            OrNull(w, "category", x.category);
-            w.Put("bpm", x.bpm).Put("duration", x.duration).Put("status", x.status);
-            OrNull(w, "teamId", x.teamId); OrNull(w, "order", x.order);
-            w.Put("played", x.played);
-            OrNull(w, "winnerId", x.winnerId);
-            w.Open("lineups");
-            for (auto& [team, players] : x.lineups) w.Put(team.c_str(), players);
-            w.Close().OpenList("scores");
-            for (auto& c : x.scores) w.Open(nullptr).Put("playerId", c.playerId).Put("teamId", c.teamId).Put("accuracy", c.accuracy).Close();
-            w.CloseList().Close();
-        }
-        w.CloseList().Close();
-    } else w.Put("match", nullptr);
-    if (auto& r = s.run) {
-        w.Open("run").Put("id", r->id).Put("mapId", r->mapId).Put("hash", r->hash).Put("difficulty", r->difficulty).Put("mode", r->mode).Put("attempt", r->attempt);
-        w.Put("phase", r->phase).Put("mine", r->mine).Put("enter", r->enter);
-        OrNull(w, "startAt", r->startAt);
-        w.Put("noFail", r->noFail).OpenList("players");
-        for (auto& p : r->players) {
-            w.Open(nullptr).Put("id", p.id).Put("name", p.name).Put("teamId", p.teamId).Put("state", p.state).Put("online", p.online);
-            OrNull(w, "percent", p.percent); OrNull(w, "error", p.error);
-            w.Put("waived", p.waived);
-            w.Close();
-        }
-        w.CloseList();
-        OrNull(w, "waitingFor", r->waitingFor);
-        w.Close();
-    } else w.Put("run", nullptr);
+    Put(w, s.match);
+    Put(w, s.run);
     w.Put("stopped", s.stopped).Close();
 }
 
 string Seen(const ServerMessage& m) {
     Write w;
+    if (m.page) {
+        w.Put("ev", "page");
+        Put(w, *m.page);
+        return w.Done();
+    }
     w.Put("ev", "seen").Open("message").Put("type", m.type).Put("linked", m.linked).Put("time", m.time).Put("message", m.message).Put("linkId", m.linkId)
         .Put("secret", m.secret).Put("code", m.code).Put("by", m.by).Put("key", m.key).Put("player", m.player).Put("expiresAt", m.expiresAt)
         .Put("t", m.t).Put("id", m.id).Put("reason", m.reason).Put("counted", m.counted).Put("runId", m.runId);
     OrNull(w, "next", m.next);
+    if (m.type == "done") { w.Put("ok", m.ok); OrNull(w, "error", m.error); }
+    if (m.site) w.Open("site").Put("name", m.site->name).Put("can", m.site->can).Close();
     w.Close();
     if (m.state) Put(w, *m.state);
     else w.Put("state", nullptr);
@@ -114,8 +182,13 @@ struct Pretend : IGame {
     string runId;
 
     bool CanEnter() override { return true; }
-    bool InOtherSong() override { return false; }
-    void Load(const Run&, std::function<void(int)>, std::function<void(MaybeText)> done) override { After(Int("loadMs"), [done] { done({}); }); }
+    bool InOtherSong() override { return settings["other"] == "true"; }
+    /// Whatever else is open is to be gone by now.
+    std::function<bool()> watching = [] { return false; };
+    void Load(const Run& run, std::function<void(int)>, std::function<void(MaybeText)> done) override {
+        Out(Write().Put("ev", "load").Put("runId", run.id).Put("looking", session->LookingAt().has_value()).Put("watching", watching()).Done());
+        After(Int("loadMs"), [done] { done({}); });
+    }
 
     void Enter(const Run& run) override {
         runId = run.id;
@@ -213,10 +286,22 @@ int main(int argc, char** argv) {
     if (auto ca = env("SIM_CA", ""); !ca.empty()) Net::Trust({ca});
 
     Pretend game;
-    Session session(game, {.dir = argv[2], .server = argv[1], .mod = {"0.2.0", "quest", "1.40.8_7379"}, .waits = {50, 50, 100, 200}, .replayWaits = {200, 500, 1000}});
-    game.session = &session;
-    session.SetAccount({env("SIM_ID", "1"), env("SIM_NAME", "x")});
-    session.Heard = [](const ServerMessage& m) { Out(Seen(m)); };
+    Sites sites(argv[2], [&](const std::filesystem::path& dir, const string& server) {
+        return std::make_unique<Session>(game, Session::Setup{.dir = dir, .server = server, .mod = {"0.3.0", "quest", "1.40.8_7379"}, .waits = {50, 50, 100, 200}, .replayWaits = {200, 500, 1000}, .actMs = std::atof(env("SIM_ACT_MS", "8000").c_str())});
+    }, argv[1]);
+    std::unique_ptr<Watch> watch;
+    game.watching = [&] { return watch != nullptr; };
+    auto take = [&] {
+        auto& s = sites.Session();
+        game.session = &s;
+        s.SetAccount({env("SIM_ID", "1"), env("SIM_NAME", "x")});
+        s.Heard = [](const ServerMessage& m) { Out(Seen(m)); };
+        s.Closing = [&] { watch.reset(); Out(Write().Put("ev", "closing").Done()); };
+        s.Start();
+        Out(Write().Put("ev", "site").Put("host", sites.Host()).Done());
+    };
+    sites.Moved = take;
+    sites.Removed = [](const MaybeText& why) { Out(Write().Put("ev", "removed").Put("why", why).Done()); };
 
     std::mutex gate;
     std::deque<string> commands;
@@ -225,29 +310,63 @@ int main(int argc, char** argv) {
         _exit(0);
     }).detach();
 
-    session.Start();
-    string unsent, key = "?";
+    take();
+    string unsent, key = "?", shown, act;
     while (true) {
         std::deque<string> now;
         { std::lock_guard lock(gate); now.swap(commands); }
         for (auto& c : now) {
+            auto& session = sites.Session();
             auto a = c.find(' '), b = a == string::npos ? a : c.find(' ', a + 1);
-            auto word = c.substr(0, a);
-            if (word == "set" && b != string::npos) settings[c.substr(a + 1, b - a - 1)] = c.substr(b + 1);
+            auto word = c.substr(0, a), one = a == string::npos ? "" : c.substr(a + 1, b == string::npos ? b : b - a - 1), two = b == string::npos ? "" : c.substr(b + 1);
+            if (word == "set" && b != string::npos) settings[one] = two;
             else if (word == "drop") session.Line().Again();
             else if (word == "away") session.Line().Stop();
             else if (word == "back") session.Start();
             else if (word == "stepout") session.StepOut();
             else if (word == "stepin") session.StepIn();
+            else if (word == "unlink") session.Unlink();
             else if (word == "raw" && a != string::npos) session.Line().Say(c.substr(a + 1));
+            // look home, look tournament <id>, look match <id>, look nothing
+            else if (word == "look") Out(Write().Put("ev", "look").Put("ok", session.Look(one == "nothing" ? std::nullopt : std::optional(At{one, two}))).Done());
+            // act <action> [mapId or runId]: what the page offers
+            else if (word == "act") {
+                auto ok = false;
+                if (auto page = session.Page(); page && page->manage)
+                    for (auto& x : page->manage->can) if (x.action == one && (two.empty() || x.mapId == two || x.runId == two)) { ok = session.Act(*page, x); break; }
+                Out(Write().Put("ev", "pressed").Put("ok", ok).Done());
+            } else if (word == "add") Out(Write().Put("ev", "added").Put("ok", sites.Add(one)).Done());
+            else if (word == "use") Out(Write().Put("ev", "used").Put("ok", sites.Use(one)).Done());
+            else if (word == "remove") Out(Write().Put("ev", "removing").Put("ok", sites.Remove(one)).Done());
+            else if (word == "watch") { if (session.Can("watch") && !session.Busy()) watch = std::make_unique<Watch>(session.Server(), session.KeyFor(session.Server()), one, std::vector{50, 50, 100, 200}); }
+            else if (word == "unwatch") watch.reset();
         }
-        session.Tick();
+        auto& session = sites.Session();
+        sites.Tick();
         game.Frame();
         std::vector<Timer> due;
         std::erase_if(timers, [&, at = Clock::Local()](Timer& t) { if (t.at > at) return false; due.push_back(t); return true; });
         std::sort(due.begin(), due.end(), [](auto& a, auto& b) { return a.at < b.at; });
         for (auto& t : due) t.what();
+        if (&session != &sites.Session()) continue;
 
+        if (watch) {
+            watch->Frame(Clock::Local());
+            auto& n = watch->Now();
+            Write w;
+            w.Put("ev", "watch").Put("status", n.status).Put("runId", n.runId).Put("held", static_cast<int64_t>(watch->Held())).OpenList("players");
+            for (size_t i = 0; i < n.players.size(); i++) {
+                auto& p = n.players[i];
+                w.Open(nullptr).Put("id", p.id).Put("playing", p.playing).Put("waiting", p.waiting).Put("failed", p.failed).Put("accuracy", p.accuracy).Put("score", p.score).Put("combo", p.combo).Put("misses", p.misses)
+                    .Put("any", watch->Shown()[i].any).Close();
+            }
+            w.CloseList();
+            // the time is news only together with something else
+            auto text = w.Done();
+            if (text != shown) { shown = text; Out(text.substr(0, text.size() - 1) + ",\"time\":" + (watch->Time() ? std::to_string(*watch->Time()) : "null") + ",\"at\":" + std::to_string(Now()) + "}"); }
+        }
+        auto acting = Write().Put("ev", "acting").Put("on", session.Acting()).Put("error", session.ActError()).Done();
+        if (acting != act) Out(act = acting);
         auto list = session.Disk().Unsent();
         string ids, all;
         for (auto& r : list) { ids += r.id + ","; all += (all.empty() ? "" : ",") + r.Json(); }

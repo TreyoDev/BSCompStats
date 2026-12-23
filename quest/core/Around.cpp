@@ -2,6 +2,8 @@
 
 #include <algorithm>
 
+#include "Log.hpp"
+
 namespace OneFifteen::Core {
     Around::Around(Sites& s, std::function<void(const Text&)> w, std::function<void()> u) : sites(s), watch(std::move(w)), unwatch(std::move(u)) {
         Take();
@@ -13,7 +15,8 @@ namespace OneFifteen::Core {
 
     void Around::Close() {
         now = {};
-        unwatch();
+        // a fault of the watcher's does not keep the page open
+        try { unwatch(); } catch (const std::exception& e) { Log::Warn("The watching did not end well: " + Text(e.what())); }
         sites.Session().Look({});
         Changed();
     }
