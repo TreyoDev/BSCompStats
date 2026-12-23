@@ -113,7 +113,7 @@ namespace OneFifteen
         public string actError;
         /// <summary>Whether the player's logs are sent: "on", "off", "ask" (never answered), or null: this site takes none.</summary>
         public string logs;
-        /// <summary>Whether the others are shown beside the player while they play: "on", "off", or null: this site cannot.</summary>
+        /// <summary>Whether the others are shown beside the player while they play: "off", "scores", "lanes", or null: this site cannot.</summary>
         public string beside;
         /// <summary>The question is on the left: asked for, or once by itself.</summary>
         public bool AskLogs => logs != null && (open.log || (logs == "ask" && linked && tooOld == null && state?.you != null && !busy && !open.sites));

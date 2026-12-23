@@ -158,7 +158,7 @@ namespace OneFifteen
         public void Trust() => Around.Trust();
         public void AskLogs() => Around.AskLogs();
         public void Logs(bool on) => Around.Logs(on);
-        public void Beside() { Neighbours.On = !Neighbours.On; Plugin.Log.Info("The others beside this player: " + (Neighbours.On ? "on" : "off")); Show(); }
+        public void Beside() { Neighbours.Shown = Core.Beside.Next(Neighbours.Shown); Plugin.Log.Info("The others beside this player: " + Core.Beside.Word(Neighbours.Shown)); Show(); }
 
         /// <summary>The game looks at showBackButton only before it makes the screens, so its arrow is there by now and has to be taken away.</summary>
         void NoBackArrow()
@@ -210,7 +210,7 @@ namespace OneFifteen
                     linked = s.Linked, connected = s.Connected, steppedOut = s.SteppedOut, tooOld = s.TooOld, code = s.Code, askedBy = s.AskedBy, state = s.State, news = latest,
                     site = s.Site, host = host.Sites.Host, sites = host.Sites.All, removing = host.Sites.Removing, busy = s.Busy, open = open, page = s.Page, acting = s.Acting, actError = s.ActError,
                     logs = s.Logs == null || !s.Can("logs") ? null : s.Logs.Choice ?? "ask",
-                    beside = !s.Can("beside") ? null : Neighbours.On ? "on" : "off",
+                    beside = !s.Can("beside") ? null : Core.Beside.Word(Neighbours.Shown),
                     watch = open.watching ? host.Watcher.Now : null, sound = host.Watcher.Sound,
                 };
                 if (v.Same(shown)) return;

@@ -41,6 +41,8 @@ export class FakeGame {
   songs: Song[] = [];
   fresh = true;
   songMs = 400;
+  /** Its scores at every tenth of a second of the song, as mods since 0.1.3 do. Else with each batch. */
+  tenths = false;
   loadMs = 10;
   /** From being told to go in, to standing before the first note. */
   enterMs = 10;
@@ -253,8 +255,21 @@ export class FakeGame {
       }
       from = to;
       this.sendPicture();
-      this.say({ type: 'live', runId: song.runId, songTime: to, score: numbers.score, maxSoFar: numbers.maxSoFar, combo: numbers.combo, misses: numbers.misses });
+      if (!this.tenths) this.say({ type: 'live', runId: song.runId, songTime: to, score: numbers.score, maxSoFar: numbers.maxSoFar, combo: numbers.combo, misses: numbers.misses });
     };
+    let slot = -1, at10 = 0, seen = { score: 0, maxSoFar: 0, combo: 0, misses: 0 };
+    const tenth = () => this.after(4, () => {
+      if (this.song !== song) return;
+      const t = (Date.now() - song.began!) / 1000, now = Math.floor(t * 10);
+      if (now !== slot) {
+        slot = now;
+        if (real) while (at10 < real.numbers.length && real.numbers[at10]!.time <= t) { const { score, maxSoFar, combo, misses } = real.numbers[at10++]!; seen = { score, maxSoFar, combo, misses }; }
+        else seen = { score: slot * 115, maxSoFar: slot * 115 + 1, combo: slot, misses: 0 };
+        this.say({ type: 'live', runId: song.runId, songTime: t, ...seen });
+      }
+      tenth();
+    });
+    if (this.tenths) tenth();
     const next = () => this.after(this.batchMs, () => { if (this.song === song) { close(null); next(); } });
     next();
     this.closePicture = (how) => close({ end: how });

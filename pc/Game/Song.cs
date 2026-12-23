@@ -29,6 +29,7 @@ namespace OneFifteen
         int combo, pauses, bombs, walls;
         float menuHeld;
         float nextLive;
+        int liveSlot = -1;
 
         IScoreController score;
         AudioTimeSyncController audio;
@@ -144,7 +145,7 @@ namespace OneFifteen
         /// <summary>The others beside them, when they have asked for that. Whatever is wrong with it, the song is as without.</summary>
         void Others()
         {
-            if (!Neighbours.On || !session.Can("beside")) return;
+            if (Neighbours.Shown == Beside.Shown.Off || !session.Can("beside")) return;
             try
             {
                 var s = session;
@@ -153,8 +154,8 @@ namespace OneFifteen
                 guard = new Beside.Guard(XRDevice.refreshRate);
                 neighbours = Neighbours.Make(s.State?.run ?? run, s.State?.match, s.State?.you?.id, s.Server, () => key, game.Resolve<ColorScheme>(), game.Resolve<IReadonlyBeatmapData>(),
                     level?.noteJumpMovementSpeed ?? 0, game.Resolve<IVariableMovementDataProvider>().jumpDistance);
-                if (neighbours != null) with = " with the others beside";
-                Plugin.Log.Info(neighbours == null ? "Nobody else to show beside this player" : "The others are shown beside this player");
+                if (neighbours != null) with = Neighbours.Shown == Beside.Shown.Scores ? " with the others' scores" : " with the others beside";
+                Plugin.Log.Info(neighbours == null ? "Nobody else to show beside this player" : "The others are shown to this player: " + Beside.Word(Neighbours.Shown));
             }
             catch (Exception e) { Plugin.Log.Error("The others are not shown: " + e); Alone(); }
         }
@@ -185,7 +186,11 @@ namespace OneFifteen
                 menuHeld = vr.GetMenuButton() ? menuHeld + Time.unscaledDeltaTime : 0;
                 if (menuHeld > 2) { menuHeld = 0; session.StepOut(); }
             }
-            if (!begun || over || audio == null || Time.unscaledTime < nextLive) return;
+            if (!begun || over || audio == null) return;
+            // at the same moments of the song in every game, so that nobody's score is set against another moment of somebody else's
+            var slot = Beside.Together.Slot(audio.songTime);
+            if (slot == liveSlot && Time.unscaledTime < nextLive) return;
+            liveSlot = slot;
             nextLive = Time.unscaledTime + 0.25f;
             neighbours?.Mine(audio.songTime, score.multipliedScore, score.immediateMaxPossibleMultipliedScore, misses, Failed);
             session.Live(new Live
@@ -304,7 +309,7 @@ namespace OneFifteen
             smooth.Add(Time.unscaledDeltaTime * 1000, t);
             if (neighbours != null && guard.Slow(Time.unscaledDeltaTime * 1000))
             {
-                with = " with the others beside until " + (int)t + " s";
+                with += " until " + (int)t + " s";
                 Alone();
                 Plugin.Log.Warn("The headset did not keep up: the others are not shown any more in this song");
             }

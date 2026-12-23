@@ -16,6 +16,7 @@ static class BesideTests
         Tests.Is(Ranks(P("a", 10), P("b", 90, waiting: true), P("b", 5)) == "1 0 2", "who is not known has none and takes none");
         Tests.Is(Ranks(P("a", 10), P("b", 0, waiting: true)) == "0 0", "alone is not first");
         Tests.Is(Ranks(P("a", 100, true), P("b", 60)) == "2 1", "No Fail halves it");
+        Tests.Is(string.Join(" ", new[] { Beside.Shown.Off, Beside.Shown.Scores, Beside.Shown.Lanes }.Select(s => Beside.Word(s) + ">" + Beside.Word(Beside.Next(s)))) == "off>scores scores>lanes lanes>off", "the button goes off, scores, lanes, off");
         Tests.Is(Ranks(P("a", 0), P("b", 0)) == "0 0" && Ranks(P("a", 0), P("b", 5)) == "2 1", "nobody is first before anybody has hit anything");
         // 90 a second: when a guard lets go, in seconds, of a song whose frames take `ms` from second 20 on for so many seconds
         double Lets(double rate, double before, double ms, double seconds)
@@ -48,6 +49,27 @@ static class BesideTests
         Tests.Is(!past.At(1, o), "so long ago that it is not kept");
         past.Clear();
         Tests.Is(!past.At(9999, o), "from the beginning again");
+        // everybody's scores of one moment
+        double none = double.NaN;
+        string Steps(params (double own, double[] others)[] all) { var g = new Beside.Together(); return string.Join(" ", all.Select(a => (g.Step(a.own, a.others) ? "" : "=") + g.At)); }
+        Tests.Is(Beside.Together.Slot(0.3) == 3 && Beside.Together.Slot(1.1) == 11 && Beside.Together.Slot(0.299) == 2 && Beside.Together.Slot(-0.05) == -1, "moments");
+        Tests.Is(Steps((5.0, new[] { 4.9, 4.8 }), (5.1, new[] { 4.9, 4.9 }), (5.2, new[] { 5.0, 4.9 })) == "48 49 =49", "the newest that everybody's are known of");
+        Tests.Is(Steps((5.0, new[] { 4.8, 3.6 }), (5.2, new[] { 5.0, 3.6 }), (5.3, new[] { 5.1, 4.9 }), (5.4, new[] { 5.2, 5.2 })) == "36 50 =50 52", "who is far behind is not waited for, and it never goes back");
+        Tests.Is(Steps((5.0, new[] { none, none }), (5.1, new[] { none, 4.9 }), (none, new[] { 9.0 })) == "50 =50 =50", "nobody known");
+        var tg = new Beside.Together();
+        tg.Step(5, new[] { 4.9 });
+        Tests.Is(tg.Has(4.9, true) && !tg.Has(4.8, true) && tg.Has(3, false) && !tg.Has(none, false), "whose are known, and who has ended");
+        var fast = new Beside.Past();
+        Tests.Is(double.IsNaN(fast.Newest), "none told yet");
+        for (var i = 0; i < 100; i++) fast.Add(i * 0.1 + 0.007, i, 100, 0, false);
+        var same = true;
+        for (var i = 0; i < 100; i++) same &= fast.At(Beside.Together.End(i), o) && o.score == i;
+        Tests.Is(same && Beside.Together.Slot(fast.Newest) == 99, "each moment gives what was told in it");
+        var late = new Beside.Late();
+        Tests.Is(late.Tell() == "never shown", "nothing to tell of");
+        for (var i = 0; i < 200; i++) { late.Known(i, i * 100); late.Known(i, i * 100 + 50); if (i >= 2) late.Showed(i - 1, (i - 1) * 100 + (i % 10 == 0 ? 155 : 95)); }
+        late.Showed(3, 99999);
+        Tests.Is(late.Tell() == "shown 198 times, half within 100 ms, 95 of 100 within 160 ms", "how late: " + late.Tell());
         var r = Beside.Rehearsal(new RunPlayer { id = "a1" });
         var some = new Note[64];
         Tests.Is(r.Line.Start != null && r.Line.Notes(0, 2, some) == 24 && some.Take(24).Select(n => n.end).Distinct().Count() == 4 && r.Line.Reach(out _, out var to, out _, out _) && to == 2, "the rehearsal has all there is");

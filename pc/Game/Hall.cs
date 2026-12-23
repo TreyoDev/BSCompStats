@@ -100,6 +100,8 @@ namespace OneFifteen
         int? led;
         /// <summary>The player's own lane, which the game draws: only the sign is over it. -1: there is none.</summary>
         int own = -1;
+        /// <summary>Only the signs, closer together and in the middle.</summary>
+        bool bare;
         Func<double> clock;
         Func<Watched, double> time;
         float speed, distance;
@@ -112,19 +114,20 @@ namespace OneFifteen
         /// <param name="colors">The map's own, left and right.</param>
         /// <param name="places">Where each lane is, from left to right. Null: side by side around the middle.</param>
         /// <param name="own">Which of them is the player's own, when they play: then the signs are far away, over what comes at them.</param>
-        public static Hall Make(Watched[] players, Side[] sides, Color[] colors, IReadonlyBeatmapData map, float speed, float distance, Func<double> clock, Func<Watched, double> time, float[] places = null, int own = -1)
+        /// <param name="bare">Only the signs: no lanes, and nobody in them.</param>
+        public static Hall Make(Watched[] players, Side[] sides, Color[] colors, IReadonlyBeatmapData map, float speed, float distance, Func<double> clock, Func<Watched, double> time, float[] places = null, int own = -1, bool bare = false)
         {
             var h = new GameObject("One Fifteen hall").AddComponent<Hall>();
-            h.clock = clock; h.time = time; h.speed = speed; h.distance = distance; h.own = own; h.sides = sides;
-            h.Models();
+            h.clock = clock; h.time = time; h.speed = speed; h.distance = distance; h.own = own; h.sides = sides; h.bare = bare;
+            if (!bare) h.Models();
             // (they are the game's own, and in a song of the player's own they are for their cuts)
             if (own >= 0) h.sparks = null;
-            h.walls = map.GetBeatmapDataItems<ObstacleData>(0).ToArray();
+            if (!bare) h.walls = map.GetBeatmapDataItems<ObstacleData>(0).ToArray();
             var n = Math.Min(players.Length, Lane.Most);
             h.rows = players.Take(n).Select((p, i) =>
             {
                 var side = sides?.FirstOrDefault(s => s.Team.id == p.Who.teamId);
-                return new Row { who = p, at = Matrix4x4.Translate(new Vector3(places == null ? Lane.FullX(i, n) : places[i], 0, own < 0 ? 0 : Ahead)), team = side?.Line ?? Look.Muted, colors = colors, map = colors };
+                return new Row { who = p, at = Matrix4x4.Translate(new Vector3(bare ? (i - (n - 1) / 2f) * h.SignSize * SignWide * 0.02f : places == null ? Lane.FullX(i, n) : places[i], 0, own < 0 ? 0 : Ahead)), team = side?.Line ?? Look.Muted, colors = colors, map = colors };
             }).ToArray();
             for (var i = 0; i < n; i++) h.Sign(h.rows[i], sides?.FirstOrDefault(s => s.Team.id == players[i].Who.teamId)?.Name ?? Look.Ink);
             if (sides != null) h.Banner(n);
@@ -200,7 +203,8 @@ namespace OneFifteen
 
         // ------------------------------------------------------------ names
 
-        const float SignSize = 2.4f;
+        float SignSize => bare ? 1.8f : 2.4f;
+        const float SignWide = 74;
         /// <summary>The others stand this much further on than the player: level with them only their blocks would be seen without turning around.</summary>
         const float Ahead = 2.5f;
         // over the blocks (and where many have a clock), and far away when somebody plays: the eyes stay where they are
@@ -240,7 +244,7 @@ namespace OneFifteen
         void Banner(int n)
         {
             var middle = (rows[0].at.m03 + rows[n - 1].at.m03) / 2;
-            banner = Board(new Vector2(150, 22), new Vector3(middle, 0, 0) + SignAt + new Vector3(0, own < 0 ? 1.6f : 1.4f, 0));
+            banner = Board(new Vector2(150, 22), new Vector3(middle, 0, 0) + SignAt + new Vector3(0, own < 0 ? 1.6f : bare ? 1.05f : 1.4f, 0));
             lead = Text(banner, 0, 0, 150, 14, Look.Ink);
         }
 
@@ -311,7 +315,7 @@ namespace OneFifteen
                 {
                     var on = Only < 0 || Only == i;
                     if (rows[i].sign.gameObject.activeSelf != (on && Inside != i)) rows[i].sign.gameObject.SetActive(on && Inside != i);
-                    if (on && i != own) Draw(rows[i], double.IsNaN(now) ? now : time(rows[i].who), Inside == i);
+                    if (on && i != own && !bare) Draw(rows[i], double.IsNaN(now) ? now : time(rows[i].who), Inside == i);
                 }
             }
             catch (Exception e)

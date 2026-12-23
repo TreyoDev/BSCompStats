@@ -23,7 +23,8 @@ static class Sim
     {
         public Session session;
         int number;
-        double began, nextLive;
+        double began;
+        int liveSlot = -1;
         Recorder recorder;
         int notes;
         public bool CanEnter => true;
@@ -70,9 +71,9 @@ static class Sim
         {
             if (began == 0 || recorder == null) return;
             var t = (float)((Clock.Local - began) / 1000);
-            if (Clock.Local >= nextLive)
+            if (Beside.Together.Slot(t) is int slot && slot != liveSlot)
             {
-                nextLive = Clock.Local + 250;
+                liveSlot = slot;
                 session.Live(new Live { songTime = Math.Round(t, 3), score = notes * 115, maxSoFar = notes * 115, combo = notes, health = 1 });
             }
             if (!recorder.Drawn(t)) return;

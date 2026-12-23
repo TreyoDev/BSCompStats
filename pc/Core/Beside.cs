@@ -46,13 +46,19 @@ namespace OneFifteen.Core
     }
 
     /// <summary>
-    /// The others of the player's own run beside them while they play. Off until the player turns it on. The song knows nothing of it: it is made before
+    /// The others of the player's own run beside them while they play. Their scores unless the player wants more or nothing. The song knows nothing of it: it is made before
     /// the first moment, everything that comes is read on other threads, and when it is lost the song is as without it.
     /// </summary>
     public sealed class Beside
     {
         /// <summary>Cuts are known once the swing is over, and blocks have to be known while they still come.</summary>
         public const double Behind = 2;
+
+        /// <summary>What a player has asked for. Kept as these numbers. Scores: only how everybody stands, over the player's own lane, and nothing else is drawn.</summary>
+        public enum Shown { Off = 0, Lanes = 1, Scores = 2 }
+        /// <summary>What the button does: from the least to the most, and around.</summary>
+        public static Shown Next(Shown s) => s == Shown.Off ? Shown.Scores : s == Shown.Scores ? Shown.Lanes : Shown.Off;
+        public static string Word(Shown s) => s == Shown.Lanes ? "lanes" : s == Shown.Scores ? "scores" : "off";
 
         /// <summary>Lets go of the others when the headset does not keep up: for two seconds in a row less than 85 of 100 frames came. Not in the first seconds, where the game itself is uneven.</summary>
         public sealed class Guard
@@ -81,19 +87,21 @@ namespace OneFifteen.Core
         /// <summary>The player's own numbers so far, for the moment the others are at. Room for them is made before the song.</summary>
         public sealed class Past
         {
+            // (told on the connection's thread, looked at on the game's)
             struct One { public double time; public int score, most, misses; public bool failed; }
             readonly One[] all = new One[4096];
             int n;
             public void Add(double time, int score, int most, int misses, bool failed)
             {
-                all[n % all.Length] = new One { time = time, score = score, most = most, misses = misses, failed = failed };
-                n++;
+                lock (all) all[n++ % all.Length] = new One { time = time, score = score, most = most, misses = misses, failed = failed };
             }
-            public void Clear() => n = 0;
+            public void Clear() { lock (all) n = 0; }
+            /// <summary>The newest moment told. NaN: none yet.</summary>
+            public double Newest { get { lock (all) return n == 0 ? double.NaN : all[(n - 1) % all.Length].time; } }
             /// <summary>The last known at that moment. False: it is before all of them.</summary>
             public bool At(double time, WatchPlayer to)
             {
-                for (var i = n - 1; i >= 0 && i > n - all.Length; i--)
+                lock (all) for (var i = n - 1; i >= 0 && i > n - all.Length; i--)
                 {
                     ref var o = ref all[i % all.Length];
                     if (o.time > time) continue;
@@ -103,6 +111,53 @@ namespace OneFifteen.Core
                 }
                 return false;
             }
+        }
+
+        /// <summary>
+        /// Which moment to show when only the scores are: the newest that everybody's are known of. Every game tells its own at the same moments of the song, ten in a
+        /// second, so nobody's are ever set against another moment of somebody else's. Who is further behind than Patience is not waited for, and comes back once they have
+        /// caught up. It never goes back.
+        /// </summary>
+        public sealed class Together
+        {
+            public const int PerSecond = 10;
+            public const double Patience = 1.5;
+            /// <summary>The moment a song time belongs to.</summary>
+            public static int Slot(double time) => (int)Math.Floor(time * PerSecond + 1e-6);
+            /// <summary>The end of a moment: what was told last before this is of it.</summary>
+            public static double End(int slot) => (slot + 1 - 1e-5) / PerSecond;
+
+            /// <summary>-1: none yet.</summary>
+            public int At { get; private set; } = -1;
+            /// <summary>With the player's own newest and that of each other who still plays (NaN: nothing yet, or they do not play). True: it has gone on.</summary>
+            public bool Step(double own, IReadOnlyList<double> others)
+            {
+                if (double.IsNaN(own)) return false;
+                var to = Slot(own);
+                for (var i = 0; i < others.Count; i++) if (others[i] >= own - Patience) to = Math.Min(to, Slot(others[i]));
+                if (to <= At) return false;
+                At = to;
+                return true;
+            }
+            /// <summary>Whether theirs of this moment are known. Who does not play any more stands where they ended.</summary>
+            public bool Has(double newest, bool playing) => !double.IsNaN(newest) && (!playing || Slot(newest) >= At);
+        }
+
+        /// <summary>For the log: how long after the player's own game knew a moment everybody's scores of it were shown.</summary>
+        public sealed class Late
+        {
+            readonly double[] known = new double[64];
+            readonly int[] of = Enumerable.Repeat(-1, 64).ToArray(), tens = new int[200];
+            int n;
+            public void Known(int slot, double ms) { if (slot < 0 || of[slot % 64] == slot) return; of[slot % 64] = slot; known[slot % 64] = ms; }
+            public void Showed(int slot, double ms)
+            {
+                if (slot < 0 || of[slot % 64] != slot) return;
+                tens[(int)Math.Max(0, Math.Min(tens.Length - 1, (ms - known[slot % 64]) / 10))]++;
+                n++;
+            }
+            int Under(double part) { int sum = 0, i = 0; while (i < tens.Length - 1 && (sum += tens[i]) < n * part) i++; return (i + 1) * 10; }
+            public string Tell() => n == 0 ? "never shown" : "shown " + n + " times, half within " + Under(0.5) + " ms, 95 of 100 within " + Under(0.95) + " ms";
         }
 
         /// <summary>

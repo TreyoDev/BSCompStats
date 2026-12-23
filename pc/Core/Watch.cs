@@ -17,8 +17,10 @@ namespace OneFifteen.Core
         public readonly Timeline Line;
         /// <summary>What their game says four times a second, 10 seconds ahead of the picture. Null: nothing yet.</summary>
         public volatile FeedNumbers Live;
+        /// <summary>All of those so far, when only they are asked for.</summary>
+        public readonly Beside.Past Told;
         public bool Playing => Who.state == "playing" && !Line.Ended;
-        public Watched(RunPlayer who, Watched before) { Who = who; Line = before?.Line ?? new Timeline(); Live = before?.Live; }
+        public Watched(RunPlayer who, Watched before) { Who = who; Line = before?.Line ?? new Timeline(); Live = before?.Live; Told = before?.Told ?? new Beside.Past(); }
     }
 
     /// <summary>
@@ -45,6 +47,8 @@ namespace OneFifteen.Core
         public double Behind = 10;
         /// <summary>For Beside: the site lets it in while the player is in their song, and says only who else is in that.</summary>
         public bool Beside;
+        /// <summary>Only what everybody's game says of their score, at once, and nothing to draw them with.</summary>
+        public bool ScoresOnly;
         /// <summary>No more than this is kept of all players' pictures, in bytes.</summary>
         public long Room = 40 * 1024 * 1024;
         const int SilentMs = 10000, PingMs = 2000, TextMost = 1024 * 1024;
@@ -146,7 +150,7 @@ namespace OneFifteen.Core
         WatchMessage WatchAgain()
         {
             var s = show;
-            return new WatchMessage { matchId = matchId, have = s.Players.Select(p => new Have { runId = s.Run.id, playerId = p.Who.id, next = p.Line.Next }).ToList() };
+            return new WatchMessage { matchId = matchId, picture = ScoresOnly ? false : (bool?)null, have = s.Players.Select(p => new Have { runId = s.Run.id, playerId = p.Who.id, next = p.Line.Next }).ToList() };
         }
 
         static async Task InTime(Task work)
@@ -211,7 +215,11 @@ namespace OneFifteen.Core
             else if (m.type == "watching") Watching(m);
             else if (m.type == "error") Log.Warn("Watching: " + m.message);
             else if (m.type == "numbers" && show.Run?.id == m.runId && m.runId != null)
-                foreach (var n in m.players) foreach (var p in show.Players) if (p.Who.id == n.playerId) p.Live = n;
+                foreach (var n in m.players) foreach (var p in show.Players) if (p.Who.id == n.playerId)
+                {
+                    p.Live = n;
+                    if (ScoresOnly && !(n.songTime <= p.Told.Newest)) p.Told.Add(n.songTime, n.score, n.maxSoFar, n.misses, n.failed);
+                }
         }
 
         void Watching(FeedMessage m)

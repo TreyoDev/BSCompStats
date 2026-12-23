@@ -16,6 +16,9 @@ const FULL = 256 * 1024;
 /** Batches and numbers stop long before this much is waiting: one that has it reads nothing, and is let go. */
 const UNREAD = 2 * 1024 * 1024;
 
+/** The longest the scores of one player beside another wait for those of the rest, in ms. */
+const SOON = 40;
+
 interface Viewer {
   ws: WebSocket;
   key: string;
@@ -28,6 +31,9 @@ interface Viewer {
   heard: number;
   /** Batches too, not only the numbers. */
   picture: boolean;
+  /** A beside viewer's scores go out by themselves: whose are new since the last, and when they go at the latest. */
+  fresh: Set<string>;
+  soon: NodeJS.Timeout | null;
   matchId: string | null;
   run: Extract<ToViewer, { type: 'watching' }>['run'];
   told: string;
@@ -108,10 +114,10 @@ export class Viewers {
       this.all.delete(old);
       old.ws.close(4001, 'connected again');
     }
-    const v: Viewer = { ws, device: null, beside: false, ...by, picture: true, heard: Date.now(), matchId: null, run: null, told: '', next: new Map(), full: false, checked: Date.now(), queue: Promise.resolve(), waiting: 0 };
+    const v: Viewer = { ws, device: null, beside: false, ...by, picture: true, fresh: new Set(), soon: null, heard: Date.now(), matchId: null, run: null, told: '', next: new Map(), full: false, checked: Date.now(), queue: Promise.resolve(), waiting: 0 };
     this.all.add(v);
     ws.on('error', () => {});
-    ws.on('close', () => this.all.delete(v));
+    ws.on('close', () => { this.all.delete(v); if (v.soon) clearTimeout(v.soon); });
     ws.on('message', (raw, binary) => this.hear(v, binary ? '' : String(raw)));
   }
 
@@ -217,6 +223,20 @@ export class Viewers {
     run.at = Date.now();
     run.news = true;
     run.players.set(playerId, msg);
+    for (const v of this.all) if (v.beside && v.run?.id === msg.runId && v.run.players.some((p) => p.id === playerId)) this.besideNews(v, playerId);
+  }
+
+  /** Scores beside a player, as soon as those of all the others are new: their songs run together, so that is nearly at once. Nobody is waited for longer than SOON. */
+  private besideNews(v: Viewer, playerId: string): void {
+    v.fresh.add(playerId);
+    const go = () => {
+      if (v.soon) clearTimeout(v.soon);
+      v.soon = null;
+      v.fresh.clear();
+      this.sayNumbers(v);
+    };
+    if (v.run!.players.every((p) => p.state !== 'playing' || v.fresh.has(p.id))) go();
+    else v.soon ??= setTimeout(go, SOON);
   }
 
   private sayNumbers(v: Viewer): void {
@@ -234,7 +254,7 @@ export class Viewers {
 
   /** Four times a second. */
   tellNumbers(): void {
-    for (const v of this.all) if (v.run && this.numbers.get(v.run.id)?.news) this.sayNumbers(v);
+    for (const v of this.all) if (!v.beside && v.run && this.numbers.get(v.run.id)?.news) this.sayNumbers(v);
     for (const run of this.numbers.values()) run.news = false;
   }
 

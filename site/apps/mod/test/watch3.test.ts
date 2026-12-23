@@ -112,6 +112,31 @@ describe('a game that watches', () => {
     for (const g of all) expect(g.songs[0]!.ended! - g.songs[0]!.began!).toBeLessThan(2700);
   });
 
+  it('scores beside a player come at once, of one moment, and without any picture', async () => {
+    const v = new Viewer(url(), (await device(erin)).key, matchId, false, true);
+    viewers.push(v);
+    v.connect();
+    await until('in', () => v.watching);
+    const all = await four();
+    for (const g of all) { g.songMs = 3000; g.tenths = true; }
+    const id = await ok(loadMap(mapA, organiser));
+    await loadedBy(id);
+    await ok(startRun(id));
+    await until('done', async () => (await run(id)).phase === 'done');
+    const mine = v.numbers.filter((n) => n.runId === id);
+    const slots = mine.map((n) => n.players.map((p) => Math.floor(p.songTime * 10 + 1e-6)));
+    const whole = slots.filter((s) => s.length === 3 && new Set(s).size === 1);
+    // nearly every tenth of three seconds, once, and those of all three together
+    expect(new Set(whole.map((s) => s[0])).size).toBeGreaterThan(22);
+    expect(mine.length).toBeLessThan(75);
+    expect(mine.flatMap((n) => n.players.map((p) => p.playerId))).not.toContain(erin);
+    expect(v.received).toBe(0);
+    // from the moment of the song to the one it was sent on
+    const began = Math.max(...all.map((g) => g.songs[0]!.began!));
+    const late = mine.filter((_, i) => slots[i]!.length === 3 && new Set(slots[i]).size === 1).map((n) => n.at - began - Math.floor(n.players[0]!.songTime * 10) * 100).sort((a, b) => a - b);
+    expect(late[Math.floor(late.length / 2)]!).toBeLessThan(80);
+  });
+
   it('never takes a place of an overlay', async () => {
     const keys = await Promise.all(Array.from({ length: 101 }, () => device(Cat)));
     const socket = (key: string) => new Promise<{ ws: WebSocket; code: number }>((resolve) => {

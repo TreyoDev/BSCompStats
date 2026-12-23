@@ -69,7 +69,8 @@ is. `link.expired`: ask for a new code. `unlink` is the player's own "Not you?".
 - `waived: true` on one of the run's `players`: an organiser started without them, nobody waits for them any more. Optional: older servers
   leave it out, and then only `waitingFor` tells.
 - `startAt` is set once and never changes. A game never skips ahead to catch up with it.
-- `live` about four times a second while playing. Not saved, not repeated. Sent beside the live picture, not instead of it: it is
+- `live` ten times a second while playing: in the first frame of every tenth of a second of the song, so that all players' are of the same moments (before mod 0.1.3: four times a
+  second, at any moment). Not saved, not repeated. Sent beside the live picture, not instead of it: it is
   there at once, even while the picture is still catching up. `misses` counts bad cuts too.
 - `result` goes out again on every connection until its `ack`. `counted: false` with a `reason` is final too.
 - `score` is before modifiers. No Fail is always on; `failed` says it was needed, `shownScore` is what the results screen said.
@@ -338,9 +339,9 @@ use. 1011 and 1012 (the server restarts), or no code at all: reconnect, with `ha
   or closed with 4002. `picture: false` in `watch`: only `watching` and `numbers`, for a score display.
 - A game that watches holds the picture at least 10 seconds back, and closes this connection before its player's own run loads.
 - **The others beside a player, while they play** (`beside` in `site.can`): the same connection with the header `X-Beside: 1`. It is open to a game in a song and
-  is not closed for one, but gets only the run its own player is in, without that player; `run` is null for any other. Only when the player has turned it on:
-  off until then. A game connects while it is held, before the song begins, and lets go of it when the song is over, before the result goes out. It stays 2 seconds
-  behind. The song never waits for it, and goes on as it is when it is lost.
+  is not closed for one, but gets only the run its own player is in, without that player; `run` is null for any other. Not when the player has turned it off. A game connects while it is held, before the song begins, and lets go of it when the song is over, before the result goes out. With
+  the picture it stays 2 seconds behind. With `picture: false` it gets `numbers` as soon as those of all the others are new, 40 ms after the first at the latest, and shows the newest
+  tenth of a second that everybody's are known of, its own player's too; who is more than 1.5 seconds behind is not waited for. The song never waits for it, and goes on as it is when it is lost.
 - `ping` every 2 seconds, `pong`, 10 seconds of silence and reconnecting: as for games. As for games too, a connection that
   reads nothing while more and more waits for it is ended (a game's at 1 MB, a viewer's at 2 MB).
 - A viewer that reads slowly gets its batches later. It never holds up a game or another viewer: with 256 KB waiting for it, the server
