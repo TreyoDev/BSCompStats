@@ -158,8 +158,8 @@ export function PlayerPicker({
           type="button"
           onClick={() => search()}
           disabled={searching}
-          title={`Find ${initialQuery || 'them'} on ScoreSaber and link the profile, so their ScoreSaber scores and pp count too`}
-          className="inline-flex h-7 items-center rounded-lg px-2 text-xs font-medium leading-none text-faint transition hover:bg-raised hover:text-ink disabled:opacity-50"
+          title={platform === 'scoresaber' ? `Find ${initialQuery || 'them'} on ScoreSaber and link the profile, so their ScoreSaber scores and pp count too` : undefined}
+          className={className || 'inline-flex h-7 items-center rounded-lg px-2 text-xs font-medium leading-none text-faint transition hover:bg-raised hover:text-ink disabled:opacity-50'}
         >
           {searching ? '…' : label}
         </button>

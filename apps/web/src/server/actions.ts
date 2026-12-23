@@ -1269,6 +1269,10 @@ export async function searchScoreSaberCandidates(
   rawQuery: string,
 ): Promise<{ candidates: PlayerCandidate[]; error?: string }> {
   await requireTeamManager(teamId);
+  return findOnScoreSaber(rawQuery, teamId);
+}
+
+async function findOnScoreSaber(rawQuery: string, teamId: string | null): Promise<{ candidates: PlayerCandidate[]; error?: string }> {
   const query = rawQuery.trim();
   if (!query) return { candidates: [], error: 'Enter a ScoreSaber profile link, id, or name.' };
 
@@ -1289,7 +1293,7 @@ export async function searchScoreSaberCandidates(
 
   const ids = found.map((p) => p.id);
   const [onTeam, known] = await Promise.all([
-    prisma.teamMember.findMany({
+    teamId === null ? [] : prisma.teamMember.findMany({
       where: { teamId, player: { OR: [{ scoreSaberId: { in: ids } }, { beatLeaderId: { in: ids } }] } },
       select: { player: { select: { scoreSaberId: true, beatLeaderId: true } } },
     }),
@@ -1367,17 +1371,13 @@ export async function addPlayerFromScoreSaber(teamId: string, scoreSaberId: stri
   return {};
 }
 
-/** Link a rostered player's ScoreSaber from the teams page, to the profile picked from a search. */
-export async function linkScoreSaberToMember(memberId: string, scoreSaberId: string): Promise<{ error?: string }> {
-  const member = await prisma.teamMember.findUnique({ where: { id: memberId }, select: { teamId: true, playerId: true } });
-  if (!member) return { error: 'No such player.' };
-  const actor = await requireTeamManager(member.teamId);
-
+/** Puts a ScoreSaber profile on a player, taking it off whoever had it. For actions that have checked who is asking. */
+async function putScoreSaber(playerId: string, scoreSaberId: string): Promise<{ error?: string }> {
   // Linked to someone else already - usually the same person's other
   // BeatLeader account. An organiser linking it here means it belongs here, so
   // it moves (see below) rather than being refused.
   const previous = await prisma.player.findFirst({
-    where: { scoreSaberId, id: { not: member.playerId } },
+    where: { scoreSaberId, id: { not: playerId } },
     select: { id: true },
   });
 
@@ -1402,8 +1402,10 @@ export async function linkScoreSaberToMember(memberId: string, scoreSaberId: str
           prisma.scoreSaberScore.deleteMany({ where: { playerId: previous.id } }),
         ]
       : []),
+    // of the profile this player had until now, if it was another
+    prisma.scoreSaberScore.deleteMany({ where: { playerId, player: { scoreSaberId: { not: scoreSaberId } } } }),
     prisma.player.update({
-      where: { id: member.playerId },
+      where: { id: playerId },
       data: {
         scoreSaberId,
         ssPp: profile.pp ?? 0,
@@ -1415,6 +1417,17 @@ export async function linkScoreSaberToMember(memberId: string, scoreSaberId: str
       },
     }),
   ]);
+  return {};
+}
+
+/** Link a rostered player's ScoreSaber from the teams page, to the profile picked from a search. */
+export async function linkScoreSaberToMember(memberId: string, scoreSaberId: string): Promise<{ error?: string }> {
+  const member = await prisma.teamMember.findUnique({ where: { id: memberId }, select: { teamId: true, playerId: true } });
+  if (!member) return { error: 'No such player.' };
+  const actor = await requireTeamManager(member.teamId);
+
+  const done = await putScoreSaber(member.playerId, scoreSaberId);
+  if (done.error) return done;
   await requestRefresh(undefined, actor.userId);
   revalidatePath('/t', 'layout');
   return {};
@@ -1427,7 +1440,10 @@ export async function searchScoreSaberForMember(
 ): Promise<{ candidates: PlayerCandidate[]; error?: string }> {
   const member = await prisma.teamMember.findUnique({ where: { id: memberId }, select: { teamId: true } });
   if (!member) return { candidates: [], error: 'No such player.' };
-  const result = await searchScoreSaberCandidates(member.teamId, rawQuery);
+  return withOwners(await searchScoreSaberCandidates(member.teamId, rawQuery));
+}
+
+async function withOwners(result: { candidates: PlayerCandidate[]; error?: string }): Promise<{ candidates: PlayerCandidate[]; error?: string }> {
   // A profile already linked to someone else - most often the same person's
   // other BeatLeader account - can still be picked: it moves here. Say so first.
   const ids = result.candidates.map((c) => c.beatLeaderId);
@@ -1444,6 +1460,81 @@ export async function searchScoreSaberForMember(
       note: owners.has(c.beatLeaderId) ? `linked to ${owners.get(c.beatLeaderId)} - picking it moves it here` : undefined,
     })),
   };
+}
+
+// ---- a site admin, for anyone (the Users page)
+
+async function requireSiteAdmin() {
+  const admin = await realUser();
+  if (admin?.role !== 'ADMIN') throw new Error('Site admins only.');
+  return admin;
+}
+
+export async function adminSearchScoreSaber(rawQuery: string): Promise<{ candidates: PlayerCandidate[]; error?: string }> {
+  await requireSiteAdmin();
+  return withOwners(await findOnScoreSaber(rawQuery, null));
+}
+
+export async function adminLinkScoreSaber(playerId: string, candidate: { beatLeaderId: string }): Promise<{ error?: string }> {
+  const admin = await requireSiteAdmin();
+  const done = await putScoreSaber(playerId, String(candidate.beatLeaderId));
+  if (done.error) return done;
+  await requestRefresh(undefined, admin.id);
+  revalidatePath('/', 'layout');
+  return {};
+}
+
+export async function adminRemoveScoreSaber(formData: FormData): Promise<void> {
+  await requireSiteAdmin();
+  const id = String(formData.get('playerId'));
+  await prisma.$transaction([
+    // opted out, or the automatic lookup would put it straight back
+    prisma.player.update({ where: { id }, data: { scoreSaberId: null, ssPp: 0, ssRank: 0, ssCountryRank: 0, ssRankedPlayCount: 0, ssOptOut: true, ssSyncedAt: null, ssBackfilledAt: null } }),
+    prisma.scoreSaberScore.deleteMany({ where: { playerId: id } }),
+  ]);
+  revalidatePath('/', 'layout');
+}
+
+export async function adminSearchPlayers(rawQuery: string): Promise<{ candidates: PlayerCandidate[]; error?: string }> {
+  await requireSiteAdmin();
+  const found = await findCandidates(rawQuery, true, null);
+  return { ...found, candidates: found.candidates.map((c) => ({ ...c, unavailable: c.linked ? 'In use' : undefined })) };
+}
+
+/** Says which player an account is, for someone who signed in without BeatLeader. Never one another account already is. */
+export async function adminGivePlayer(userId: string, candidate: { beatLeaderId: string }): Promise<{ error?: string }> {
+  const admin = await requireSiteAdmin();
+  if (!(await prisma.user.findUnique({ where: { id: userId }, select: { id: true } }))) return { error: 'That account is gone.' };
+  const found = await ensurePlayer(String(candidate.beatLeaderId));
+  if ('error' in found) return found;
+  const { count } = await prisma.player.updateMany({ where: { id: found.player.id, userId: null }, data: { userId } });
+  if (!count) return { error: 'Another account is that player already.' };
+  console.info(`[admin] ${admin.id} said account ${userId} is player ${found.player.id}`);
+  revalidatePath('/', 'layout');
+  return {};
+}
+
+/** The other way round. The player keeps their teams and scores; the account no longer acts as them. */
+export async function adminTakePlayer(formData: FormData): Promise<void> {
+  const admin = await requireSiteAdmin();
+  const id = String(formData.get('playerId'));
+  const player = await prisma.player.update({ where: { id }, data: { userId: null }, select: { userId: true } }).catch(() => null);
+  if (player) console.info(`[admin] ${admin.id} took player ${id} off its account`);
+  revalidatePath('/', 'layout');
+  redirect(`/admin/users/${id}`);
+}
+
+export async function adminSaveIds(formData: FormData): Promise<void> {
+  await requireSiteAdmin();
+  const id = String(formData.get('playerId'));
+  const back = `/admin/users/${String(formData.get('back'))}`;
+  const discordId = String(formData.get('discordId') ?? '').trim();
+  const taPlatformId = String(formData.get('taPlatformId') ?? '').trim();
+  if (discordId && !/^\d{15,22}$/.test(discordId)) failBack(back, 'A Discord user ID is a long number. In Discord, turn on Developer Mode, right-click them and choose Copy User ID.');
+  if (taPlatformId.length > 64 || /\s/.test(taPlatformId)) failBack(back, 'That is not a TournamentAssistant ID.');
+  await prisma.player.update({ where: { id }, data: { discordId: discordId || null, taPlatformId: taPlatformId || null } });
+  revalidatePath('/', 'layout');
+  redirect(`${back}?done=saved`);
 }
 
 /**

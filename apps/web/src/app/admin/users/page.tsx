@@ -1,109 +1,46 @@
 import { notFound } from 'next/navigation';
 import { prisma } from '@bscs/db';
-import { Avatar, Badge, Button, Empty, PageHeader, Panel } from '@/components/ui';
+import { PeopleList, type Person } from '@/components/people-list';
+import { PageHeader } from '@/components/ui';
 import { realUser } from '@/server/session';
-import { startViewAs } from '@/server/admin-actions';
 
 export const dynamic = 'force-dynamic';
+export const metadata = { title: 'Users' };
 
+const PLAYER = {
+  id: true, name: true, avatar: true, beatLeaderId: true, scoreSaberId: true,
+  teamMembers: { orderBy: { team: { createdAt: 'desc' } }, select: { role: true, team: { select: { name: true, division: { select: { tournament: { select: { name: true } } } } } } } },
+} as const;
+
+/** Everyone who has signed in, and every player who never has. */
 export default async function AdminUsersPage() {
-  // The real user, not the viewed-as one: this page is how view-as is ended.
-  const admin = await realUser();
-  if (admin?.role !== 'ADMIN') notFound();
+  // The real user, not the viewed-as one: this page is how view-as is started.
+  if ((await realUser())?.role !== 'ADMIN') notFound();
 
-  const users = await prisma.user.findMany({
-    orderBy: { createdAt: 'asc' },
-    select: {
-      id: true,
-      name: true,
-      image: true,
-      role: true,
-      accounts: { select: { provider: true } },
-      players: {
-        select: {
-          id: true,
-          name: true,
-          beatLeaderId: true,
-          teamMembers: {
-            select: {
-              role: true,
-              team: {
-                select: {
-                  name: true,
-                  division: { select: { tournament: { select: { name: true } } } },
-                },
-              },
-            },
-          },
-        },
-      },
-    },
-  });
+  const [users, unclaimed] = await Promise.all([
+    prisma.user.findMany({ select: { id: true, name: true, image: true, role: true, players: { select: PLAYER } } }),
+    prisma.player.findMany({ where: { userId: null }, select: PLAYER }),
+  ]);
+  const person = (who: Pick<Person, 'id' | 'name' | 'avatar' | 'signedIn' | 'admin'>, players: typeof unclaimed): Person => {
+    const spots = players.flatMap((p) => p.teamMembers);
+    const [first] = spots;
+    return {
+      ...who,
+      hasPlayer: players.length > 0,
+      scoreSaber: players.some((p) => p.scoreSaberId),
+      teams: first ? `${first.team.name}${first.role === 'CAPTAIN' ? ' (captain)' : ''}, ${first.team.division.tournament.name}${spots.length > 1 ? ` and ${spots.length - 1} more` : ''}` : '',
+      find: [who.name, ...players.flatMap((p) => [p.name, p.beatLeaderId, p.scoreSaberId]), ...spots.map((s) => s.team.name)].filter(Boolean).join(' ').toLowerCase(),
+    };
+  };
+  const people = [
+    ...users.map((u) => person({ id: u.id, name: u.name ?? u.players[0]?.name ?? 'Unnamed user', avatar: u.image, signedIn: true, admin: u.role === 'ADMIN' }, u.players)),
+    ...unclaimed.map((p) => person({ id: p.id, name: p.name, avatar: p.avatar, signedIn: false, admin: false }, [p])),
+  ].sort((a, b) => a.name.localeCompare(b.name, 'en', { sensitivity: 'base' }));
 
   return (
     <div className="space-y-6">
-      <PageHeader
-        crumbs={[{ label: 'Tournaments', href: '/' }]}
-        title="Users"
-        meta="Everyone who has signed in. View the site as any of them to see exactly what they see and can do."
-      />
-
-      <Panel flush>
-        {users.length === 0 ? (
-          <div className="p-4">
-            <Empty>Nobody has signed in yet.</Empty>
-          </div>
-        ) : (
-          <ul className="divide-y divide-edge">
-            {users.map((user) => {
-              const spots = user.players.flatMap((p) => p.teamMembers);
-              return (
-                <li key={user.id} className="flex flex-wrap items-center gap-3 px-4 py-3">
-                  <Avatar src={user.image} name={user.name ?? '?'} size={36} />
-                  <div className="min-w-0 flex-1">
-                    <p className="flex flex-wrap items-center gap-2 text-sm font-medium">
-                      <span className="truncate">{user.name ?? 'Unnamed user'}</span>
-                      {user.role === 'ADMIN' && <Badge tone="accent">Site admin</Badge>}
-                      {user.accounts.map((a) => (
-                        <Badge key={a.provider}>{a.provider === 'beatleader' ? 'BeatLeader' : 'Discord'}</Badge>
-                      ))}
-                    </p>
-                    <p className="text-xs text-muted">
-                      {user.players.length === 0
-                        ? 'No BeatLeader profile linked'
-                        : user.players.map((p) => `${p.name} (${p.beatLeaderId})`).join(', ')}
-                      {spots.length > 0 &&
-                        ' · ' +
-                          spots
-                            .map(
-                              (s) =>
-                                `${s.role === 'CAPTAIN' ? 'captain of' : 'on'} ${s.team.name} in ${s.team.division.tournament.name}`,
-                            )
-                            .join('; ')}
-                    </p>
-                  </div>
-                  {user.id === admin.id ? (
-                    <span className="text-xs text-muted">This is you</span>
-                  ) : (
-                    <form action={startViewAs}>
-                      <input type="hidden" name="userId" value={user.id} />
-                      <Button variant="ghost" type="submit">
-                        View as
-                      </Button>
-                    </form>
-                  )}
-                </li>
-              );
-            })}
-          </ul>
-        )}
-      </Panel>
-
-      <p className="text-xs text-muted">
-        While viewing as someone, the whole site treats you as them, including what you are allowed
-        to change. Anything you do is recorded under their name, and the start and end of each
-        view-as session is written to the server log. It ends by itself after an hour.
-      </p>
+      <PageHeader crumbs={[{ label: 'Tournaments', href: '/' }]} title="Users" meta="Open someone to see their account and fill things in for them" />
+      <PeopleList people={people} />
     </div>
   );
 }

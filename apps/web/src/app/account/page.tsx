@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
-import type { ReactNode } from 'react';
 import { prisma } from '@bscs/db';
+import { AccountRow as Row, outLink as out, place } from '@/components/account-row';
 import { Avatar, Button, FormError, PageHeader, Panel } from '@/components/ui';
 import { hasBeatLeaderAuth, hasDiscordAuth, hasScoreSaberAuth } from '@/lib/env';
 import { findMyScoreSaber, linkSignIn, signOutHere } from '@/server/account-actions';
@@ -9,18 +9,6 @@ import { currentUser, viewingAs } from '@/server/session';
 
 export const dynamic = 'force-dynamic';
 export const metadata = { title: 'Account' };
-
-const out = 'underline decoration-edge-strong underline-offset-4 hover:text-ink';
-
-function Row({ name, children, action }: { name: string; children: ReactNode; action?: ReactNode }) {
-  return (
-    <li className="flex min-h-14 flex-wrap items-center gap-x-4 gap-y-1 py-2">
-      <span className="w-24 font-medium">{name}</span>
-      <span className="min-w-0 flex-1 text-muted">{children}</span>
-      {action}
-    </li>
-  );
-}
 
 /** A phone has room for the button or the reason, not both. */
 const NotLinked = ({ why }: { why: string }) => <>Not linked<span className="hidden sm:inline">. {why}</span></>;
@@ -35,7 +23,6 @@ export default async function AccountPage({ searchParams }: { searchParams: Prom
     viewingAs(),
   ]);
   const has = new Set(accounts.map((a) => a.provider));
-  const place = (n: number) => (n > 0 ? ` · #${n.toLocaleString('en-US')}` : '');
   const signIns = [
     { id: 'beatleader', name: 'BeatLeader', on: hasBeatLeaderAuth, why: 'It ties your scores and your teams to you.' },
     { id: 'discord', name: 'Discord', on: hasDiscordAuth, why: 'It is another way to sign in.' },

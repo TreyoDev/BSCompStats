@@ -8,7 +8,7 @@ import { announceMatchChange, getPublisher } from '@/lib/redis';
 import { onlineGames, pokeGames as poke } from './mod';
 import { can } from './match-helpers';
 import { failBack } from './form-errors';
-import { currentUser, getActor } from './session';
+import { currentUser, getActor, realUser } from './session';
 
 /** The One Fifteen mod: tying a game to a player, and running a map in everyone's game. */
 
@@ -96,6 +96,31 @@ export async function approveGame(formData: FormData): Promise<void> {
 
 export async function unlinkPlayerGame(formData: FormData): Promise<void> {
   const { playerId, back } = await forPlayer(formData);
+  const device = await prisma.modDevice.findFirst({ where: { id: String(formData.get('deviceId')), playerId }, select: { id: true } });
+  if (device) await unlinkDevice(device.id);
+  await poke();
+  revalidatePath(back);
+}
+
+// ---- a site admin, for anyone (the Users page)
+
+async function forAnyone(formData: FormData) {
+  const admin = await realUser();
+  if (admin?.role !== 'ADMIN') throw new Error('Site admins only.');
+  return { admin, playerId: String(formData.get('playerId')), back: `/admin/users/${String(formData.get('back'))}` };
+}
+
+export async function adminLinkGame(formData: FormData): Promise<void> {
+  const { admin, playerId, back } = await forAnyone(formData);
+  const done = await guess(admin.id, () => claimLink(String(formData.get('code') ?? ''), playerId, admin.id));
+  if (!done.ok) failBack(back, done.error);
+  await poke();
+  revalidatePath(back);
+  redirect(`${back}?done=game`);
+}
+
+export async function adminUnlinkGame(formData: FormData): Promise<void> {
+  const { playerId, back } = await forAnyone(formData);
   const device = await prisma.modDevice.findFirst({ where: { id: String(formData.get('deviceId')), playerId }, select: { id: true } });
   if (device) await unlinkDevice(device.id);
   await poke();
