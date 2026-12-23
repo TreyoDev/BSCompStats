@@ -199,16 +199,18 @@
         "state": "ready",
         "online": true,
         "percent": null,
-        "error": null
+        "error": null,
+        "waived": false
       },
       {
         "id": "p2",
         "name": "Trey",
         "teamId": "A",
-        "state": "ready",
-        "online": true,
+        "state": "loading",
+        "online": false,
         "percent": null,
-        "error": null
+        "error": null,
+        "waived": true
       },
       {
         "id": "p3",
@@ -217,7 +219,8 @@
         "state": "ready",
         "online": true,
         "percent": null,
-        "error": null
+        "error": null,
+        "waived": false
       },
       {
         "id": "p4",
@@ -226,7 +229,8 @@
         "state": "ready",
         "online": true,
         "percent": null,
-        "error": null
+        "error": null,
+        "waived": false
       }
     ],
     "waitingFor": null

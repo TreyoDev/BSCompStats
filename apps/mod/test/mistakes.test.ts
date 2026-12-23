@@ -29,7 +29,9 @@ describe('starting without someone', () => {
     expect((await run(id)).startAt).toBeNull();
     const gone = (await stateOf(id, erin)).deviceId;
     expect(await startRun(id, true, () => false)).toEqual({ ok: false, error: 'Nobody is ready to play.' });
+    expect(all[1].state?.run?.players.map((p) => p.waived)).toEqual([false, false, false, false]);
     await ok(startRun(id, true, (d) => d !== gone));
+    await until('the games hear who is not waited for', () => all[1].state?.run?.players.find((p) => p.waived)?.id === erin);
     // and the run ends with the others, not a minute and a half after the song
     await until('done', async () => (await run(id)).phase === 'done');
     expect((await stateOf(id, erin)).state).toBe('lost');

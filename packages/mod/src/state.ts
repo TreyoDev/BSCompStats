@@ -182,7 +182,7 @@ export async function buildState(playerId: string, presence: Presence, cache: Ma
       enter: own != null && ((phase === 'entering' && !['failed', 'left', 'lost', 'finished'].includes(own.state)) || (phase === 'playing' && ['entering', 'ready', 'playing'].includes(own.state))),
       startAt: current.startAt?.getTime() ?? null,
       noFail: true,
-      players: players.map(({ waived: _, ...p }) => p),
+      players,
       waitingFor: waitingFor({ phase, players }),
     };
   }
