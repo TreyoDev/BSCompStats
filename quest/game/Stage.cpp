@@ -6,7 +6,7 @@
 
 #include "../look/Parts.hpp"
 #include "Game.hpp"
-#include "StageShapes.hpp"
+#include "Paint.hpp"
 #include "UnityEngine/Bounds.hpp"
 #include "UnityEngine/Color.hpp"
 #include "UnityEngine/GameObject.hpp"
@@ -45,29 +45,14 @@ namespace OneFifteen {
     namespace Lane = Core::Lane;
     using Core::Block;
 
+    using Pile = Paint::Pile;
+    using Pair = Paint::Pair;
+
     namespace {
         // as the game's screens
         constexpr int Layer = 5;
         /// Of one shape in one colour, in one frame.
         constexpr size_t Most = 256;
-        static_assert(sizeof(Mat) == sizeof(Matrix4x4) && sizeof(Point) == sizeof(Vector3));
-
-        UnityEngine::Color Ours(OneFifteen::Color c, float a) { return {c.r, c.g, c.b, a}; }
-        Matrix4x4 Theirs(const Mat& m) { Matrix4x4 o; std::memcpy(static_cast<void*>(&o), &m, sizeof o); return o; }
-
-        /// One shape in one colour, as often as it is there in this frame.
-        struct Pile {
-            SafePtrUnity<Mesh> mesh;
-            int part;
-            SafePtrUnity<Material> ink;
-            std::vector<Mat> at;
-            void Add(const Mat& m) { if (at.size() < Most) at.push_back(m); }
-        };
-        /// A shape whose front has its full colour and whose sides are darker.
-        struct Pair {
-            Pile *front = nullptr, *sides = nullptr;
-            void Add(const Mat& m) const { front->Add(m); sides->Add(m); }
-        };
         struct Trail {
             SafePtrUnity<Mesh> mesh;
             SafePtr<Array<Vector3>> at;
@@ -86,109 +71,28 @@ namespace OneFifteen {
         };
     }
 
-    struct Stage::Inside {
+    struct Stage::Inside : Paint {
+        using Paint::Draw;
+        Inside() : Paint(Layer, Most) {}
+
         std::function<const std::vector<Core::Shown>*()> frame;
         std::function<void()> gone;
         /// Held so that nothing else gets its address; looked at only to know it again, also while it is on its way out.
         SafePtr<StageFrame> frames;
         StageFrame* isFrames = nullptr;
         SafePtrUnity<GameObject> object;
-        /// What nobody but us takes away: the game does not know that these are ours.
-        std::vector<SafePtrUnity<UnityEngine::Object>> made;
-        std::map<std::tuple<Mesh*, int, int>, std::unique_ptr<Pile>> piles;
-        std::map<int, SafePtrUnity<Material>> inks;
         std::vector<Row> rows;
         /// Who stands on it, and in which colours.
         std::optional<Text> cast;
-        SafePtrUnity<Material> plain;
-        /// How the lists get to the game: one for all of them, as it takes them over at once.
-        SafePtr<Array<Matrix4x4>> list;
-        bool together = false, glowing = false;
         SafePtrUnity<Mesh> block, link, box, arrow, dot, spot, bomb, flash;
         Pile *arrowInk = nullptr, *dotInk = nullptr, *spotInk = nullptr, *flashInk = nullptr, *badInk = nullptr;
         Pair head, grip, bombs;
 
         // ------------------------------------------------------------ what it is made of
 
-        template <class T> T* Keep(T* thing) {
-            thing->set_hideFlags(HideFlags::DontSave);
-            made.emplace_back(static_cast<UnityEngine::Object*>(thing));
-            return thing;
-        }
-
-        /// A plain colour, drawn right for both eyes at once. "Custom/Glowing" is what the menu's pointer is drawn with, so it is there whenever a menu
-        /// is, and Quest's build of 1.40.8 has it for both eyes and for many at once (looked up in sharedassets_assets_all, as are the others).
-        /// The others are for another version of the game.
-        void Plain() {
-            static constexpr const char* Shaders[] = {"Custom/Glowing", "Custom/GlowingInstancedHD", "Custom/GlowingInstancedLW"};
-            // (Shader.Find does not know what comes out of the game's bundles)
-            auto all = Resources::FindObjectsOfTypeAll<Shader*>();
-            for (std::string_view name : Shaders)
-                for (auto s : all) {
-                    if (!s || s->get_name() != name || !s->get_isSupported()) continue;
-                    auto m = Keep(Material::New_ctor(s));
-                    m->set_name("One Fifteen");
-                    if (name == Shaders[0]) m->EnableKeyword("_CUTOUT_NONE");
-                    m->set_renderQueue(2000);
-                    together = SystemInfo::get_supportsInstancing();
-                    m->set_enableInstancing(together);
-                    glowing = true;
-                    plain = m;
-                    return Log.info("The stage is drawn with {}{}", name, together ? "" : ", one by one");
-                }
-            plain = BSML::Helpers::GetUINoGlowMat();
-            if (!plain) Log.error("The stage cannot be drawn: none of the game's shaders for it is there");
-            else Log.warn("The stage is drawn with the shader for screens, which does not know near from far: none of its own is there");
-        }
-
-        Material* Ink(OneFifteen::Color c) {
-            auto part = [](float v) { return static_cast<int>(std::lround(std::clamp(v, 0.f, 1.f) * 255)); };
-            auto& m = inks[part(c.r) << 16 | part(c.g) << 8 | part(c.b)];
-            if (!m) {
-                m = Keep(Material::New_ctor(plain.ptr()));
-                // no alpha: that is what the game makes a glow of. (The menu's fog goes by it too: at 4 m that is 7% at most)
-                m->set_color(Ours(c, glowing ? 0 : 1));
-            }
-            return m.ptr();
-        }
-
-        Pile* Of(SafePtrUnity<Mesh>& mesh, int part, OneFifteen::Color c) {
-            auto k = Ink(c);
-            auto& p = piles[{mesh.ptr(), part, k->GetInstanceID()}];
-            if (!p) {
-                p = std::make_unique<Pile>(Pile{mesh, part, k, {}});
-                p->at.reserve(Most);
-            }
-            return p.get();
-        }
-        Pair Both(SafePtrUnity<Mesh>& mesh, OneFifteen::Color c, float dark = 0.6f) { return {Of(mesh, 0, c), Of(mesh, 1, Look::Black.To(c, dark))}; }
-
-        static ArrayW<Vector3> Points(std::span<const Point> from) {
-            ArrayW<Vector3> a(static_cast<il2cpp_array_size_t>(from.size()));
-            std::memcpy(static_cast<void*>(a.begin()), from.data(), from.size_bytes());
-            return a;
-        }
-        static ArrayW<int> Numbers(const std::vector<int>& from) {
-            ArrayW<int> a(static_cast<il2cpp_array_size_t>(from.size()));
-            std::copy(from.begin(), from.end(), a.begin());
-            return a;
-        }
-        Mesh* Made(const Shape& s) {
-            auto m = Keep(Mesh::New_ctor());
-            m->set_name("One Fifteen");
-            m->set_vertices(Points(s.at));
-            m->set_subMeshCount(s.sides.empty() ? 1 : 2);
-            m->SetTriangles(Numbers(s.front), 0);
-            if (!s.sides.empty()) m->SetTriangles(Numbers(s.sides), 1);
-            m->RecalculateBounds();
-            m->UploadMeshData(true);
-            return m;
-        }
-
         void Shapes() {
             Plain();
             if (!plain) return;
-            list = Array<Matrix4x4>::NewLength(Most);
             constexpr auto s = Lane::BlockSize, front = -Lane::BlockDeep / 2 - 0.01f;
             block = Made(Shapes::Box(s, s, Lane::BlockDeep, 0.05f));
             link = Made(Shapes::Box(s, s * 0.35f, Lane::BlockDeep, 0.03f));
@@ -293,7 +197,7 @@ namespace OneFifteen {
                 r.edge.Add(r.at * right);
                 if (i < all.size()) Draw(r, all[i]);
             }
-            for (auto& [k, p] : piles) Draw(*p);
+            Paint::Draw();
         }
 
         void Draw(Row& r, const Core::Shown& s) {
@@ -334,18 +238,6 @@ namespace OneFifteen {
             }
         }
 
-        void Draw(Pile& p) {
-            if (p.at.empty()) return;
-            if (together) {
-                ArrayW<Matrix4x4> to(list.ptr());
-                std::memcpy(static_cast<void*>(to.begin()), p.at.data(), p.at.size() * sizeof(Mat));
-                Graphics::DrawMeshInstanced(p.mesh.ptr(), p.part, p.ink.ptr(), to, static_cast<int>(p.at.size()), nullptr, Rendering::ShadowCastingMode::Off, false, Layer, nullptr, Rendering::LightProbeUsage::Off, nullptr);
-            } else for (auto& m : p.at) Draw(p.mesh.ptr(), p.part, p.ink.ptr(), m);
-            p.at.clear();
-        }
-        static void Draw(Mesh* mesh, int part, Material* ink, const Mat& at) {
-            Graphics::DrawMesh(mesh, Theirs(at), ink, Layer, nullptr, part, nullptr, Rendering::ShadowCastingMode::Off, false, nullptr, Rendering::LightProbeUsage::Off, nullptr);
-        }
     };
 
     // the one there is, for its frames
@@ -374,10 +266,7 @@ namespace OneFifteen {
         in->gone = nullptr;
         Safely("Taking the stage down", [&] {
             in->Clear();
-            in->piles.clear();
-            in->inks.clear();
-            for (auto& m : in->made) if (m) UnityEngine::Object::Destroy(m.ptr());
-            in->made.clear();
+            in->Clean();
         });
         in->plain.clear();
         Safely("Taking the stage away", [&] {
@@ -387,6 +276,8 @@ namespace OneFifteen {
             UnityEngine::Object::Destroy(in->object.ptr());
         });
     }
+
+    void Stage::On(bool on) { Safely("The stage", [&] { if (in->object) in->object->SetActive(on); }); }
 
     void Stage::Cast(const Core::WatchNow& now, const Sides& sides) {
         // half a stage is worse than none

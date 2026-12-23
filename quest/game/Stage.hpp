@@ -17,6 +17,8 @@ namespace OneFifteen {
         static std::shared_ptr<Stage> Make(std::function<const std::vector<Core::Shown>*()> frame, std::function<void()> gone);
         /// All of it, now.
         void End();
+        /// While the viewer is in the map itself there is nobody to look at it, and it asks for nothing.
+        void On(bool on);
         /// Who is on it. Costs nothing when that is as it was. `sides`: the teams with their colours, empty when nobody knows them.
         void Cast(const Core::WatchNow& now, const Sides& sides);
 
