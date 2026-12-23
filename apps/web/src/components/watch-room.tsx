@@ -253,8 +253,8 @@ export function WatchRoom({ shown, mapHash, next, teams, duration, from, share }
       } else if (slot === listeningRef.current) {
         // everything follows the one that is heard: moving that one would be heard as a skip
         if (Math.abs(off) > 0.04) time.current = { ...time.current, t: s.time, at: performance.now() };
-      } else if (Math.abs(off) > 0.15) {
-        tell(slot, { type: 'msu:seek', time: now() + 0.05 });
+      } else if (Math.abs(off) > 0.06) {
+        tell(slot, { type: 'msu:seek', time: now() + 0.02 });
         settle.current.set(slot, performance.now() + 1500);
       }
     };
