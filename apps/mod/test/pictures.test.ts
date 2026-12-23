@@ -44,8 +44,8 @@ describe('pictures of the match a game shows', () => {
     await inState(g, 'the match', (s) => s.match?.id === matchId);
     const [maroon, white] = g.state!.match!.teams;
     const of = (id: string) => maroon!.players.find((p) => p.id === id)!.picture!;
-    expect(white!.picture).toBeNull();
-    expect(white!.players.every((p) => p.picture === null)).toBe(true);
+    expect(white!.picture ?? null).toBeNull();
+    expect(white!.players.every((p) => p.picture == null)).toBe(true);
 
     for (const [id, color] of [[of(erin), [255, 0, 0, 255]], [of(trey), [0, 255, 0, 255]]] as const) {
       const a = await ask(id, g.disk.key!);

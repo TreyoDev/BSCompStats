@@ -18,7 +18,7 @@ import {
   CoverStrip,
   teamWash,
   matchColors,
-  noteStyle,
+  NoteArrow, noteStyle,
 } from '@/components/ui';
 import { getActorOrAnonymous } from '@/server/session';
 import { NewMatchForm } from '@/components/new-match-form';
@@ -625,11 +625,6 @@ type NoteTeam = { name: string; color: string; colorSecondary: string | null; lo
 /** Two teams about to meet, each a note in its own colour, one over the other. */
 function NotePair({ a, b }: { a: NoteTeam; b: NoteTeam }) {
   const [teamA, teamB] = matchColors(a, b);
-  const arrow = (d: string) => (
-    <svg viewBox="0 0 100 44" className="h-4 w-9" aria-hidden>
-      <path d={d} fill="currentColor" stroke="currentColor" strokeWidth="8" strokeLinejoin="round" />
-    </svg>
-  );
   const name = (team: NoteTeam) => (
     <span className="my-auto flex max-w-full items-center justify-center gap-2 text-center font-head text-sm leading-tight sm:text-base">
       <OwnLogo logo={team.logo} size={30} />
@@ -639,12 +634,12 @@ function NotePair({ a, b }: { a: NoteTeam; b: NoteTeam }) {
   return (
     <span className="block space-y-2.5">
       <span style={noteStyle(teamA.color)} className="note flex min-h-24 flex-col items-center gap-2 px-2 py-3 sm:min-h-28">
-        {arrow('M8 6H92L50 38Z')}
+        <NoteArrow down className="w-16" />
         {name(teamA)}
       </span>
       <span style={noteStyle(teamB.color)} className="note flex min-h-24 flex-col items-center gap-2 px-2 py-3 sm:min-h-28">
         {name(teamB)}
-        {arrow('M8 38H92L50 6Z')}
+        <NoteArrow down={false} className="w-16" />
       </span>
     </span>
   );

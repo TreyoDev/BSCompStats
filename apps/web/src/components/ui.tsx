@@ -321,6 +321,15 @@ export function onColor(color: string): string {
   return luminance(color) > 0.2 ? '#141414' : '#ffffff';
 }
 
+/** The arrow on a note, measured on the game's own: 0.65 of the block wide, with short straight sides before it rises to its point. */
+export function NoteArrow({ down, className }: { down: boolean; className: string }) {
+  return (
+    <svg viewBox="0 0 100 32" className={`shrink-0 ${className}`} aria-hidden>
+      <path d={down ? 'M2 2H98V11L50 30L2 11Z' : 'M2 30H98V21L50 2L2 21Z'} fill="currentColor" stroke="currentColor" strokeWidth="4" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
 /** Paints a `.note`, or any solid block, in a team's colour. */
 export function noteStyle(color: string): CSSProperties {
   return { '--face': color, '--on': onColor(color), background: color, color: onColor(color) } as CSSProperties;

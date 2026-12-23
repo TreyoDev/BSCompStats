@@ -13,7 +13,7 @@ import {
   DifficultyChip,
   MapCover,
   matchColors,
-  noteStyle,
+  NoteArrow, noteStyle,
   teamInk,
   pct,
 } from '@/components/ui';
@@ -955,16 +955,12 @@ export default async function MatchPage({
 
 /** Maps won, on the team's note, square as in the game: the first team's points down, the second's up. */
 function ScoreNote({ side, color, score }: { side: 'a' | 'b'; color: string; score: number }) {
-  const arrow = (
-    <svg viewBox="0 0 100 44" className="h-4 w-9 sm:h-6 sm:w-14" aria-hidden>
-      <path d={side === 'a' ? 'M8 6H92L50 38Z' : 'M8 38H92L50 6Z'} fill="currentColor" stroke="currentColor" strokeWidth="8" strokeLinejoin="round" />
-    </svg>
-  );
+  const arrow = <NoteArrow down={side === 'a'} className="w-12 sm:w-[5.375rem]" />;
   return (
     <span style={noteStyle(color)} className="note flex size-[4.5rem] shrink-0 flex-col items-center justify-center gap-1.5 sm:size-32 sm:gap-2">
       {side === 'a' && arrow}
       {/* not the heading font: its 0 is as wide and round as its O */}
-      <span className="text-4xl font-bold leading-none sm:text-6xl">{score}</span>
+      <span className={`text-4xl font-bold leading-none sm:text-6xl ${side === 'b' ? '-translate-y-[0.1em]' : ''}`}>{score}</span>
       {side === 'b' && arrow}
     </span>
   );
