@@ -1,0 +1,264 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Text;
+using Newtonsoft.Json;
+using OneFifteen.Core;
+using UnityEngine;
+
+namespace OneFifteen
+{
+    // The same parts as Game/Parts.cs, drawing SVG: the screens as the game shows them, near enough to see what is cut off or on top of what.
+
+    public abstract class Part
+    {
+        protected float X, Y, W, H;
+        protected Part(Group g) { g?.Inside.Add(this); }
+        public bool On { get; set; } = true;
+        protected void Put(float x, float y, float w, float h) { X = x; Y = y; W = w; H = h; }
+        internal abstract void Draw(StringBuilder to);
+        protected static string N(float v) => v.ToString("0.###", CultureInfo.InvariantCulture);
+    }
+
+    public sealed class Group : Part
+    {
+        internal readonly List<Part> Inside = new List<Part>();
+        readonly float scale = 1;
+        public Group(float x, float y, float scale) : base(null) { Put(x, y, 0, 0); this.scale = scale; }
+        public Group(Group parent, float x = 0, float y = 0) : base(parent) { Put(x, y, 0, 0); }
+        public void At(float x, float y) => Put(x, y, 0, 0);
+        internal override void Draw(StringBuilder to)
+        {
+            to.Append("<g transform=\"translate(" + N(X) + " " + N(Y) + ") scale(" + N(scale) + ")\">");
+            foreach (var p in Inside) if (p.On) p.Draw(to);
+            to.Append("</g>\n");
+        }
+    }
+
+    [Flags] public enum Corners { Top = 1, Bottom = 2, Left = 4, Right = 8, All = 15, Lower = 14, AtLeft = 7 }
+
+    public class Box : Part
+    {
+        readonly Corners corners;
+        public Color Color { get; set; }
+        public float Round { get; set; }
+        public Box(Group g, float x, float y, float w, float h, Color c, float round = 0, Corners corners = Corners.All) : base(g) { Put(x, y, w, h); Color = c; Round = round; this.corners = corners; }
+        public Box(Group g, Corners corners = Corners.All) : this(g, 0, 0, 0, 0, Color.white, 0, corners) { }
+        public void At(float x, float y, float w, float h) => Put(x, y, w, h);
+        protected string Path()
+        {
+            float R(Corners a, Corners b) => (corners & a) != 0 && (corners & b) != 0 ? Math.Min(Round, Math.Min(W, H) / 2) : 0;
+            float a1 = R(Corners.Top, Corners.Left), b1 = R(Corners.Top, Corners.Right), c1 = R(Corners.Bottom, Corners.Right), d1 = R(Corners.Bottom, Corners.Left);
+            string A(float r, float dx, float dy) => "a" + N(r) + " " + N(r) + " 0 0 1 " + N(dx) + " " + N(dy);
+            return "M" + N(X + a1) + " " + N(Y) + "H" + N(X + W - b1) + A(b1, b1, b1) + "V" + N(Y + H - c1) + A(c1, -c1, c1) + "H" + N(X + d1) + A(d1, -d1, -d1) + "V" + N(Y + a1) + A(a1, a1, -a1) + "Z";
+        }
+        internal override void Draw(StringBuilder to) => to.Append("<path d=\"" + Path() + "\" fill=\"" + Look.Hex(Color) + "\" opacity=\"" + N(Color.a) + "\"/>\n");
+    }
+
+    public sealed class Art : Box
+    {
+        readonly string name;
+        readonly bool upsideDown;
+        public Art(Group g, string name, float x, float y, float w, float h, Color? c = null, bool upsideDown = false) : base(g, x, y, w, h, c ?? Color.white) { this.name = name; this.upsideDown = upsideDown; }
+        static int made;
+        internal override void Draw(StringBuilder to)
+        {
+            var id = "t" + ++made;
+            to.Append("<filter id=\"" + id + "\" color-interpolation-filters=\"sRGB\" x=\"0\" y=\"0\" width=\"1\" height=\"1\"><feColorMatrix values=\"" + N(Color.r) + " 0 0 0 0 0 " + N(Color.g) + " 0 0 0 0 0 " + N(Color.b) + " 0 0 0 0 0 1 0\"/></filter>");
+            to.Append("<image preserveAspectRatio=\"none\" href=\"" + Paper.Data("Game/art/" + name + ".png") + "\" filter=\"url(#" + id + ")\" width=\"" + N(W) + "\" height=\"" + N(H) + "\" transform=\"translate(" + N(X) + " " + N(upsideDown ? Y + H : Y) + ") scale(1 " + (upsideDown ? -1 : 1) + ")\"/>\n");
+        }
+    }
+
+    public sealed class Cover : Box
+    {
+        string hash;
+        bool dark;
+        static int made;
+        public Cover(Group g, float x = 0, float y = 0, float w = 0, float h = 0) : base(g, x, y, w, h, Look.Raised, 1) { }
+        public void Show(string hash, bool dark = false) { this.hash = hash; this.dark = dark; }
+        internal override void Draw(StringBuilder to)
+        {
+            base.Draw(to);
+            var file = Path_(hash);
+            if (!File.Exists(file)) return;
+            var id = "c" + ++made;
+            to.Append("<clipPath id=\"" + id + "\"><path d=\"" + Path() + "\"/></clipPath><g clip-path=\"url(#" + id + ")\"><path d=\"" + Path() + "\" fill=\"#000\"/><image preserveAspectRatio=\"xMidYMid slice\" opacity=\"" + (dark ? "0.28" : "1") + "\" href=\"" + Paper.Data(file) + "\" x=\"" + N(X) + "\" y=\"" + N(Y) + "\" width=\"" + N(W) + "\" height=\"" + N(H) + "\"/></g>\n");
+        }
+        static string Path_(string hash) => System.IO.Path.Combine(Paper.Covers, hash ?? "none");
+    }
+
+    public enum Align { Left, Center, Right }
+
+    public sealed class Label : Part
+    {
+        readonly Align side;
+        float size, min;
+        int lines;
+        Line line;
+        public Color Color { get; set; }
+        public float Space { get; set; }
+        public Label(Group g, float x, float y, float w, float h, float size, Align side = Align.Left, Color? c = null, float min = 0, int lines = 1) : base(g) { this.side = side; Color = c ?? Look.Ink; At(x, y, w, h, size, min, lines); }
+        public Label(Group g, Align side = Align.Left, Color? c = null) : this(g, 0, 0, 1, 1, 4, side, c) { }
+        public void At(float x, float y, float w, float h, float size, float min = 0, int lines = 1) { Put(x, y, w, h); this.size = size; this.min = min; this.lines = lines; }
+        public string Text { set => line = new Line(value); }
+        public Line Line { set => line = value; }
+        public static bool Has(char c) => Paper.Letters.ContainsKey(c) || c >= 0x3000 && c < 0xA000;
+        public static float Width(string s, float size) => Words.Clean(s, Has).Sum(c => Paper.Letters.TryGetValue(c, out var w) ? w : 1) * size;
+
+        internal override void Draw(StringBuilder to)
+        {
+            var name = line.Who == null ? "" : Words.Clean(line.Who.Team.name, Has) + " ";
+            var all = name + Words.Clean(line.Text, Has);
+            if (all.Trim() == "") return;
+            var fs = size;
+            List<string> rows;
+            while (true)
+            {
+                rows = Rows(all, fs);
+                if (rows.Count <= lines && rows.All(r => Width(r, fs) + Space / 100 * fs * r.Length <= W + 0.01f)) break;
+                if (min > 0 && fs > min) { fs = Math.Max(min, fs - 0.05f); continue; }
+                rows = rows.Take(lines).ToList();
+                var end = rows[rows.Count - 1] + (rows.Count < Rows(all, fs).Count ? " " : "");
+                while (end.Length > 0 && Width(end + "…", fs) > W) end = end.Substring(0, end.Length - 1);
+                rows[rows.Count - 1] = end + "…";
+                Paper.Cut.Add(all + " (" + N(fs) + ")");
+                break;
+            }
+            if (fs < 3.5f) Paper.Wrong.Add("too small: " + all + " " + N(fs));
+            for (var i = 0; i < rows.Count; i++)
+            {
+                var y = lines > 1 ? Y + size * (0.92f + 0.64f) / 2 + i * fs * 0.92f - (size - fs) * 0.96f : Y + H / 2 + fs * 0.32f;
+                var x = side == Align.Left ? X : side == Align.Right ? X + W : X + W / 2;
+                var t = Escape(rows[i]);
+                if (i == 0 && name != "" && rows[0].StartsWith(name)) t = "<tspan fill=\"" + Look.Hex(line.Who.Name) + "\">" + Escape(name) + "</tspan>" + Escape(rows[0].Substring(name.Length));
+                to.Append("<text xml:space=\"preserve\" x=\"" + N(x) + "\" y=\"" + N(y) + "\" font-family=\"Teko, Noto Sans CJK JP\" font-weight=\"500\" font-size=\"" + N(fs) + "\" letter-spacing=\"" + N(Space / 100 * fs) + "\" text-anchor=\"" + (side == Align.Left ? "start" : side == Align.Right ? "end" : "middle") + "\" fill=\"" + Look.Hex(Color) + "\">" + t + "</text>\n");
+            }
+        }
+        List<string> Rows(string s, float fs)
+        {
+            if (lines == 1) return new List<string> { s };
+            var rows = new List<string>();
+            var row = "";
+            foreach (var word in s.Split(' '))
+            {
+                var more = row == "" ? word : row + " " + word;
+                if (row == "" || Width(more, fs) <= W) { row = more; continue; }
+                rows.Add(row);
+                row = word;
+            }
+            rows.Add(row);
+            return rows;
+        }
+        static string Escape(string s) => s.Replace("&", "&amp;").Replace("<", "&lt;");
+    }
+
+    public sealed class Push : Part
+    {
+        readonly string words;
+        readonly bool main;
+        public Push(Group g, string words, float x, float y, float w, float h, bool main, Action pressed) : base(g) { Put(x, y, w, h); this.words = words; this.main = main; }
+        internal override void Draw(StringBuilder to) =>
+            to.Append("<g transform=\"translate(" + N(X + W / 2) + " " + N(Y + H / 2) + ") skewX(-10)\"><rect x=\"" + N(-W / 2) + "\" y=\"" + N(-H / 2) + "\" width=\"" + N(W) + "\" height=\"" + N(H) + "\" rx=\"1.5\" fill=\"" + (main ? "#0f62e6" : "#3c3c3c") + "\"/><text y=\"1.66\" font-family=\"Teko\" font-weight=\"500\" font-size=\"5.2\" text-anchor=\"middle\" fill=\"#fff\">" + words.ToUpperInvariant() + "</text></g>\n");
+    }
+
+    static class Paper
+    {
+        public static Dictionary<char, float> Letters;
+        public static string Covers;
+        public static readonly List<string> Cut = new List<string>(), Wrong = new List<string>();
+        static readonly Dictionary<string, string> files = new Dictionary<string, string>();
+        public static string Data(string file) => files.TryGetValue(file, out var s) ? s : files[file] = "data:image/" + (File.ReadAllBytes(file)[0] == 0xFF ? "jpeg" : "png") + ";base64," + Convert.ToBase64String(File.ReadAllBytes(file));
+
+#pragma warning disable 649
+        sealed class Shown { public string name; public bool sure; public View view; }
+
+        static int Main(string[] a)
+        {
+            var bad = Check.All();
+            Letters = JsonConvert.DeserializeObject<Dictionary<string, float>>(File.ReadAllText(a[2])).ToDictionary(p => p.Key[0], p => p.Value);
+            Covers = Path.Combine(Path.GetDirectoryName(a[0]), "covers");
+            Group all = new Group(0, 0, 1), mid = new Group(all, 142, 0), l = new Group(all, 22), r = new Group(all, 302);
+            Action no = () => { };
+            // one set of screens for all of them, as in the game: what one leaves behind shows up in the next
+            var centre = new CentreScreen(mid, no, no);
+            var lg = new Group(59, 10, 0.75f); l.Inside.Add(lg);
+            var rg = new Group(2.5f, 10, 0.75f); r.Inside.Add(rg);
+            var left = new LeftScreen(lg, no);
+            var right = new RightScreen(rg);
+            var n = 0;
+            foreach (var s in Json.Read<List<Shown>>(File.ReadAllText(a[0])))
+            {
+                centre.Show(s.view); left.Show(s.view); right.Show(s.view); left.Ask(s.sure);
+                var to = new StringBuilder("<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"77 -3 290 86\" width=\"1740\" height=\"516\"><rect x=\"77\" y=\"-3\" width=\"290\" height=\"86\" fill=\"#000\"/>\n");
+                all.Draw(to);
+                File.WriteAllText(Path.Combine(a[1], (++n).ToString("00") + "-" + s.name + ".svg"), to.Append("</svg>").ToString());
+                foreach (var c in Cut) Console.WriteLine(s.name + ": cut: " + c);
+                foreach (var c in Wrong) { bad++; Console.WriteLine(s.name + ": " + c); }
+                Cut.Clear(); Wrong.Clear();
+            }
+            Console.WriteLine(n + " screens, " + bad + " wrong");
+            return bad == 0 ? 0 : 1;
+        }
+    }
+
+    /// <summary>The words and the choice of screen, checked without looking.</summary>
+    static class Check
+    {
+        static int bad;
+        static void Is(object got, object want, string what) { if (Equals(got, want)) return; bad++; Console.WriteLine("WRONG " + what + ": " + got + ", not " + want); }
+
+        public static int All()
+        {
+            Func<char, bool> has = c => c < 0x250 || c == '音';
+            Is(Words.Clean("𝕱𝖆𝖓𝖈𝖞 🎉 𝟙𝟝", has), "Fancy 15", "fancy letters");
+            Is(Words.Clean("🎉", has), "?", "nothing left");
+            Is(Words.Clean("Žofie 音\u200B\n", has), "Žofie 音", "other letters");
+            Is(Words.Clean("\uD83C", has), "?", "half a sign");
+            Is(Words.Clean(null, has), "", "no name");
+
+            RunPlayer P(string id, string state, bool online = true, bool? waived = null) => new RunPlayer { id = id, name = id, teamId = "A", state = state, online = online, waived = waived };
+            var a = new MatchMap { id = "1", status = "picked", teamId = "A", order = 1 };
+            var b = new MatchMap { id = "2", status = "picked", teamId = "B", order = 2 };
+            var m = new Match { id = "m", state = "PICKBAN", maps = { a, b }, teams = { new Team { id = "A", name = "Maroon", color = "#7a0019" }, new Team { id = "B", name = "White", color = "#e8e8e8" } } };
+            var s = new State { active = true, you = new You { id = "me", name = "Me" }, match = m };
+            var v = new View { linked = true, connected = true, state = s };
+            var now = new DateTime(2026, 1, 1);
+            string Says() => Words.Status(v, Side.Of(m), now).ToString();
+            void Players(string phase, string waiting, params RunPlayer[] p) => s.run = new Run { mapId = "1", phase = phase, waitingFor = waiting, players = p.ToList() };
+
+            Players("loading", "x", P("me", "loaded"), P("Trey", "loading")); Is(Says(), "Waiting for Trey", "one late"); Is(v.Scene, Scene.Run, "a run");
+            Players("loading", "x", P("Trey", "loading"), P("me", "loading")); Is(Says(), "Waiting for you and Trey", "two late");
+            Players("loading", "x", P("a", "failed"), P("b", "loading"), P("c", "loaded", false)); Is(Says(), "Waiting for 3 players", "three late");
+            Players("loading", "x", P("a", "loaded"), P("b", "ready")); Is(Says(), "Everyone ready", "all loaded");
+            Players("entering", "x", P("a", "loaded"), P("b", "ready")); Is(Says(), "Waiting for a", "going in");
+            Players("entering", null, P("a", "loaded"), P("b", "ready")); Is(Says(), "Starting", "started without one, older server");
+            Players("entering", "x", P("a", "loaded", false, true), P("b", "ready", true, false)); Is(Says(), "Starting", "started without one");
+            Players("entering", "x", P("a", "loaded", false, true), P("b", "entering", true, false)); Is(Says(), "Waiting for b", "started without one, another late");
+            Players("playing", null, P("a", "playing")); Is(Says(), "Playing now", "playing");
+            v.steppedOut = true; Is(v.Scene, Scene.Out, "stepped out"); Is(Says(), "Waiting for you", "stepped out"); v.steppedOut = false;
+            s.run = null;
+
+            m.turn = new Turn { teamId = "B", action = "BAN" }; Is(v.Scene, Scene.Pool, "a turn"); Is(Says(), "White to ban", "a turn");
+            m.turn = new Turn { teamId = "B", action = "BAN", waitingForMapId = "1" }; Is(v.Scene, Scene.Between, "a map is next"); Is(Says(), "Next", "none played yet"); Is(v.Next, a, "next");
+            var news = new News();
+            Is(news.Hear(s), null, "the first state is no news"); Is(news.Hear(s), null, "nor is the same one");
+            a.winnerId = "A"; a.played = true;
+            s = v.state = new State { active = true, you = s.you, match = m };
+            Is(v.news = news.Hear(s), "1", "a map won"); Is(Says(), "Maroon won map 1", "a map won"); Is(v.Next, b, "the one after it");
+            m.turn = new Turn { teamId = "A", action = "PICK" }; Is(v.Scene, Scene.Between, "won, shown before the next turn"); v.news = null; Is(v.Scene, Scene.Pool, "and then the turn");
+            a.winnerId = null; m.turn = null; Is(Says(), "Map 1 drawn", "a draw");
+            m.state = "COMPLETE"; Is(Says(), "Match over", "no winner"); m.winnerId = "B"; Is(Says(), "White won the match", "the end");
+            m.state = "SETUP"; m.maps.Clear(); Is(Says(), "Not started", "not started"); Is(v.Scene, Scene.Pool, "not started");
+            m.scheduledAt = new DateTimeOffset(new DateTime(2026, 1, 1, 19, 30, 0)).ToUnixTimeMilliseconds(); Is(Says(), "Starts 7:30 PM", "today");
+            m.scheduledAt = new DateTimeOffset(new DateTime(2026, 1, 3, 19, 30, 0)).ToUnixTimeMilliseconds(); Is(Says(), "Starts Jan 3, 7:30 PM", "another day");
+            s.active = false; Is(v.Scene, Scene.Other, "another game");
+            v.tooOld = "x"; Is(v.Scene, Scene.TooOld, "too old");
+            Is(new View { code = "ABC123" }.Scene, Scene.Code, "a code"); Is(new View { code = "ABC123", askedBy = "x" }.Scene, Scene.Asked, "asked"); Is(new View().Scene, Scene.Connecting, "nothing yet");
+            Is(Look.Hex(Look.Hex("#7a0019")), "#7a0019", "a colour"); Is(Look.Hex(Look.Hex("nonsense")), "#878787", "no colour");
+            Is(Look.Alike(Look.Hex("#123bff"), Look.Hex("#1a40f0")), true, "two blues"); Is(Look.Alike(Look.Hex("#7a0019"), Look.Hex("#e8e8e8")), false, "maroon and white");
+            return bad;
+        }
+    }
+}

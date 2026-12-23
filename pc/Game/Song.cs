@@ -87,6 +87,8 @@ namespace OneFifteen
             words = BeatSaberUI.CreateText((RectTransform)sign.transform, "", Vector2.zero);
             words.rectTransform.sizeDelta = new Vector2(160, 20);
             words.fontSize = 9;
+            // names are in it: none of them may be read as markup
+            words.parseCtrlCharacters = false;
             words.alignment = TextAlignmentOptions.Center;
         }
 
@@ -101,7 +103,7 @@ namespace OneFifteen
                 return;
             }
             var say = !double.IsInfinity(beginAt) ? "Get ready" : 
-                (!session.Connected ? "Connection lost. Reconnecting…" : Text.Safe(session.State?.run?.waitingFor ?? "Waiting for the others")) + "\n<size=55%><color=#aaaaaa>Hold the menu button to leave</color></size>";
+                (!session.Connected ? "Connection lost. Reconnecting…" : (session.State?.run?.waitingFor ?? "Waiting for the others").Replace("<", "< ")) + "\n<size=55%><color=#aaaaaa>Hold the menu button to leave</color></size>";
             if (words.text != say) words.text = say;
         }
 

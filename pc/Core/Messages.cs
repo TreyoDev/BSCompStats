@@ -74,6 +74,8 @@ namespace OneFifteen.Core
     {
         public string teamId, state, error;
         public bool online;
+        /// <summary>Started without them. Older servers do not say.</summary>
+        public bool? waived;
         public int? percent;
     }
 
