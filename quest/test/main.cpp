@@ -18,6 +18,7 @@
 #include "../sim/main.cpp"
 
 #include "../core/Files.hpp"
+#include "../core/Frames.hpp"
 #include "../game/StageShapes.hpp"
 
 namespace fs = std::filesystem;
@@ -978,6 +979,113 @@ static void TestStopMap(const fs::path& temp) {
     fs::remove_all(temp);
 }
 
+static string Slurp(const fs::path& p) { std::ifstream f(p, std::ios::binary); return {std::istreambuf_iterator<char>(f), {}}; }
+static void Spill(const fs::path& p, const string& s) { std::ofstream(p, std::ios::binary) << s; }
+static bool Holds(const string& s, std::string_view what) { return s.find(what) != string::npos; }
+
+static void TestLog(const fs::path& temp) {
+    using L = LogFile;
+    auto now = temp / "log.txt", before = temp / "log.1.txt";
+    auto line = [](std::string_view s) { return L::Line(L::Info, 1798056000123, s); };
+    Yes("a line", line("a\r\nb\n") == "2026-12-23T20:00:00.123Z INFO  a\n    b\n" && L::Line(L::Warn, 0, "x") == "1970-01-01T00:00:00.000Z WARN  x\n" && L::Line(L::Error, 0, "x") == "1970-01-01T00:00:00.000Z ERROR x\n");
+    Yes("no longer than 4000, and whole letters", line(string(3999, 'a') + "\xc3\xa9" + "b") == line(string(3999, 'a')) && line(string(5000, 'a')) == line(string(4000, 'a')));
+    Yes("what is no text", line("a\xff\x1b[1m\xc3") == line("a? [1m?") && line("\xc3\xa9 \xf0\x9f\x98\x80") == line("\xc3\xa9 ? ").substr(0, 31) + "\xc3\xa9 \xf0\x9f\x98\x80\n");
+
+    auto clean = [](string s) { return L::Clean(std::move(s), "secret-key", "com.beatgames.beatsaber"); };
+    Yes("the key", clean("a secret-key,secret-key b") == "a ...,... b");
+    Yes("any key of ours", clean("k of15_abcdefgh-_1, of15_abc") == "k ..., of15_abc");
+    Yes("a bearer", clean("Authorization: Bearer abc.def\nbEARER x Bearer ") == "Authorization: Bearer ...\nbEARER ... Bearer ...");
+    Yes("what is above the game", clean("in \"/sdcard/ModData/com.beatgames.beatsaber/Mods/x\" (/storage/emulated/0\\ModData/com.beatgames.beatsaber)") == "in \".../com.beatgames.beatsaber/Mods/x\" (.../com.beatgames.beatsaber)");
+    Yes("but no address, nor the name alone", clean("https://a.b/com.beatgames.beatsaber com.beatgames.beatsaber") == "https://a.b/com.beatgames.beatsaber com.beatgames.beatsaber");
+    Yes("whose computer", clean("/home/anna/x.cpp:3 C:\\Users\\Ben\\y /Users/cleo") == "/home/.../x.cpp:3 C:\\Users\\...\\y /Users/...");
+
+    {
+        L log;
+        log.Add(L::Info, "said before there is a file");
+        log.Open(temp);
+        log.Add(L::Warn, "a warning");
+        for (auto i = 0; i < 3; i++) log.Add(L::Info, "again");
+        log.Flush(1000);
+        auto s = Slurp(now);
+        Yes("written while it goes on", s.find("said before") < s.find("WARN  a warning") && Holds(s, "a warning"));
+        log.Close();
+    }
+    auto s = Slurp(now);
+    Yes("the same is counted", Holds(s, "(the same 2 more times)") && s.ends_with("INFO  closed\n") && !Holds(s, "Last time"));
+    { L log; log.Open(temp); log.Add(L::Info, "second"); log.Sleeps(true); log.Add(L::Info, "from another thread"); log.Flush(1000); }
+    Yes("closed well", !Holds(Slurp(now), "Last time") && Holds(Slurp(before), "said before"));
+    { L log; log.Open(temp); log.Add(L::Info, "third"); log.Sleeps(true); log.Sleeps(false); log.Flush(1000); }
+    Yes("ended while it slept", Holds(Slurp(now), "INFO  Last time the game was ended while it slept"));
+    { L log; log.Open(temp); log.Add(L::Info, "fourth"); log.Flush(1000); }
+    Yes("a crash", Slurp(now).find("WARN  Last time the game ended without closing") == 25 && Slurp(now).find("fourth") != string::npos);
+    { L log; log.Open(temp); log.Add(L::Info, "fifth"); log.Close(); }
+    Yes("three before it", Holds(Slurp(before), "fourth") && Holds(Slurp(temp / "log.2.txt"), "third") && Holds(Slurp(temp / "log.3.txt"), "second") && !fs::exists(temp / "log.4.txt"));
+
+    {
+        L log(2000, 3000);
+        log.Open(temp);
+        for (auto i = 0; i < 100; i++) log.Add(L::Info, "line " + std::to_string(i));
+        log.Add(L::Warn, "still said");
+        for (auto i = 0; i < 100; i++) log.Add(L::Error, "wrong " + std::to_string(i));
+        log.Close();
+    }
+    s = Slurp(now);
+    Yes("full", s.size() > 3000 && s.size() < 3200 && Holds(s, "only warnings") && Holds(s, "still said") && !Holds(s, "line 99") && Holds(s, "wrong 1\n") && !Holds(s, "wrong 99") && s.ends_with("closed\n"));
+
+    // many threads at once: every line, each in the order it was said by its own
+    {
+        L log;
+        log.Open(temp);
+        std::vector<std::thread> all;
+        for (auto t = 0; t < 8; t++) all.emplace_back([&, t] { for (auto i = 0; i < 500; i++) log.Add(L::Info, "t" + std::to_string(t) + " " + std::to_string(i)); });
+        for (auto& t : all) t.join();
+        log.Close();
+    }
+    s = Slurp(now);
+    std::array<int, 8> next{};
+    auto order = true;
+    for (size_t i = 0; (i = s.find("INFO  t", i)) != string::npos;) { i += 7; auto t = s[i] - '0'; order &= std::atoi(s.c_str() + i + 2) == next[t]++; }
+    Yes("from eight threads", order && std::all_of(next.begin(), next.end(), [](int n) { return n == 500; }));
+
+    // what is sent
+    L log;
+    log.Open(temp);
+    log.Add(L::Info, "newest secret-key");
+    log.Flush(1000);
+    auto sent = [&](size_t bytes = 512 * 1024) { return log.Newest("secret-key", "com.beatgames.beatsaber", bytes); };
+    Yes("both, the older first", sent().starts_with("20") && Holds(sent(), "t0 0\n") && sent().ends_with("newest ...\n") && sent().size() == Slurp(before).size() + Slurp(now).size() - 7);
+    for (size_t n = 60; n < 400; n++) { auto a = sent(n); if (a.size() > n || !a.starts_with("2026") || !a.ends_with("newest ...\n")) { Yes("cut at the start of a line, " + std::to_string(n), false); break; } }
+    Spill(before, "2026 a\n    b\n    c\n2026 d");
+    auto own = Slurp(now).size() - 7;
+    Yes("not in the middle of one that goes on", sent(own + 7 + 17).starts_with("2026 d\n20"));
+    Yes("a missing end of a line", sent().starts_with("2026 a\n    b\n    c\n2026 d\n20"));
+    fs::remove(before);
+    Yes("none before it", sent() == L::Clean(Slurp(now), "secret-key", ""));
+    fs::create_directories(before / "x");
+    Yes("a folder in its place", sent().ends_with("newest ...\n"));
+    string noise;
+    std::minstd_rand r{5};
+    for (auto i = 0; i < 700000; i++) noise += static_cast<char>(r());
+    fs::rename(before, temp / "folder");
+    Spill(before, noise);
+    auto a = sent();
+    Yes("noise becomes text", a.size() <= 512 * 1024 && a.size() > 500000 && a.find('\0') == string::npos && a.find('\xff') == string::npos);
+    fs::remove_all(temp);
+    fs::create_directories(temp.parent_path());
+    Spill(temp, "no folder");
+    { L log; log.Open(temp); log.Add(L::Info, "nowhere"); log.Close(); Yes("nowhere to write", log.Newest("", "x").empty()); }
+    fs::remove(temp);
+}
+
+static void TestFrames() {
+    Frames f(1000), none;
+    Yes("no frames", none.Tell() == "none");
+    for (auto i = 0; i < 1000; i++) f.Add(i == 500 ? 60 : i == 600 ? 25 : 10 + (i % 3) * .1f, i / 100.f);
+    f.Add(100, 10);
+    auto s = f.Tell();
+    Yes("told: " + s, s == "1001, the middle 10.10 ms, the longest 100.0 ms, over twice the middle 2, over four times 1; the longest at 10.0 s (100.0 ms), 5.0 s (60.0 ms), 6.0 s (25.0 ms), 0.0 s (10.2 ms), 0.1 s (10.2 ms); the middle is of the first 1000");
+}
+
 int main(int argc, char** argv) {
     if (argc > 2 && string(argv[1]) == "unzip") {
         try { Unzip(argv[2], argv[3]); } catch (const std::exception& e) { std::puts(e.what()); return 1; }
@@ -1036,6 +1144,8 @@ int main(int argc, char** argv) {
     TestPictureClock();
     TestReplay(examples);
     TestRecorder();
+    TestFrames();
+    TestLog(fs::temp_directory_path() / ("onefifteen-log-" + std::to_string(getpid())));
     TestHosts(fs::temp_directory_path() / ("onefifteen-sites-" + std::to_string(getpid())));
     TestDisk(fs::temp_directory_path() / ("onefifteen-test-" + std::to_string(getpid())));
     TestStopMap(fs::temp_directory_path() / ("onefifteen-stop-" + std::to_string(getpid())));
