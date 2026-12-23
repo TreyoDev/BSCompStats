@@ -46,7 +46,9 @@ get_filename_component(art ${CMAKE_SOURCE_DIR}/../pc/Game/art ABSOLUTE)
 file(GLOB drawings ${art}/*.png)
 set_source_files_properties(game/Parts.cpp PROPERTIES OBJECT_DEPENDS "${drawings}")
 target_compile_definitions(onefifteen PRIVATE MOD_ID="onefifteen" MOD_VERSION="${MOD_VERSION}" ART_DIR="${art}" UNITY_2021 HAS_CODEGEN NEED_UNSAFE_CSHARP FMT_HEADER_ONLY)
-target_compile_options(onefifteen PRIVATE -Wall -Wno-unused-variable -Wno-invalid-offsetof -Wno-extra-qualification -fdeclspec -frtti -fexceptions -fvisibility=hidden)
+target_compile_options(onefifteen PRIVATE -Wall -Wno-unused-variable -Wno-invalid-offsetof -Wno-extra-qualification -fdeclspec -frtti -fexceptions -fvisibility=hidden
+    # the log names source files: without the folders of whoever built it
+    -ffile-prefix-map=${CMAKE_SOURCE_DIR}/=)
 target_include_directories(onefifteen SYSTEM PRIVATE
     ${inc} ${inc}/bs-cordl/include ${inc}/fmt/fmt/include ${inc}/paper2_scotland2/shared/utfcpp/source
     ${inc}/libil2cpp/il2cpp/libil2cpp ${inc}/libil2cpp/il2cpp/external/baselib/Include
