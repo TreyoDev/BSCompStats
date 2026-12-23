@@ -22,3 +22,6 @@ packages/db/generated/
 .claude/scratch/
 .claude/sessions/
 .claude/cache/
+
+# built by hand for the live test
+apps/mod/test/.live-*.mjs
