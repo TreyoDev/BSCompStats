@@ -171,6 +171,8 @@ namespace OneFifteen {
         for (auto& p : run.players)
             if (!p.waived.value_or(false) && (!p.online || !(p.state == "ready" || (run.phase == "loading" && p.state == "loaded")))) late.push_back(&p);
         if (late.empty()) return run.phase == "loading" ? "Everyone ready" : "Starting";
+        // their own game is still settling: nothing they could do about it
+        if (run.phase == "entering" && late.size() == 1 && late[0]->id == you && late[0]->online) return "Getting ready";
         if (late.size() > 2) return "Waiting for " + std::to_string(late.size()) + " players";
         std::stable_partition(late.begin(), late.end(), [&](auto p) { return p->id == you; });
         auto name = [&](auto p) { return p->id == you ? "you" : p->name; };

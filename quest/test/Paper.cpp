@@ -312,6 +312,7 @@ static void Check() {
     runs("loading", true, {p("a", "failed"), p("b", "loading"), p("c", "loaded", false)}, "Waiting for 3 players", "three late");
     runs("loading", true, {p("a", "loaded"), p("b", "ready")}, "Everyone ready", "all loaded");
     runs("entering", true, {p("a", "loaded"), p("b", "ready")}, "Waiting for a", "going in");
+    runs("entering", true, {p("me", "entering"), p("b", "ready")}, "Getting ready", "going in, only this one still is");
     runs("entering", false, {p("a", "loaded"), p("b", "ready")}, "Starting", "started without one, older server");
     runs("entering", true, {p("a", "loaded", false, true), p("b", "ready", true, false)}, "Starting", "started without one");
     runs("entering", true, {p("a", "loaded", false, true), p("b", "entering", true, false)}, "Waiting for b", "started without one, another late");

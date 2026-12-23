@@ -336,7 +336,9 @@ namespace OneFifteen {
                     row.name.Color(ink); row.score.Color(ink);
                 }
             auto& turn = v.Match()->turn;
-            auto picks = turn && !turn->waitingForMapId ? Of(sides, turn->teamId) : nullptr;
+            // whose turn it is after the map just played is known before anyone has closed its scores
+            auto held = turn ? v.Map(turn->waitingForMapId) : nullptr;
+            auto picks = turn && (!held || Done(*held)) ? Of(sides, turn->teamId) : nullptr;
             auto to = picks ? nullptr : v.Next();
             next.On(picks || to);
             nextStep.On(picks);
@@ -567,7 +569,7 @@ namespace OneFifteen {
         Row<Line> rows;
 
         explicit Things(Group& on) : g(on) {
-            title.Text("Order of play");
+            title.Text("Maps");
             for (auto i = 0; i < Most; i++) rows.push_back(std::make_unique<Line>(g));
         }
 
