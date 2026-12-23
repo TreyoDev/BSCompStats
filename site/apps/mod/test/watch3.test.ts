@@ -87,6 +87,31 @@ describe('a game that watches', () => {
     for (const g of all) expect(g.songs[0]!.ended! - g.songs[0]!.began!).toBeLessThan(2700);
   });
 
+  it('beside its own player it stays through the song, with the others in it and nobody else', async () => {
+    const beside = (key: string) => {
+      const v = new Viewer(url(), key, matchId, undefined, true);
+      viewers.push(v);
+      return v.connect();
+    };
+    const hers = beside((await device(erin)).key), cat = beside((await device(Cat)).key);
+    await until('in', () => hers.watching && cat.watching);
+    const { all, id } = await play(2500);
+    await until('she is in the song', () => all[0].song);
+    // also one that comes only now, as after a lost connection
+    const again = beside((await device(erin)).key);
+    await until('the others, whole', () => again.run?.id === id && again.run.players.every((p) => again.whole(id, p.id)));
+    expect(again.run!.players.map((p) => p.id)).not.toContain(erin);
+    expect(again.run!.players).toHaveLength(3);
+    expect([...again.pictures.keys()].some((k) => k.endsWith(erin))).toBe(false);
+    await until('hers too', () => hers.run!.players.every((p) => hers.whole(id, p.id)));
+    expect([hers.closes, again.closes, hers.refused, again.refused]).toEqual([[], [], 0, 0]);
+    // who is not in the run gets nothing of it
+    expect(cat.run).toBeNull();
+    expect(cat.received).toBe(0);
+    await until('done', async () => (await run(id)).phase === 'done');
+    for (const g of all) expect(g.songs[0]!.ended! - g.songs[0]!.began!).toBeLessThan(2700);
+  });
+
   it('never takes a place of an overlay', async () => {
     const keys = await Promise.all(Array.from({ length: 101 }, () => device(Cat)));
     const socket = (key: string) => new Promise<{ ws: WebSocket; code: number }>((resolve) => {

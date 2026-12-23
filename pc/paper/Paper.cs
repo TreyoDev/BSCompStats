@@ -235,7 +235,7 @@ namespace OneFifteen
         public void Choose(string map) { } public void Press(Can what) { } public void Yes() { } public void No() { }
         public void ShowSites(bool on) { } public void ScrollSites(int first) { } public void Use(string host) { } public void AskRemove(string host) { } public void Remove() { }
         public void StartTyping() { } public void Type(string what) { } public void Erase() { } public void Typed() { } public void Trust() { }
-        public void AskLogs() { } public void Logs(bool on) { }
+        public void AskLogs() { } public void Logs(bool on) { } public void Beside() { }
     }
 
     static class Paper
@@ -292,7 +292,7 @@ namespace OneFifteen
             foreach (var (name, now) in new[] {
                 ("desk-past", new HallNow { players = four, song = "A Song With Quite A Long Name To It", seen = Seen.Behind, who = 1, time = 83, length = 215 }),
                 ("desk-stopped", new HallNow { players = four.Take(2).ToList(), song = "Song", seen = Seen.All, still = true, time = 0, length = 215 }),
-                ("desk-live", new HallNow { players = four, song = "A Song With Quite A Long Name To It And More", seen = Seen.Eyes, who = 3, live = true }),
+                ("desk-live", new HallNow { players = four, song = "A Song With Quite A Long Name To It And More", seen = Seen.Place, who = 3, live = true }),
                 ("desk-waiting", new HallNow { players = four.Take(3).ToList(), song = "Song", seen = Seen.Side, who = 0, live = true, status = "Reconnecting" }) })
             {
                 desk.Show(now, Side.Of(teams));

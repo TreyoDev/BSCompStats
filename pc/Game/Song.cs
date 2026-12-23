@@ -40,6 +40,7 @@ namespace OneFifteen
         IVRPlatformHelper vr;
         DiContainer game;
         FloatingScreen sign;
+        Neighbours neighbours;
         // made before the song: in it only two numbers a frame go in
         Smooth smooth;
         TextMeshProUGUI words;
@@ -116,7 +117,8 @@ namespace OneFifteen
         /// </summary>
         bool OtherModStillWaiting() => stealth != null && Clock.Local - heldSince < 30000 && (bool)stealth.GetValue(null);
         static readonly FieldInfo stealth = Type.GetType("AutoPauseStealth.AutoPauseStealthController, AutoPauseStealth")?.GetField("StabilityPeriodActive", BindingFlags.Static | BindingFlags.Public);
-        double heldSince;
+        double heldSince, askedAt;
+        bool asked;
 
         /// <summary>Asked by the game each frame once everything of its own is in place: may the song begin?</summary>
         public bool MayBegin()
@@ -127,10 +129,36 @@ namespace OneFifteen
                 if (OtherModStillWaiting()) return false;
                 // the game looks at this only once we let it go on, and then goes back to the menu by itself
                 if (audio.songFailedToLoad) { session.NoSound(); return false; }
+                // all of it before the player is ready, so before anybody's song begins
+                if (!asked) { asked = true; Others(); askedAt = Clock.Local; }
+                if (neighbours != null && neighbours.Rehearsing && Clock.Local - askedAt < 5000) return false;
                 ready = true;
                 session.Ready();
             }
             return Clock.Local >= beginAt;
+        }
+
+        /// <summary>The others beside them, when they have asked for that. Whatever is wrong with it, the song is as without.</summary>
+        void Others()
+        {
+            if (!Neighbours.On || !session.Can("beside")) return;
+            try
+            {
+                var s = session;
+                var key = s.Store.Key;
+                var level = map.Level.GetDifficultyBeatmapData(map.Key.beatmapCharacteristic, map.Key.difficulty);
+                neighbours = Neighbours.Make(s.State?.run ?? run, s.State?.match, s.State?.you?.id, s.Server, () => key, game.Resolve<ColorScheme>(), game.Resolve<IReadonlyBeatmapData>(),
+                    level?.noteJumpMovementSpeed ?? 0, game.Resolve<IVariableMovementDataProvider>().jumpDistance);
+                Plugin.Log.Info(neighbours == null ? "Nobody else to show beside this player" : "The others are shown beside this player");
+            }
+            catch (Exception e) { Plugin.Log.Error("The others are not shown: " + e); Alone(); }
+        }
+
+        void Alone()
+        {
+            var n = neighbours;
+            neighbours = null;
+            try { n?.End(); } catch (Exception e) { Plugin.Log.Error(e); }
         }
 
         public void BeginAt(double local) => beginAt = local;
@@ -154,6 +182,7 @@ namespace OneFifteen
             }
             if (!begun || over || audio == null || Time.unscaledTime < nextLive) return;
             nextLive = Time.unscaledTime + 0.25f;
+            neighbours?.Mine(audio.songTime, score.multipliedScore, score.immediateMaxPossibleMultipliedScore, misses, Failed);
             session.Live(new Live
             {
                 songTime = Math.Round(audio.songTime, 3), score = score.multipliedScore, maxSoFar = score.immediateMaxPossibleMultipliedScore,
@@ -196,6 +225,7 @@ namespace OneFifteen
         void Over(LevelCompletionResults r)
         {
             over = true;
+            Alone();
             if (!begun) return;
             var frames = smooth;
             System.Threading.Tasks.Task.Run(() => Plugin.Log.Info("The song's frames: " + frames.Tell()));

@@ -76,7 +76,7 @@ is. `link.expired`: ask for a new code. `unlink` is the player's own "Not you?".
 
 ## Looking around (3)
 
-`welcome.site` says what the site is called and what it has: `look`, `watch`, `manage`, `logs`. A mod shows only those parts, and none when it
+`welcome.site` says what the site is called and what it has: `look`, `watch`, `manage`, `logs`, `beside`. A mod shows only those parts, and none when it
 is left out. Nothing here has any part in playing a match: `state` alone decides that.
 
 - `look` says what the player has open: `home`, a `tournament`, a `match`, or null for nothing. One at a time; the newest counts. The
@@ -337,6 +337,10 @@ use. 1011 and 1012 (the server restarts), or no code at all: reconnect, with `ha
   each game: a new one ends the old (4001). 100 at most, beside the 50 above. Its player in a song, on any game of theirs: refused with 409,
   or closed with 4002. `picture: false` in `watch`: only `watching` and `numbers`, for a score display.
 - A game that watches holds the picture at least 10 seconds back, and closes this connection before its player's own run loads.
+- **The others beside a player, while they play** (`beside` in `site.can`): the same connection with the header `X-Beside: 1`. It is open to a game in a song and
+  is not closed for one, but gets only the run its own player is in, without that player; `run` is null for any other. Only when the player has turned it on:
+  off until then. A game connects while it is held, before the song begins, and lets go of it when the song is over, before the result goes out. It stays 2 seconds
+  behind. The song never waits for it, and goes on as it is when it is lost.
 - `ping` every 2 seconds, `pong`, 10 seconds of silence and reconnecting: as for games. As for games too, a connection that
   reads nothing while more and more waits for it is ended (a game's at 1 MB, a viewer's at 2 MB).
 - A viewer that reads slowly gets its batches later. It never holds up a game or another viewer: with 256 KB waiting for it, the server

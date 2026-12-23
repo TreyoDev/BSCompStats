@@ -38,7 +38,7 @@ namespace OneFifteen
         AudioTimeSyncController audio;
         GameSongController song;
         IReturnToMenuController back;
-        Transform viewer, head;
+        Transform viewer;
         bool leaving;
         float tellAt;
 
@@ -94,7 +94,6 @@ namespace OneFifteen
         void Furnish(BeatmapObjectSpawnController spawner)
         {
             var body = Here<PlayerTransforms>();
-            head = (Transform)Get(body, "_headTransform");
             var origin = (Transform)Get(body, "_originTransform");
             // between the game's own room and the viewer in it: moved instead of anything of the game's
             viewer = new GameObject("One Fifteen viewer").transform;
@@ -159,8 +158,8 @@ namespace OneFifteen
             if (hall == null) return;
             // from the side the next one would stand in the way
             hall.Only = view == Seen.Side ? Who : -1;
-            hall.Inside = view == Seen.Place || view == Seen.Eyes ? Who : -1;
-            Place(true);
+            hall.Inside = view == Seen.Place ? Who : -1;
+            Place();
             Tell();
         }
 
@@ -169,7 +168,6 @@ namespace OneFifteen
             if (hall == null || leaving) return;
             try
             {
-                if (View == Seen.Eyes) Place();
                 if (UnityEngine.Time.unscaledTime < tellAt) return;
                 tellAt = UnityEngine.Time.unscaledTime + 0.25f;
                 Tell();
@@ -198,12 +196,13 @@ namespace OneFifteen
                 p.Line.Numbers(time(p), out var n);
                 o.score = n.score; o.combo = n.combo; o.misses = n.misses; o.failed = n.failed;
                 o.accuracy = n.maxSoFar > 0 ? (double)n.score / n.maxSoFar : 0;
-                hall.Say(i, Desk.Numbers(o));
             }
+            for (var i = 0; i < now.players.Count; i++) hall.Say(i, Standing.Rank(now.players, i), now.players[i]);
+            hall.Lead(now.players);
             desk.Show(now, sides);
         }
 
-        void Place(bool fresh = false)
+        void Place()
         {
             var x = Lane.FullX(Who, hall.Count);
             var (at, turn) = View switch
@@ -216,16 +215,6 @@ namespace OneFifteen
                 _ => (new Vector3(x, 0, 0), 0f),
             };
             var way = Quaternion.Euler(0, turn, 0);
-            if (View == Seen.Eyes)
-            {
-                var f = default(Frame);
-                if (hall.Pose(Who, ref f))
-                {
-                    // their head, its trembling taken out; the viewer can still look around in it
-                    way = Quaternion.Slerp(viewer.rotation, new Quaternion(f.head.qx, f.head.qy, f.head.qz, f.head.qw), fresh ? 1 : 1 - Mathf.Exp(-UnityEngine.Time.unscaledDeltaTime * 10));
-                    at = new Vector3(x + f.head.x, f.head.y, f.head.z) - way * viewer.InverseTransformPoint(head.position);
-                }
-            }
             viewer.SetPositionAndRotation(at, way);
             hall.Face(turn);
         }

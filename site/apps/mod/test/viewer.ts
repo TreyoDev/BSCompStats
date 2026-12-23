@@ -20,10 +20,10 @@ export class Viewer {
   private pings: NodeJS.Timeout | undefined;
   private readonly read = new Map<Uint8Array, PlayBatch>();
 
-  constructor(readonly url: string, readonly key: string, readonly matchId: string, readonly picture?: boolean) {}
+  constructor(readonly url: string, readonly key: string, readonly matchId: string, readonly picture?: boolean, readonly beside = false) {}
 
   connect(): this {
-    const ws = (this.ws = new WebSocket(this.url.replace(/ws$/, 'watch'), { headers: { authorization: `Bearer ${this.key}` } }));
+    const ws = (this.ws = new WebSocket(this.url.replace(/ws$/, 'watch'), { headers: { authorization: `Bearer ${this.key}`, ...(this.beside ? { 'x-beside': '1' } : {}) } }));
     ws.on('error', () => {});
     ws.on('unexpected-response', (_, res) => { this.refused = res.statusCode ?? 0; ws.terminate(); });
     ws.on('close', (code) => this.closes.push(code));

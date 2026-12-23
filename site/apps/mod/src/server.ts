@@ -341,7 +341,7 @@ export async function startServer(options: Options): Promise<{ port: number; sto
     send(c, {
       // (a game from before 3 hears exactly what it always did)
       type: 'welcome', protocol: msg.protocol >= 3 ? PROTOCOL : 2, linked: c.device !== null, time: Date.now(),
-      ...(msg.protocol >= 3 ? { site: { name: site.name.slice(0, 40), can: ['look', 'watch', 'manage', 'logs'] } } : {}),
+      ...(msg.protocol >= 3 ? { site: { name: site.name.slice(0, 40), can: ['look', 'watch', 'manage', 'logs', 'beside'] } } : {}),
     });
     if (!c.device) {
       if (c.hadKey) send(c, { type: 'unlinked' });
@@ -684,7 +684,7 @@ export async function startServer(options: Options): Promise<{ port: number; sto
       const key = keyFrom(req);
       if (key && looksLikeDeviceKey(key)) {
         if (viewers.games() >= WATCHING_GAMES) return tooMany();
-        return void viewers.gameKey(key).then((by) => {
+        return void viewers.gameKey(key, req.headers['x-beside'] === '1').then((by) => {
           if (!by) socket.end('HTTP/1.1 401 Unauthorized\r\n\r\n');
           else if (stopping) socket.destroy();
           else if (by === 'in a song') socket.end('HTTP/1.1 409 Conflict\r\n\r\n');

@@ -43,6 +43,8 @@ namespace OneFifteen.Core
 
         public int[] Waits = { 1000, 2000, 4000, 5000 };
         public double Behind = 10;
+        /// <summary>For Beside: the site lets it in while the player is in their song, and says only who else is in that.</summary>
+        public bool Beside;
         /// <summary>No more than this is kept of all players' pictures, in bytes.</summary>
         public long Room = 40 * 1024 * 1024;
         const int SilentMs = 10000, PingMs = 2000, TextMost = 1024 * 1024;
@@ -128,6 +130,7 @@ namespace OneFifteen.Core
         {
             var k = key();
             if (k != null) socket.Options.SetRequestHeader("Authorization", "Bearer " + k);
+            if (Beside) socket.Options.SetRequestHeader("X-Beside", "1");
             await InTime(socket.ConnectAsync(uri, token)).ConfigureAwait(false);
             if (stopped) return false;
             await Say(socket, WatchAgain(), token).ConfigureAwait(false);

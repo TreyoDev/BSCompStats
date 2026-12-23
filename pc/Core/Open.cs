@@ -54,5 +54,7 @@ namespace OneFifteen.Core
         void ShowSites(bool on); void ScrollSites(int first); void Use(string host); void AskRemove(string host); void Remove();
         void StartTyping(); void Type(string what); void Erase(); void Typed(); void Trust();
         void AskLogs(); void Logs(bool on);
+        /// <summary>The others beside the player while they play: on or off.</summary>
+        void Beside();
     }
 }

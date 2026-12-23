@@ -75,10 +75,13 @@ namespace OneFifteen
             public Start start;
             public Matrix4x4 at;
             public Color team;
-            public Color[] colors;
+            public Color[] colors, map;
             public Trail[] trails;
             public FloatingScreen sign;
-            public TextMeshProUGUI name, numbers;
+            public TextMeshProUGUI name, place, numbers, points;
+            /// <summary>What was said last, so that nothing is written that is there already.</summary>
+            public int rank = -1, score = -1, misses = -1;
+            public bool failed, waiting;
             public double sparkedTo = double.NaN;
         }
 
@@ -91,6 +94,12 @@ namespace OneFifteen
         NoteCutParticlesEffect sparks;
         ObstacleData[] walls = new ObstacleData[0];
         Row[] rows = new Row[0];
+        Side[] sides;
+        FloatingScreen banner;
+        TextMeshProUGUI lead;
+        int? led;
+        /// <summary>The player's own lane, which the game draws: only the sign is over it. -1: there is none.</summary>
+        int own = -1;
         Func<double> clock;
         Func<Watched, double> time;
         float speed, distance;
@@ -101,19 +110,24 @@ namespace OneFifteen
         public int Count => rows.Length;
 
         /// <param name="colors">The map's own, left and right.</param>
-        public static Hall Make(Watched[] players, Side[] sides, Color[] colors, IReadonlyBeatmapData map, float speed, float distance, Func<double> clock, Func<Watched, double> time)
+        /// <param name="places">Where each lane is, from left to right. Null: side by side around the middle.</param>
+        /// <param name="own">Which of them is the player's own, when they play: then the signs are far away, over what comes at them.</param>
+        public static Hall Make(Watched[] players, Side[] sides, Color[] colors, IReadonlyBeatmapData map, float speed, float distance, Func<double> clock, Func<Watched, double> time, float[] places = null, int own = -1)
         {
             var h = new GameObject("One Fifteen hall").AddComponent<Hall>();
-            h.clock = clock; h.time = time; h.speed = speed; h.distance = distance;
+            h.clock = clock; h.time = time; h.speed = speed; h.distance = distance; h.own = own; h.sides = sides;
             h.Models();
+            // (they are the game's own, and in a song of the player's own they are for their cuts)
+            if (own >= 0) h.sparks = null;
             h.walls = map.GetBeatmapDataItems<ObstacleData>(0).ToArray();
             var n = Math.Min(players.Length, Lane.Most);
             h.rows = players.Take(n).Select((p, i) =>
             {
                 var side = sides?.FirstOrDefault(s => s.Team.id == p.Who.teamId);
-                return new Row { who = p, at = Matrix4x4.Translate(new Vector3(Lane.FullX(i, n), 0, 0)), team = side?.Line ?? Look.Muted, colors = colors };
+                return new Row { who = p, at = Matrix4x4.Translate(new Vector3(places == null ? Lane.FullX(i, n) : places[i], 0, own < 0 ? 0 : Ahead)), team = side?.Line ?? Look.Muted, colors = colors, map = colors };
             }).ToArray();
             for (var i = 0; i < n; i++) h.Sign(h.rows[i], sides?.FirstOrDefault(s => s.Team.id == players[i].Who.teamId)?.Name ?? Look.Ink);
+            if (sides != null) h.Banner(n);
             return h;
         }
 
@@ -187,38 +201,105 @@ namespace OneFifteen
         // ------------------------------------------------------------ names
 
         const float SignSize = 2.4f;
+        /// <summary>The others stand this much further on than the player: level with them only their blocks would be seen without turning around.</summary>
+        const float Ahead = 2.5f;
+        // over the blocks (and where many have a clock), and far away when somebody plays: the eyes stay where they are
+        Vector3 SignAt => own < 0 ? new Vector3(0, 3.2f, 3) : new Vector3(0, 4.9f, 9);
+
+        FloatingScreen Board(Vector2 size, Vector3 at)
+        {
+            var s = FloatingScreen.CreateFloatingScreen(size, false, at, Quaternion.identity);
+            s.transform.localScale *= SignSize;
+            s.transform.SetParent(transform, true);
+            return s;
+        }
+
+        static TextMeshProUGUI Text(FloatingScreen on, float x, float y, float wide, float size, Color ink, TextAlignmentOptions to = TextAlignmentOptions.Center)
+        {
+            var t = BeatSaberUI.CreateText((RectTransform)on.transform, "", new Vector2(x, y));
+            t.rectTransform.sizeDelta = new Vector2(wide, size * 1.4f);
+            t.richText = t.parseCtrlCharacters = t.raycastTarget = t.enableWordWrapping = false;
+            t.enableAutoSizing = true; t.fontSizeMin = size / 2; t.fontSizeMax = size;
+            t.overflowMode = TextOverflowModes.Ellipsis;
+            t.alignment = to;
+            t.color = ink;
+            return t;
+        }
+
         void Sign(Row r, Color c)
         {
-            r.sign = FloatingScreen.CreateFloatingScreen(new Vector2(64, 18), false, r.at.MultiplyPoint3x4(new Vector3(0, 2.75f, 3)), Quaternion.identity);
-            r.sign.transform.localScale *= SignSize;
-            r.sign.transform.SetParent(transform, true);
-            TextMeshProUGUI Text(float y, float size, Color ink)
-            {
-                var t = BeatSaberUI.CreateText((RectTransform)r.sign.transform, "", new Vector2(0, y));
-                t.rectTransform.sizeDelta = new Vector2(64, size * 1.4f);
-                t.richText = t.parseCtrlCharacters = t.raycastTarget = t.enableWordWrapping = false;
-                t.enableAutoSizing = true; t.fontSizeMin = size / 2; t.fontSizeMax = size;
-                t.overflowMode = TextOverflowModes.Ellipsis;
-                t.alignment = TextAlignmentOptions.Center;
-                t.color = ink;
-                return t;
-            }
-            r.name = Text(4, 8, c);
-            r.numbers = Text(-4, 5.5f, Look.Ink);
+            r.sign = Board(new Vector2(72, 48), new Vector3(r.at.m03, 0, 0) + SignAt);
+            r.place = Text(r.sign, 0, 15.5f, 70, 10, Look.Ink);
+            r.name = Text(r.sign, 0, 4, 70, 10, c);
+            r.numbers = Text(r.sign, 0, -6.5f, 70, 9, Look.Ink);
+            r.points = Text(r.sign, 0, -16, 70, 8, Look.Muted);
             r.name.text = Words.Clean(r.who.Who.name, x => BeatSaberUI.MainTextFont.HasCharacter(x, true, true));
         }
 
-        public void Say(int i, string numbers) { if (i < rows.Length && rows[i].numbers.text != numbers) rows[i].numbers.text = numbers; }
+        /// <summary>Over the middle of all lanes: who leads.</summary>
+        void Banner(int n)
+        {
+            var middle = (rows[0].at.m03 + rows[n - 1].at.m03) / 2;
+            banner = Board(new Vector2(150, 22), new Vector3(middle, 0, 0) + SignAt + new Vector3(0, own < 0 ? 1.6f : 1.4f, 0));
+            lead = Text(banner, 0, 0, 150, 14, Look.Ink);
+        }
+
+        /// <summary>How one stands. `rank` 0: not known.</summary>
+        public void Say(int i, int rank, WatchPlayer p)
+        {
+            if (i >= rows.Length) return;
+            var r = rows[i];
+            if (r.rank != rank) { r.rank = rank; r.place.text = Standing.Place(rank); r.place.color = rank == 1 ? Look.Good : Look.Ink; }
+            if (r.score == p.score && r.misses == p.misses && r.failed == p.failed && r.waiting == p.waiting) return;
+            r.score = p.score; r.misses = p.misses; r.failed = p.failed; r.waiting = p.waiting;
+            r.numbers.text = Desk.Numbers(p);
+            r.points.text = p.waiting || p.score == 0 ? "" : Standing.Points(p.score);
+        }
+
+        public void Lead(IReadOnlyList<WatchPlayer> all)
+        {
+            if (lead == null) return;
+            var by = Standing.Lead(all, sides[0].Team.id, sides[1].Team.id);
+            if (by == led) return;
+            led = by;
+            var side = by == null || by == 0 ? null : sides[by > 0 ? 0 : 1];
+            lead.color = side?.Name ?? Look.Muted;
+            lead.text = by == null ? "" : by == 0 ? "Level" : Words.Clean(side.Team.name, x => BeatSaberUI.MainTextFont.HasCharacter(x, true, true)) + "  +" + Standing.Points(Math.Abs(by.Value));
+        }
+
+        public Watched Who(int i) => rows[i].who;
+        /// <summary>The same player, as they are known now.</summary>
+        public void Cast(int i, Watched who, bool anew = false)
+        {
+            if (i >= rows.Length || rows[i].who.Who.id != who.Who.id) return;
+            var r = rows[i];
+            r.who = who;
+            if (!anew) return;
+            r.start = null;
+            r.sparkedTo = double.NaN;
+        }
+
+        /// <summary>All of it drawn, but so small and far away that nobody sees it.</summary>
+        public void Small(bool on)
+        {
+            transform.localScale = Vector3.one * (on ? 0.0005f : 1);
+            transform.position = on ? new Vector3(0, 1.5f, 20) : Vector3.zero;
+            small = on ? Matrix4x4.TRS(new Vector3(0, 1.5f, 20), Quaternion.identity, Vector3.one * 0.0005f) : Matrix4x4.identity;
+        }
+        Matrix4x4 small = Matrix4x4.identity;
+
         /// <summary>The names look to the viewer, who only ever turns around upright.</summary>
-        public void Face(float turn) { foreach (var r in rows) r.sign.transform.rotation = Quaternion.Euler(0, turn, 0); }
+        public void Face(float turn)
+        {
+            foreach (var r in rows) r.sign.transform.rotation = Quaternion.Euler(0, turn, 0);
+            // from the side only the one is there
+            if (banner != null) banner.gameObject.SetActive(Only < 0);
+        }
 
         // ------------------------------------------------------------ every frame
 
         static Quaternion Turn(in Place p) => new Quaternion(p.qx, p.qy, p.qz, p.qw);
         static Matrix4x4 At(in Place p) => Matrix4x4.TRS(new Vector3(p.x, p.y, p.z), Turn(p), Vector3.one);
-
-        /// <summary>Where the head and hands of one are, in the lane.</summary>
-        public bool Pose(int i, ref Frame f) => i < rows.Length && rows[i].who.Line.Pose(time(rows[i].who), ref f);
 
         void LateUpdate()
         {
@@ -230,7 +311,7 @@ namespace OneFifteen
                 {
                     var on = Only < 0 || Only == i;
                     if (rows[i].sign.gameObject.activeSelf != (on && Inside != i)) rows[i].sign.gameObject.SetActive(on && Inside != i);
-                    if (on) Draw(rows[i], double.IsNaN(now) ? now : time(rows[i].who), Inside == i);
+                    if (on && i != own) Draw(rows[i], double.IsNaN(now) ? now : time(rows[i].who), Inside == i);
                 }
             }
             catch (Exception e)
@@ -245,26 +326,27 @@ namespace OneFifteen
 
         void Draw(Row r, double t, bool inside)
         {
+            var at = small * r.at;
             const float near = -1.1f, far = 28, wide = 2.9f, line = 0.035f;
-            Plain(r.at, new Vector3(0, -0.03f, (near + far) / 2), new Vector3(wide, 0.06f, far - near), Floor);
-            foreach (var x in new[] { -wide / 2, wide / 2 }) Plain(r.at, new Vector3(x, 0, (near + far) / 2), new Vector3(line, 0.07f, far - near), r.team);
-            Plain(r.at, new Vector3(0, 0, near), new Vector3(wide, 0.07f, line), r.team);
+            Plain(at, new Vector3(0, -0.03f, (near + far) / 2), new Vector3(wide, 0.06f, far - near), Floor);
+            foreach (var x in new[] { -wide / 2, wide / 2 }) Plain(at, new Vector3(x, 0, (near + far) / 2), new Vector3(line, 0.07f, far - near), r.team);
+            Plain(at, new Vector3(0, 0, near), new Vector3(wide, 0.07f, line), r.team);
             if (double.IsNaN(t)) return;
             if (r.start == null) { r.start = r.who.Line.Start; if (r.start == null) return; Dress(r); }
             var jump = r.start.jumpDistance >= 2 && r.start.jumpDistance <= 100 ? r.start.jumpDistance : distance;
-            Walls(r, t, jump);
-            Blocks(r, t, jump);
+            Walls(r, at, t, jump);
+            Blocks(r, at, t, jump);
 
             var f = default(Frame);
             if (!r.who.Line.Pose(t, ref f)) return;
             if (!inside)
             {
-                var head = r.at * At(f.head);
+                var head = at * At(f.head);
                 Plain(head, new Vector3(0, 0, -0.06f), new Vector3(0.17f, 0.23f, 0.17f), Skin);
                 Plain(head, new Vector3(0, 0.02f, 0.06f), new Vector3(0.19f, 0.11f, 0.1f), Glass);
             }
-            Draw(saber, r.at * At(f.left), r.colors[0]);
-            Draw(saber, r.at * At(f.right), r.colors[1]);
+            Draw(saber, at * At(f.left), r.colors[0]);
+            Draw(saber, at * At(f.right), r.colors[1]);
             if (trail == null) return;
             for (var k = 0; k < Trail.Rows; k++)
             {
@@ -272,18 +354,19 @@ namespace OneFifteen
                 r.trails[0].Put(k, f.left);
                 r.trails[1].Put(k, f.right);
             }
-            foreach (var x in r.trails) { x.Done(); Graphics.DrawMesh(x.mesh, r.at, trail, 0, null, 0, null, ShadowCastingMode.Off, false, null, LightProbeUsage.Off); }
+            foreach (var x in r.trails) { x.Done(); Graphics.DrawMesh(x.mesh, at, trail, 0, null, 0, null, ShadowCastingMode.Off, false, null, LightProbeUsage.Off); }
         }
 
         /// <summary>Their own colours are known once their first batch is here.</summary>
         void Dress(Row r)
         {
-            r.colors = new[] { r.start.left == null ? r.colors[0] : Look.Hex(r.start.left), r.start.right == null ? r.colors[1] : Look.Hex(r.start.right) };
+            if (r.trails != null) foreach (var x in r.trails) { made.Remove(x.mesh); Destroy(x.mesh); }
+            r.colors = new[] { r.start.left == null ? r.map[0] : Look.Hex(r.start.left), r.start.right == null ? r.map[1] : Look.Hex(r.start.right) };
             r.trails = r.colors.Select(c => new Trail(c)).ToArray();
             foreach (var x in r.trails) made.Add(x.mesh);
         }
 
-        void Blocks(Row r, double t, float jump)
+        void Blocks(Row r, in Matrix4x4 lane, double t, float jump)
         {
             var lift = Lane.Lift(r.start);
             var n = r.who.Line.Notes(t - 0.7, t + jump / 2 / speed, notes);
@@ -295,7 +378,7 @@ namespace OneFifteen
                 ref var note = ref notes[i];
                 if (note.end != Note.Miss && note.time > from && note.time <= t) Spark(r, note, lift, jump);
                 if (!Lane.Full(note, t, jump, speed, lift, ref b)) continue;
-                var m = r.at * Matrix4x4.TRS(new Vector3(b.x, b.y, b.z), Quaternion.Euler(0, 0, b.turn), Vector3.one * b.size);
+                var m = lane * Matrix4x4.TRS(new Vector3(b.x, b.y, b.z), Quaternion.Euler(0, 0, b.turn), Vector3.one * b.size);
                 var c = r.colors[b.side];
                 if (b.what == Block.What.Bomb) { Draw(bomb, m, Color.white); continue; }
                 if (b.what == Block.What.Link) { Draw(link, m, c); continue; }
@@ -318,7 +401,7 @@ namespace OneFifteen
             sparks.SpawnParticles(r.at.MultiplyPoint3x4(point), normal, way.normalized, Mathf.Clamp(n.speed, 2, 40), Vector3.back * speed, n.end == Note.Good ? r.colors[n.color == 1 ? 1 : 0] : Color.gray, 50, 15, 1);
         }
 
-        void Walls(Row r, double t, float jump)
+        void Walls(Row r, in Matrix4x4 lane, double t, float jump)
         {
             var half = jump / 2;
             foreach (var w in walls)
@@ -330,11 +413,11 @@ namespace OneFifteen
                 if (b <= a) continue;
                 float x = (w.lineIndex - 2 + w.width / 2f) * Lane.Line, low = (int)w.lineLayer * Lane.Line + 0.1f, high = Mathf.Min(3.1f, low + w.height * Lane.Line), wide = w.width * Lane.Line - 0.02f;
                 const float e = 0.018f;
-                foreach (var y in new[] { low, high }) foreach (var s in new[] { -wide / 2, wide / 2 }) Plain(r.at, new Vector3(x + s, y, (a + b) / 2), new Vector3(e, e, b - a), WallColor);
+                foreach (var y in new[] { low, high }) foreach (var s in new[] { -wide / 2, wide / 2 }) Plain(lane, new Vector3(x + s, y, (a + b) / 2), new Vector3(e, e, b - a), WallColor);
                 foreach (var z in new[] { a, b })
                 {
-                    foreach (var y in new[] { low, high }) Plain(r.at, new Vector3(x, y, z), new Vector3(wide, e, e), WallColor);
-                    foreach (var s in new[] { -wide / 2, wide / 2 }) Plain(r.at, new Vector3(x + s, (low + high) / 2, z), new Vector3(e, high - low, e), WallColor);
+                    foreach (var y in new[] { low, high }) Plain(lane, new Vector3(x, y, z), new Vector3(wide, e, e), WallColor);
+                    foreach (var s in new[] { -wide / 2, wide / 2 }) Plain(lane, new Vector3(x + s, (low + high) / 2, z), new Vector3(e, high - low, e), WallColor);
                 }
             }
         }

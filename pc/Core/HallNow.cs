@@ -2,8 +2,8 @@ using System.Collections.Generic;
 
 namespace OneFifteen.Core
 {
-    /// <summary>From where the players in a map are seen: all of them from behind, or one from behind, over the shoulder, from the side, from where they stand, or through their eyes.</summary>
-    public enum Seen { All, Behind, Shoulder, Side, Place, Eyes }
+    /// <summary>From where the players in a map are seen: all of them from behind, or one from behind, over the shoulder, from the side, or from where they stand.</summary>
+    public enum Seen { All, Behind, Shoulder, Side, Place }
 
     /// <summary>What the desk in front of the viewer shows while they are in the map.</summary>
     public sealed class HallNow

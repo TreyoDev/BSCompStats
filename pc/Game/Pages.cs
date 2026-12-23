@@ -478,7 +478,7 @@ namespace OneFifteen
         readonly Label note, question, place;
         readonly Push up, down, add;
         readonly Label host;
-        readonly Push sends, sendsNot;
+        readonly Push sends, sendsNot, beside, besideNot;
         int first;
         public SiteList(Group on, IRoom room)
         {
@@ -498,6 +498,8 @@ namespace OneFifteen
             }
             sends = new Push(normal, "Send logs: on", 4, 53, 34, 10, true, room.AskLogs);
             sendsNot = new Push(normal, "Send logs: off", 4, 53, 34, 10, false, room.AskLogs);
+            beside = new Push(normal, "Opponents: on", 40, 53, 34, 10, true, room.Beside);
+            besideNot = new Push(normal, "Opponents: off", 40, 53, 34, 10, false, room.Beside);
             new Push(normal, "Back", 4, 66, 16.4f, 10, false, () => room.ShowSites(false));
             add = new Push(normal, "Add", 21.9f, 66, 16.4f, 10, false, room.StartTyping);
             up = new Push(normal, "Up", 39.8f, 66, 16.4f, 10, false, () => room.ScrollSites(first - rows.Length));
@@ -525,6 +527,7 @@ namespace OneFifteen
             g.On = !log.On;
             if (log.On) { host.Text = "To " + v.host; return; }
             sends.On = v.logs == "on"; sendsNot.On = v.logs != null && v.logs != "on";
+            beside.On = v.beside == "on"; besideNot.On = v.beside == "off";
             normal.On = v.open.remove == null;
             ask.On = !normal.On;
             if (ask.On) question.Text = "Remove " + v.open.remove + "?";

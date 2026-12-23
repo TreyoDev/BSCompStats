@@ -23,6 +23,8 @@ interface Viewer {
   userId: string | null;
   /** The game it is. */
   device: { id: string; playerId: string } | null;
+  /** It shows the others beside its player while they play: only the run they are in themselves, and that in their song too. */
+  beside: boolean;
   heard: number;
   /** Batches too, not only the numbers. */
   picture: boolean;
@@ -92,21 +94,21 @@ export class Viewers {
     return [...this.all].filter((v) => v.device && v.device.id !== except).length;
   }
 
-  /** The game with this key, when it may watch at all. Not while its player is in a song: nothing may come beside that. */
-  async gameKey(key: string): Promise<{ key: string; userId: null; device: { id: string; playerId: string } } | 'in a song' | null> {
+  /** The game with this key, when it may watch at all. Not while its player is in a song, unless they want the others of it beside them. */
+  async gameKey(key: string, beside = false): Promise<{ key: string; userId: null; beside: boolean; device: { id: string; playerId: string } } | 'in a song' | null> {
     const device = await deviceOf(key);
     if (!device) return null;
-    if ((await playersInSong([device.playerId])).size) return 'in a song';
-    return { key, userId: null, device: { id: device.id, playerId: device.playerId } };
+    if (!beside && (await playersInSong([device.playerId])).size) return 'in a song';
+    return { key, userId: null, beside, device: { id: device.id, playerId: device.playerId } };
   }
 
-  add(ws: WebSocket, by: { key: string; userId: string | null; device?: Viewer['device'] }): void {
+  add(ws: WebSocket, by: { key: string; userId: string | null; beside?: boolean; device?: Viewer['device'] }): void {
     for (const old of this.all) {
       if (!by.device || old.device?.id !== by.device.id) continue;
       this.all.delete(old);
       old.ws.close(4001, 'connected again');
     }
-    const v: Viewer = { ws, device: null, ...by, picture: true, heard: Date.now(), matchId: null, run: null, told: '', next: new Map(), full: false, checked: Date.now(), queue: Promise.resolve(), waiting: 0 };
+    const v: Viewer = { ws, device: null, beside: false, ...by, picture: true, heard: Date.now(), matchId: null, run: null, told: '', next: new Map(), full: false, checked: Date.now(), queue: Promise.resolve(), waiting: 0 };
     this.all.add(v);
     ws.on('error', () => {});
     ws.on('close', () => this.all.delete(v));
@@ -151,7 +153,7 @@ export class Viewers {
 
   /** Which run to show may have changed for any of them. */
   async refresh(cache: MatchCache): Promise<void> {
-    const games = [...this.all].filter((v) => v.device);
+    const games = [...this.all].filter((v) => v.device && !v.beside);
     const busy = await playersInSong(games.map((v) => v.device!.playerId));
     for (const v of games) {
       if (!busy.has(v.device!.playerId)) continue;
@@ -164,7 +166,9 @@ export class Viewers {
   private async update(v: Viewer, cache: MatchCache): Promise<void> {
     const { matchId } = v;
     if (!matchId) return;
-    const run = await watchedRun(matchId, this.presence, cache);
+    let run = await watchedRun(matchId, this.presence, cache);
+    // nobody else's, and not their own back to them
+    if (v.beside && run) run = run.players.some((p) => p.id === v.device!.playerId) ? { ...run, players: run.players.filter((p) => p.id !== v.device!.playerId) } : null;
     // it asked for another match while this was looked up
     if (v.matchId !== matchId) return;
     const text = JSON.stringify(run);
