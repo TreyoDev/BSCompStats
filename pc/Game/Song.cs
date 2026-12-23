@@ -122,6 +122,8 @@ namespace OneFifteen
             {
                 if (heldSince == 0) heldSince = Clock.Local;
                 if (OtherModStillWaiting()) return false;
+                // the game looks at this only once we let it go on, and then goes back to the menu by itself
+                if (audio.songFailedToLoad) { session.NoSound(); return false; }
                 ready = true;
                 session.Ready();
             }

@@ -40,6 +40,8 @@ namespace OneFifteen.Core
         sealed class Account { public string id, name; }
 
         volatile string runForHello;
+        /// <summary>The run whose held song was left, until the server is known to have heard it. It may still count this game as ready there.</summary>
+        volatile string leftRun;
         volatile bool fresh = true;
 
         Song song;
@@ -114,7 +116,8 @@ namespace OneFifteen.Core
         {
             var first = fresh;
             fresh = false;
-            return new { type = "hello", protocol = 2, mod, account, fresh = first, runId = runForHello, unsent = store.Unsent.Select(r => r.runId).Take(50).ToArray() };
+            var runId = runForHello == leftRun ? null : runForHello;
+            return new { type = "hello", protocol = 2, mod, account, fresh = first, runId, unsent = store.Unsent.Select(r => r.runId).Take(50).ToArray() };
         }
 
         // ------------------------------------------------------------ from the screens
@@ -126,6 +129,14 @@ namespace OneFifteen.Core
         public void StepOut()
         {
             if (song != Song.Held) return;
+            steppedOut = songRun.id;
+            Out();
+        }
+
+        /// <summary>The game is in place but has no sound to play: out again, and not in by itself.</summary>
+        public void NoSound()
+        {
+            if (song != Song.Entering) return;
             steppedOut = songRun.id;
             Out();
         }
@@ -159,6 +170,12 @@ namespace OneFifteen.Core
         {
             if (stopping) return;
             stopping = true;
+            // said now: the way back to the menu takes a while, and nobody may be started without them meanwhile
+            if (song != Song.Playing)
+            {
+                leftRun = songRun.id;
+                Say(songRun.id, "left");
+            }
             game.Leave();
         }
 
@@ -213,6 +230,7 @@ namespace OneFifteen.Core
                     break;
                 case "state":
                     State = state;
+                    if (leftRun != null && state.run?.id == leftRun && state.run.players.Any(p => p.id == state.you?.id && p.state != "entering" && p.state != "ready")) leftRun = null;
                     break;
                 case "error":
                     Log.Warn("The server said: " + m.message);
@@ -242,8 +260,14 @@ namespace OneFifteen.Core
             var run = State?.run;
             if (InSong)
             {
-                if (song == Song.Entering || song == Song.Over) return;
+                if (song == Song.Over || (song == Song.Entering && !stopping)) return;
                 if (State != null && State.stopped.Contains(songRun.id)) { stoppedByOrganiser = true; Out(); return; }
+                if (stopping)
+                {
+                    // on the way out: a start that comes now is not taken up
+                    if (song != Song.Playing) Say(songRun.id, "left");
+                    return;
+                }
                 // in a song nothing else the server says matters, except when it begins
                 var ours = run != null && run.id == songRun.id && run.mine;
                 // held for something that is gone: unlinked, over, or another map's turn
@@ -322,6 +346,7 @@ namespace OneFifteen.Core
         {
             if (song != Song.Entering) return;
             song = Song.Held;
+            leftRun = null;
             Act();
             Changed?.Invoke();
         }

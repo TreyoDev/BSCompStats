@@ -32,7 +32,7 @@ static class Tests
     {
         examples = args[0];
         Log.Warn = s => Console.WriteLine("  warn: " + s);
-        foreach (var t in new Action[] { Examples, ReplayFile, Rings, BigBatches, Threads, Windows, Uploads, HeldAlone, HeldForNothing, SteppedOut, Stale, Playing, KeyMadeAnew })
+        foreach (var t in new Action[] { Examples, ReplayFile, Rings, BigBatches, Threads, Windows, Uploads, HeldAlone, HeldForNothing, SteppedOut, LeavingSlowly, LeftUnheard, NoSound, Stale, Playing, KeyMadeAnew })
         {
             Console.WriteLine(t.Method.Name);
             try { t(); } catch (Exception e) { Is(false, e.ToString()); }
@@ -299,12 +299,14 @@ static class Tests
         public int loads, enters, leaves;
         public Action<string> done;
         public double beginsAt;
+        /// <summary>The way back to the menu takes until the test calls session.Ended.</summary>
+        public bool slow;
         public bool CanEnter => menu;
         public bool InOtherSong => other;
         public void Load(Run run, Action<int> percent, Action<string> d) { loads++; done = d; }
         public void Enter(Run run) { enters++; session.Record(); }
         public void BeginAt(double local) => beginsAt = local;
-        public void Leave() { leaves++; menu = true; session.Ended(); }
+        public void Leave() { leaves++; if (slow) return; menu = true; session.Ended(); }
     }
 
     static string Dir() { var d = Path.Combine(Path.GetTempPath(), "onefifteen-test-" + Guid.NewGuid().ToString("N")); Directory.CreateDirectory(d); File.WriteAllText(Path.Combine(d, "device.key"), "of15_test"); return d; }
@@ -424,6 +426,79 @@ static class Tests
         s.Began(Some());
         s.StepOut();
         Is(game.leaves == 1, "no way out once the beginning is known");
+        s.Stop();
+    }
+
+    /// <summary>The fade back to the menu takes a while. Nobody is started without this player meanwhile, and nothing starts here.</summary>
+    static void LeavingSlowly()
+    {
+        var (server, game, s, _) = New();
+        Hold(server, game, s);
+        game.slow = true;
+        server.Forget();
+        s.StepOut();
+        Is(Until(() => server.Said("progress", "left"), s.Tick), "said before the menu is back");
+        server.Say(StateOf("starting"));
+        Until(() => false, s.Tick, 200);
+        Is(game.beginsAt == 0, "a start that comes now is not taken up");
+        Is(!server.Said("progress", "ready"), "nor is it ready again");
+        server.Cut();
+        server.Forget();
+        Is(Until(() => server.Said("progress", "left"), s.Tick), "left, said again after a drop");
+        Is((string)server.Heard.First(m => (string)m["type"] == "hello")["runId"] == null, "and not in hello either");
+        s.Ended();
+        Is(game.leaves == 1 && Until(() => game.loads == 2, s.Tick), "loads it again");
+        s.Stop();
+    }
+
+    /// <summary>Out of the held song while the line is down or dead: the server still has them as ready, so hello may not say they are still in there.</summary>
+    static void LeftUnheard()
+    {
+        foreach (var how in new[] { "down", "dead" })
+        {
+            var (server, game, s, _) = New();
+            Hold(server, game, s);
+            if (how == "down") { server.Away = true; server.Cut(); Is(Until(() => !s.Connected, s.Tick), "the line is down"); }
+            s.StepOut();
+            Is(Until(() => game.loads == 2, s.Tick), "loads it again");
+            game.done(null);
+            // dead: the game believes it has said so, and nothing ever answers
+            if (how == "dead") { Until(() => false, s.Tick, 100); server.Cut(); }
+            server.Forget();
+            server.Away = false;
+            Is(Until(() => server.Said("progress", "loaded"), s.Tick), how + ": connected again, and says where it stands");
+            Func<string> hello = () => (string)server.Heard.First(m => (string)m["type"] == "hello")["runId"];
+            Is(hello() == null, how + ": hello does not name the run");
+            Func<string, Action<JObject>> told = state => o => o["run"]["players"].First(p => (string)p["id"] == (string)o["you"]["id"])["state"] = state;
+            server.Say(StateOf("entering", null, told("ready")));
+            Until(() => false, s.Tick, 100);
+            server.Cut();
+            server.Forget();
+            Is(Until(() => server.Said("hello"), s.Tick) && hello() == null, how + ": nor while the server still has them as ready");
+            server.Say(StateOf("entering", null, told("loaded")));
+            Until(() => false, s.Tick, 100);
+            server.Cut();
+            server.Forget();
+            Is(Until(() => server.Said("hello"), s.Tick) && hello() == "run_0000000000000000000001", how + ": it does once the server knows");
+            Is(game.enters == 1, how + ": never back in by itself");
+            s.Stop();
+        }
+    }
+
+    static void NoSound()
+    {
+        var (server, game, s, _) = New();
+        server.Say(StateOf("loading"));
+        Until(() => game.done != null, s.Tick);
+        game.done(null);
+        server.Say(StateOf("entering"));
+        Is(Until(() => game.enters == 1, s.Tick), "told to go in");
+        s.NoSound();
+        Is(game.leaves == 1 && Until(() => server.Said("progress", "left"), s.Tick) && !server.Said("progress", "ready"), "out, never ready");
+        Is(Until(() => game.loads == 2, s.Tick), "loads it again");
+        game.done(null);
+        Until(() => false, s.Tick, 100);
+        Is(game.enters == 1 && s.SteppedOut, "not in by itself");
         s.Stop();
     }
 
