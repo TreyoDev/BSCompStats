@@ -23,6 +23,8 @@ export interface Looker {
   account: { id: string; role: string; roles: Map<string, string> } | null;
   /** The player's account, when it linked this game itself or lets it run matches. Any other game does not speak for it. */
   user: { id: string; role: string } | null;
+  /** Whose account linked this game, whoever that is. */
+  linkedById: string | null;
 }
 
 /**
@@ -54,6 +56,7 @@ export async function lookersOf(deviceIds: string[]): Promise<Map<string, Looker
       tournaments: new Set(on.map((m) => m.team.division.tournamentId)),
       account: managed(device, player) ? { id: player.user!.id, role: player.user!.role, roles: new Map(player.user!.tournamentMembers.map((m) => [m.tournamentId, m.role])) } : null,
       user: own && player.user ? { id: player.user.id, role: player.user.role } : null,
+      linkedById,
     }];
   }));
 }

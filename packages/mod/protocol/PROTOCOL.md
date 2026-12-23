@@ -354,9 +354,9 @@ pool's map, which other matches have too, and does not work here.
 
 - Whose: the run that counts, where the site has a `.bsor` of it, from our mod or BeatLeader. A TournamentAssistant recording
   is not read, and one that is only linked to on another site is not fetched.
-- For whom: a game that could open the match with `look`, if the site too would show its player the replays. In a private tournament that
-  is only an account on its staff or viewers list (or a site admin's), on a game that account linked itself or lets run matches. Being on a
-  team is not enough.
+- For whom: a game that could open the match with `look`. In a private tournament only: the players of the match's two teams, and an
+  account on its staff or viewers list (or a site admin's). On a game the player linked themselves or lets run matches; a player's also on
+  one that such an account linked for them.
 - The body is `application/octet-stream`, with `Content-Length`: a u32, little-endian, the length of a batch, then the batch, and so on to
   the end. Batch 0 has `begin`, the last one, and only that, `end`; nothing is missing between. 4 KB for each second of the song.
 - Up to 6 at once for each player. It can take a second or two to begin. Close them before the player's own run loads.

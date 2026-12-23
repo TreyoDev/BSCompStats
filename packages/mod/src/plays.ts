@@ -11,11 +11,21 @@ import { loadMatch, scoringOf, type LoadedMatch } from './state.js';
 export interface PlayFile { id: string; source: string; endType: string; recordedAt: Date; bytes: number }
 type Once = <T>(key: string, read: () => Promise<T>) => Promise<T>;
 
-/** What the site asks before it shows a replay: in a private tournament, that the account is on its staff or viewers list. */
-async function seesReplays(who: Looker, t: { id: string; isPublic: boolean }, once: Once): Promise<boolean> {
+/**
+ * In a private tournament: whoever the site shows its replays, an account on its staff or viewers list, and besides them the players of
+ * the match's two teams. A player's game counts as theirs when they linked it themselves, or when somebody did who may see all of it
+ * anyway: an organiser elsewhere can link a game of their own to any player, and gets nothing by it.
+ */
+async function seesReplays(who: Looker, match: LoadedMatch, once: Once): Promise<boolean> {
+  const t = match.tournament;
   if (t.isPublic) return true;
-  const { user } = who;
-  return user !== null && can(await once(`actor ${user.id} ${t.id}`, () => actorOf(user, t.id)), 'VIEW', { isPublic: false });
+  const views = async (user: { id: string; role: string }) => can(await once(`actor ${user.id} ${t.id}`, () => actorOf(user, t.id)), 'VIEW', { isPublic: false });
+  const plays = who.teams.has(match.teamAId) || who.teams.has(match.teamBId);
+  if (who.user && (plays || (await views(who.user)))) return true;
+  const { linkedById } = who;
+  if (!plays || !linkedById) return false;
+  const linker = await once(`user ${linkedById}`, () => prisma.user.findUnique({ where: { id: linkedById }, select: { id: true, role: true } }));
+  return linker !== null && views(linker);
 }
 
 /**
@@ -40,9 +50,9 @@ async function filesOf(match: LoadedMatch): Promise<Map<string, Map<string, Play
   }));
 }
 
-/** The same, for a page this game may see. Empty when the site would not show it the replays. */
+/** The same, for a page this game may see. Empty when its player may not see the replays. */
 export async function playsFor(who: Looker, match: LoadedMatch, once: Once): Promise<Map<string, Map<string, PlayFile>>> {
-  return (await seesReplays(who, match.tournament, once)) ? once(`plays ${match.id}`, () => filesOf(match)) : new Map();
+  return (await seesReplays(who, match, once)) ? once(`plays ${match.id}`, () => filesOf(match)) : new Map();
 }
 
 /** The file of one play, for this game. Null when there is none or it may not see it: which of the two is not told. */

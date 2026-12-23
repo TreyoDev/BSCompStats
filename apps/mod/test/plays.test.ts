@@ -130,10 +130,10 @@ describe.skipIf(process.env.SIM)('finished maps to watch', () => {
     expect((await ask(hers.key, mapA, erin)).status).toBe(401);
   });
 
-  it('in a private tournament only to whom the site would show its replays too', async () => {
+  it('in a private tournament to players of the two teams and to whom the site shows its replays', async () => {
     const { outsider } = fixture.users;
     const before = await prisma.player.findUniqueOrThrow({ where: { id: erin } });
-    const hidden = await prisma.tournament.create({ data: { slug: 'hidden-plays', name: 'hidden', ownerId: organiser, isPublic: false, modAllowed: true, divisions: { create: { name: 'Main', teams: { create: [{ name: 'A', members: { create: [{ playerId: erin }] } }, { name: 'B' }] } } } }, include: { divisions: { include: { teams: true } } } });
+    const hidden = await prisma.tournament.create({ data: { slug: 'hidden-plays', name: 'hidden', ownerId: organiser, isPublic: false, modAllowed: true, members: { create: { userId: organiser, role: 'OWNER' } }, divisions: { create: { name: 'Main', teams: { create: [{ name: 'A', members: { create: [{ playerId: erin }] } }, { name: 'B' }, { name: 'C' }] } } } }, include: { divisions: { include: { teams: true } } } });
     try {
       const teams = hidden.divisions[0]!.teams;
       const { poolMapId } = await prisma.matchMap.findUniqueOrThrow({ where: { id: mapA } });
@@ -149,13 +149,22 @@ describe.skipIf(process.env.SIM)('finished maps to watch', () => {
         g.close();
         return [p.page, p.page === 'match' ? p.match.maps.flatMap((x) => x.plays ?? []) : null, (await ask(d.key, map, erin)).status];
       };
-      // on its team, but the site would not open it for her
-      expect(await sees(own)).toEqual(['match', [], 404]);
+      const other = await prisma.match.create({ data: { tournamentId: hidden.id, poolId: fixture.pools.group, name: 'Not hers', state: 'COMPLETE', completedAt: new Date(T0), teamAId: teams[1]!.id, teamBId: teams[2]!.id, maps: { create: { poolMapId, order: 1 } } }, include: { maps: true } });
+      await stored(other.maps[0]!.id, kaiden, { teamId: teams[1]!.id });
+      const seesOther = async (d: { key: string }) => (await ask(d.key, other.maps[0]!.id, kaiden)).status;
+      // her own match, on the game she linked herself and on the one an organiser of this tournament linked for her
+      expect(await sees(own)).toEqual(['match', [erin], 200]);
+      expect(await sees(byOther)).toEqual(['match', [erin], 200]);
+      // not the other matches of it, and nobody else hers
+      expect(await seesOther(own)).toBe(404);
       expect(await sees(cat)).toEqual(['gone', null, 404]);
+      // a game that somebody with nothing to do with this tournament linked to her name
+      await prisma.modDevice.update({ where: { id: byOther.id }, data: { linkedById: fixture.users.captainWhite } });
+      expect(await sees(byOther)).toEqual(['match', [], 404]);
+      // who the site lets in sees all of it
       await prisma.tournamentMember.create({ data: { tournamentId: hidden.id, userId: outsider, role: 'VIEWER' } });
       expect(await sees(own)).toEqual(['match', [erin], 200]);
-      // a game somebody else linked to her does not speak for her account
-      expect(await sees(byOther)).toEqual(['match', [], 404]);
+      expect(await seesOther(own)).toBe(200);
     } finally {
       await prisma.player.update({ where: { id: erin }, data: { userId: before.userId } });
       await prisma.match.deleteMany({ where: { tournamentId: hidden.id } });
