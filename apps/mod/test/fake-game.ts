@@ -291,7 +291,7 @@ export class FakeGame {
       if (run?.id === this.song.runId) {
         if (this.song.began === null) this.maybeBegin(run.startAt);
         else this.progress(run.id, 'playing');
-      }
+      } else if (this.ready && this.begun !== this.song.runId) this.end('stopped'); // held for a run that is gone
       return;
     }
     if (!run?.mine || !s.active || this.songs.some((x) => x.runId === run.id)) return;
