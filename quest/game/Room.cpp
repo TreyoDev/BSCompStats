@@ -5,6 +5,7 @@
 #include "GlobalNamespace/MainFlowCoordinator.hpp"
 #include "HMUI/FlowCoordinator.hpp"
 #include "HMUI/ImageView.hpp"
+#include "HMUI/ScreenSystem.hpp"
 #include "HMUI/TitleViewController.hpp"
 #include "HMUI/ViewController.hpp"
 #include "UnityEngine/Resources.hpp"
@@ -75,7 +76,11 @@ namespace OneFifteen {
             if (which == Centre) room.centre = std::make_unique<Room::On<CentreScreen>>(on, 0, 0, 1, [&s] { s.StepIn(); }, [&s] { s.Take(); }, [] { if (room.flow) room.flow->BackButtonWasPressed(nullptr); });
             else if (which == Left) room.left = std::make_unique<Room::On<LeftScreen>>(on, 120 - SideGap - wide, down, SideScale, [&s] { s.Unlink(); });
             else room.right = std::make_unique<Room::On<RightScreen>>(on, SideGap, down, SideScale);
-            if (which == Centre && room.flow) room.flow->set_showBackButton(false);
+            if (which == Centre && room.flow) {
+                // the game looks at showBackButton only before it makes the screens, so its arrow is there by now and has to be taken away
+                room.flow->set_showBackButton(false);
+                if (auto screens = room.flow->_screenSystem.unsafePtr()) screens->SetBackButton(false, false);
+            }
         });
         ShowRoom(true);
     }

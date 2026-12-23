@@ -75,7 +75,7 @@ namespace OneFifteen
                 Action goIn = () => host.Session.StepIn(), take = () => host.Session.Take(), unlink = () => host.Session.Unlink(), back = () => BackButtonWasPressed(null);
                 float wide = 78 * SideScale, down = (80 - 80 * SideScale) / 2;
                 ProvideInitialViewControllers(
-                    Sheet.Of(r => { centre = new CentreScreen(new Group(r, 0, 0), goIn, take, back); showBackButton = false; }, this),
+                    Sheet.Of(r => { centre = new CentreScreen(new Group(r, 0, 0), goIn, take, back); NoBackArrow(); }, this),
                     Sheet.Of(r => left = new LeftScreen(new Group(r, 120 - SideGap - wide, down, SideScale), unlink), this),
                     Sheet.Of(r => right = new RightScreen(new Group(r, SideGap, down, SideScale)), this));
             }
@@ -98,6 +98,13 @@ namespace OneFifteen
         }
 
         protected override void BackButtonWasPressed(ViewController top) => BeatSaberUI.MainFlowCoordinator.DismissFlowCoordinator(this);
+
+        /// <summary>The game looks at showBackButton only before it makes the screens, so its arrow is there by now and has to be taken away.</summary>
+        void NoBackArrow()
+        {
+            showBackButton = false;
+            if (AccessTools.Field(typeof(FlowCoordinator), "_screenSystem")?.GetValue(this) is ScreenSystem screens) screens.SetBackButton(false, false);
+        }
 
         /// <summary>The blue bar behind the title, which we have none of.</summary>
         void Bar(bool on)
