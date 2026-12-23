@@ -79,6 +79,52 @@ namespace OneFifteen::Core {
         return s;
     }
 
+    static Card ReadCard(Read r) {
+        Card c;
+        static_cast<Named&>(c) = ReadNamed(r);
+        c.state = r["state"].Text();
+        c.winnerId = r["winnerId"].OptText();
+        c.scheduledAt = r["scheduledAt"].OptWhole();
+        r["teams"].Each([&](Read t) { c.teams.push_back(ReadTeam(t)); });
+        c.live = r["live"].Yes();
+        c.mine = r["mine"].Yes();
+        return c;
+    }
+
+    static std::shared_ptr<const Page> ReadPage(Read at, Read r) {
+        // no more than the protocol allows: another site's server is not ours to trust
+        constexpr size_t MostTournaments = 100, MostLive = 20, MostMatches = 200, MostCan = 200;
+        auto p = std::make_shared<Page>();
+        p->at = {at["page"].Text(), at["id"].Text()};
+        p->page = r["page"].Text();
+        auto tournament = [](Read t) { return Tournament{ReadNamed(t), t["picture"].OptText(), t["live"].Int(), t["matches"].Int(), t["mine"].Yes(), t["manage"].Yes(), t["playable"].Yes()}; };
+        // the screens count on two teams
+        auto cards = [](Read list, size_t most) {
+            std::vector<Card> all;
+            list.Each([&](Read c) { if (all.size() < most) if (auto card = ReadCard(c); card.teams.size() == 2) all.push_back(std::move(card)); });
+            return all;
+        };
+        if (p->page == "home") {
+            r["tournaments"].Each([&](Read t) { if (p->tournaments.size() < MostTournaments) p->tournaments.push_back(tournament(t)); });
+            p->live = cards(r["live"], MostLive);
+        } else if (p->page == "tournament") {
+            p->tournament = tournament(r["tournament"]);
+            p->matches = cards(r["matches"], MostMatches);
+        } else if (p->page == "match") {
+            p->tournament = tournament(r["tournament"]);
+            p->match = ReadMatch(r["match"]);
+            if (p->match->teams.size() != 2) { p->match.reset(); p->page = "gone"; return p; }
+            if (auto n = r["run"]) p->run = ReadRun(n);
+            if (auto m = r["manage"]) {
+                p->manage = Manage{m["after"].Int(), {}};
+                m["can"].Each([&](Read c) {
+                    if (p->manage->can.size() < MostCan) p->manage->can.push_back({c["action"].Text(), c["label"].Text(), c["mapId"].OptText(), c["runId"].OptText(), c["sure"].OptText()});
+                });
+            }
+        } else p->page = "gone";
+        return p;
+    }
+
     const Team* Match::TeamOf(const MaybeText& team) const {
         for (auto& t : teams) if (team && t.id == *team) return &t;
         return nullptr;
@@ -87,6 +133,7 @@ namespace OneFifteen::Core {
         for (auto& m : maps) if (map && m.id == *map) return &m;
         return nullptr;
     }
+    bool Site::Can(std::string_view what) const { return std::find(can.begin(), can.end(), what) != can.end(); }
     bool State::Stopped(const Text& runId) const { return std::find(stopped.begin(), stopped.end(), runId) != stopped.end(); }
 
     std::optional<ServerMessage> ServerMessage::From(std::string_view json) {
@@ -112,7 +159,11 @@ namespace OneFifteen::Core {
         m.reason = r["reason"].OptText();
         m.runId = r["runId"].OptText();
         m.next = r["next"].OptWhole();
+        m.ok = r["ok"].Yes();
+        m.error = r["error"].OptText();
         if (m.type == "state") m.state = ReadState(r);
+        else if (m.type == "page") m.page = ReadPage(r["at"], r["page"]);
+        else if (auto s = r["site"]; s && m.type == "welcome") m.site = Site{s["name"].Text(), s["can"].Texts()};
         return m;
     }
 
@@ -158,7 +209,7 @@ namespace OneFifteen::Core {
 
     Text Hello(const Mod& mod, const std::optional<Account>& account, bool fresh, const Text& runId, const std::vector<Text>& unsent) {
         Write w("hello");
-        w.Put("protocol", 2).Open("mod").Put("version", mod.version).Put("platform", mod.platform).Put("gameVersion", mod.gameVersion).Close();
+        w.Put("protocol", Protocol).Open("mod").Put("version", mod.version).Put("platform", mod.platform).Put("gameVersion", mod.gameVersion).Close();
         if (account) w.Open("account").Put("id", account->id).Put("name", account->name).Close();
         w.Put("fresh", fresh);
         if (!runId.empty()) w.Put("runId", runId);
@@ -167,5 +218,60 @@ namespace OneFifteen::Core {
 
     Text Progress(const Text& runId, const char* state, const MaybeText& error, std::optional<int> percent) {
         return Write("progress").Put("runId", runId).Put("state", state).Put("error", error).Put("percent", percent).Done();
+    }
+
+    Text Look(const std::optional<At>& at) {
+        Write w("look");
+        if (!at) return w.Put("at", nullptr).Done();
+        w.Open("at").Put("page", at->page);
+        if (!at->id.empty()) w.Put("id", at->id);
+        return w.Close().Done();
+    }
+
+    Text Act(const Text& id, const Text& matchId, const Can& can, int after) {
+        Write w("act");
+        w.Put("id", id).Put("matchId", matchId).Put("action", can.action).Put("mapId", can.mapId).Put("runId", can.runId);
+        if (can.action == "pick" || can.action == "ban" || can.action == "undo") w.Put("after", after);
+        return w.Done();
+    }
+
+    // ------------------------------------------------------------ watching
+
+    std::optional<FeedMessage> FeedMessage::From(std::string_view json) {
+        rapidjson::Document d;
+        if (!Parse(d, json)) return {};
+        Read r(&d);
+        FeedMessage m;
+        m.type = r["type"].Text();
+        if (m.type.empty()) return {};
+        m.matchId = r["matchId"].Text();
+        m.runId = r["runId"].Text();
+        m.message = r["message"].OptText();
+        m.t = r["t"].Number();
+        m.time = m.type == "numbers" ? r["at"].Whole() : r["time"].Whole();
+        if (auto n = r["run"]) m.run = ReadRun(n);
+        r["players"].Each([&](Read p) {
+            FeedNumbers n;
+            n.playerId = p["playerId"].Text();
+            n.songTime = p["songTime"].Number();
+            n.score = p["score"].Int();
+            n.maxSoFar = p["maxSoFar"].Int();
+            n.combo = p["combo"].Int();
+            n.misses = p["misses"].Int();
+            n.health = static_cast<float>(p["health"].Number());
+            n.failed = p["failed"].Yes();
+            n.paused = p["paused"].Yes();
+            m.players.push_back(std::move(n));
+        });
+        return m;
+    }
+
+    Text WatchMatch(const Text& matchId, const std::vector<Have>& have, bool picture) {
+        Write w("watch");
+        w.Put("matchId", matchId).OpenList("have");
+        for (auto& h : have) w.Open(nullptr).Put("runId", h.runId).Put("playerId", h.playerId).Put("next", h.next).Close();
+        w.CloseList();
+        if (!picture) w.Put("picture", false);
+        return w.Done();
     }
 }

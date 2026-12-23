@@ -37,6 +37,8 @@ namespace OneFifteen::Core {
             std::vector<int> waits = {1000, 2000, 4000, 5000}, replayWaits = {5000, 15000, 60000, 300000};
             /// Held without a connection for this long: back to the room.
             double heldAloneMs = 60000;
+            /// A press is let go of after this long without an answer. It is never sent again.
+            double actMs = 8000;
         };
         Session(IGame& game, const Setup& setup);
         ~Session();
@@ -44,7 +46,10 @@ namespace OneFifteen::Core {
         /// The game's own account, for organisers to see. Never used to tell who someone is.
         void SetAccount(Account a);
         std::optional<Account> GameAccount() const;
-        void Start() { connection.Start(); }
+        void Start() { if (alive) connection.Start(); }
+        /// Another site is gone to: this one does nothing any more. Stop has to follow.
+        void Leave();
+        /// What was to be written is on the disk after it. Any thread.
         void Stop();
         /// Every frame.
         void Tick();
@@ -57,6 +62,29 @@ namespace OneFifteen::Core {
         /// The game is in place but has no sound to play: out again, and not in by itself.
         void NoSound();
         void StepIn();
+
+        // ---- looking around. None of it has a part in what the game does with a run
+        /// What the site is called and has beyond playing. None: an older server, and then there is nothing of all this.
+        const std::optional<Core::Site>& Site() const { return site; }
+        bool Can(std::string_view what) const { return site && site->Can(what); }
+        /// A run of ours is on, or its map is on the way: nothing else may be open, and the site stays.
+        bool Busy() const { return InSong() || !loading.empty() || OwnRun(); }
+        /// Opens a page, or none. False while anything of ours is on, and in any song. Said again after every connect.
+        bool Look(const std::optional<At>& what);
+        /// What is open besides the player's own match.
+        const std::optional<At>& LookingAt() const { return at; }
+        /// What the server has said about that. Null: nothing yet.
+        const std::shared_ptr<const Core::Page>& Page() const { return page; }
+        /// An organiser's press on what `on` offers. Sent once: whether it worked, `Done` says or the next page shows.
+        bool Act(const Core::Page& on, const Core::Can& what);
+        /// A press is on its way: nothing else is to be pressed until it is answered, or 8 seconds are over.
+        bool Acting() const { return !acting.empty(); }
+        /// Why the last press came to nothing.
+        const MaybeText& ActError() const { return actError; }
+        /// The server's answer to a press. Not called when none came.
+        std::function<void(bool ok, const MaybeText& error)> Done;
+        /// A run of ours has come, or a song: whatever else is open goes away, now. Said before its map is loaded.
+        std::function<void()> Closing;
 
         // ---- for the screens
         const std::shared_ptr<const Core::State>& State() const { return state; }
@@ -93,6 +121,8 @@ namespace OneFifteen::Core {
         Store& Disk() { return store; }
         Connection& Line() { return connection; }
         const Mod& Us() const { return mod; }
+        /// The key, for whoever fetches from the site this session is of. Any other gets nothing.
+        Text KeyFor(const Text& of) const { return of == server ? store.Key() : Text(); }
 
     private:
         enum class Song { None, Entering, Held, Beginning, Playing, Over };
@@ -101,7 +131,9 @@ namespace OneFifteen::Core {
         void Hear(const ServerMessage& m);
         void AskForCode();
         void Tell(const Text& runId, const char* what, const MaybeText& error = {}, std::optional<int> percent = {});
-        void Act();
+        void Decide();
+        void Close();
+        bool OwnRun() const { return state && state->run && state->run->mine; }
         void StartLoading(const Run& run);
         void SetForHello(const Text& runId);
         void SetLeft(const Text& runId);
@@ -109,6 +141,7 @@ namespace OneFifteen::Core {
 
         IGame& game;
         Mod mod;
+        Text server;
         Worker worker;
         Store store;
         Picture picture;
@@ -134,6 +167,18 @@ namespace OneFifteen::Core {
         double retryAt = 0, lookAgain = 0, heldAlone = 0, heldAloneMs;
         int64_t startedAt = 0;
         std::set<Text> over;
+        // what the game answers late to one that is gone goes nowhere
+        std::shared_ptr<char> alive = std::make_shared<char>();
+
+        std::optional<Core::Site> site;
+        std::optional<At> at;
+        std::shared_ptr<const Core::Page> page;
+        Text acting;
+        double actedAt = 0;
+        MaybeText actError;
+        Text closedFor;
+        double actMs;
+        bool inOther = false;
     };
 
     /// A random id, as a result needs one.

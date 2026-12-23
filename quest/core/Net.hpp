@@ -14,6 +14,8 @@
 namespace OneFifteen::Core::Net {
     using Bytes = std::vector<uint8_t>;
     struct Error : std::runtime_error { using runtime_error::runtime_error; };
+    /// The other side ended the WebSocket, and said why with a number (0: it did not).
+    struct Closed : Error { int code; explicit Closed(int code) : Error("the server hung up" + (code ? " (" + std::to_string(code) + ")" : "")), code(code) {} };
 
     /// Wakes a thread that waits for the network. Any thread may use it.
     class Signal {
@@ -38,11 +40,14 @@ namespace OneFifteen::Core::Net {
         bool Is() const { return on; }
     };
 
+    /// localhost, 127.0.0.1 and [::1]: the only ones that may do without encryption.
+    bool IsHere(std::string_view host);
+
     struct Url {
         std::string host, path;
         int port = 0;
         bool tls = false;
-        /// ws, wss, http and https. Throws when it is none of them.
+        /// ws, wss, http and https. Throws when it is none of them, and for one without encryption to anywhere but this device itself.
         static Url From(const std::string& text);
         std::string HostHeader() const;
     };
@@ -92,14 +97,15 @@ namespace OneFifteen::Core::Net {
         size_t used = 0;
         std::minstd_rand random{std::random_device{}()};
         void Frame(uint8_t kind, std::span<const uint8_t> bytes, int ms, Stop& stop);
-        bool Next(const std::function<void(std::string_view)>& text, int ms, Stop& stop);
+        bool isText = true;
+        bool Next(const std::function<void(std::string_view)>& text, const std::function<void(std::span<const uint8_t>)>& binary, int ms, Stop& stop);
 
     public:
         WebSocket(const std::string& url, const std::map<std::string, std::string>& headers, int ms, Stop& stop);
         void Text(std::string_view s, int ms, Stop& stop) { Frame(1, {reinterpret_cast<const uint8_t*>(s.data()), s.size()}, ms, stop); }
         void Binary(std::span<const uint8_t> b, int ms, Stop& stop) { Frame(2, b, ms, stop); }
         /// Everything that has arrived. False: the other side is done. Says in `heard` whether anything came at all.
-        bool Read(const std::function<void(std::string_view)>& text, bool& heard, int ms, Stop& stop);
+        bool Read(const std::function<void(std::string_view)>& text, bool& heard, int ms, Stop& stop, const std::function<void(std::span<const uint8_t>)>& binary = {});
         void Wait(int ms, Signal& signal) { stream->Wait(ms, signal); }
     };
 

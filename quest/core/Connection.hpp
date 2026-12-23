@@ -29,6 +29,8 @@ namespace OneFifteen::Core {
         bool Say(Text message);
         /// Only the newest numbers go out.
         void Say(const Text& runId, const Live& live);
+        /// Something is open to look at. Else a page is not even read: nobody waits for it, and there may be a song on.
+        std::atomic<bool> Looking = false;
         /// Another batch of the live picture is there.
         void Wake() { news.Set(); }
 

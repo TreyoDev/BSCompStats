@@ -1,5 +1,6 @@
 #include "Session.hpp"
 
+#include <algorithm>
 #include <cstdio>
 #include <random>
 
@@ -17,14 +18,20 @@ namespace OneFifteen::Core {
     }
 
     Session::Session(IGame& game, const Setup& s)
-        : game(game), mod(s.mod), store(s.dir, worker),
+        : game(game), mod(s.mod), server(s.server), store(s.dir, worker),
           connection(s.server, [this] { return store.Key(); }, [this] { return HelloNow(); }, clock, picture, s.waits),
           replays(s.dir, s.server, store, s.replayWaits),
           recorder(worker, picture, clock, [this] { connection.Wake(); }, [this](const Text& run, Net::Bytes file) { replays.Save(run, file); }),
-          heldAloneMs(s.heldAloneMs) {}
+          heldAloneMs(s.heldAloneMs), actMs(s.actMs) {}
 
     // the worker may still be writing for the others: it has to be done before they go
     Session::~Session() { Stop(); }
+    void Session::Leave() {
+        Close();
+        alive = nullptr;
+        connection.Stop();
+        replays.Quiet(true);
+    }
     void Session::Stop() {
         connection.Stop();
         worker.Finish(3000);
@@ -48,12 +55,19 @@ namespace OneFifteen::Core {
     // ------------------------------------------------------------ every frame
 
     void Session::Tick() {
+        if (!alive) return;
         auto changed = false;
+        if (auto other = game.InOtherSong(); other != inOther) {
+            inOther = other;
+            if (other) { Close(); changed = true; }
+        }
+        if (Acting() && Clock::Local() - actedAt > actMs) { acting.clear(); actError = "No answer"; changed = true; }
         Connection::Heard h;
         while (connection.TryHear(h)) {
             changed = true;
             if (h.opened) Opened();
-            else if (!h.closed) {
+            else if (h.closed) { if (Acting()) { acting.clear(); actError = "Connection lost"; } }
+            else {
                 Hear(h.message);
                 if (Heard) Heard(h.message);
             }
@@ -62,7 +76,7 @@ namespace OneFifteen::Core {
         auto now = Clock::Local();
         if (changed || (state && state->run && !InSong() && now >= lookAgain)) {
             lookAgain = now + 100;
-            Act();
+            Decide();
         }
         if (changed) Changed();
 
@@ -96,7 +110,7 @@ namespace OneFifteen::Core {
 
     void Session::StepIn() {
         steppedOut.clear();
-        Act();
+        Decide();
         Changed();
     }
 
@@ -109,6 +123,10 @@ namespace OneFifteen::Core {
     void Session::Hear(const ServerMessage& m) {
         if (m.type == "state") {
             state = m.state;
+            // once, when it comes: then nothing can be opened until it is over
+            auto own = OwnRun() ? state->run->id : Text();
+            if (!own.empty() && own != closedFor) Close();
+            closedFor = own;
             if (!leftRun.empty() && state->run && state->run->id == leftRun)
                 for (auto& p : state->run->players)
                     if (p.id == state->you.id && p.state != "entering" && p.state != "ready") { SetLeft(""); break; }
@@ -116,6 +134,10 @@ namespace OneFifteen::Core {
             if (!m.linked && !Linked()) AskForCode();
             // the key works: only now is the code done with. A key the server made anew meanwhile is asked for again
             if (m.linked) linkId.clear();
+            site = m.site;
+            // the server has forgotten what was open
+            if (at && !(m.linked && Can("look"))) Close();
+            else if (at) connection.Say(Core::Look(at));
         } else if (m.type == "update") {
             tooOld = m.message.value_or("One Fifteen is too old for this tournament.");
             connection.Stop();
@@ -137,11 +159,20 @@ namespace OneFifteen::Core {
             // a song that is on is left alone; its result waits on disk for the next key
             store.SaveKey("");
             state = nullptr;
+            Close();
             AskForCode();
         } else if (m.type == "ack") {
             store.Confirmed(m.id.value_or(""));
             if (!m.counted) Log::Info("A result was not counted: " + m.reason.value_or(""));
             replays.Poke();
+        } else if (m.type == "page") {
+            // one for what was open before is of no use to anyone
+            if (at && m.page && m.page->at == *at) page = m.page;
+        } else if (m.type == "done") {
+            if (!Acting() || m.id != acting) return;
+            acting.clear();
+            if (!m.ok) actError = m.error.value_or("Not done");
+            if (Done) Done(m.ok, actError);
         } else if (m.type == "error") Log::Warn("The server said: " + m.message.value_or(""));
     }
 
@@ -157,9 +188,44 @@ namespace OneFifteen::Core {
         if (connection.Say(Progress(runId, what, error, percent))) said = now;
     }
 
+    // ------------------------------------------------------------ looking around
+
+    bool Session::Look(const std::optional<At>& what) {
+        if (what && (!alive || !Linked() || !Can("look") || Busy() || game.InOtherSong())) return false;
+        if (at == what) return true;
+        at = what;
+        page = nullptr;
+        acting.clear();
+        actError.reset();
+        connection.Looking = at.has_value();
+        connection.Say(Core::Look(at));
+        return true;
+    }
+
+    bool Session::Act(const Core::Page& on, const Core::Can& what) {
+        if (Acting() || !Can("manage") || !on.match || !on.manage || std::find(on.manage->can.begin(), on.manage->can.end(), what) == on.manage->can.end() || !at || *at != At{"match", on.match->id}) return false;
+        auto id = NewId();
+        actError.reset();
+        if (connection.Say(Core::Act(id, on.match->id, what, on.manage->after))) {
+            acting = id;
+            actedAt = Clock::Local();
+        } else actError = "No connection";
+        Changed();
+        return Acting();
+    }
+
+    /// Everything that is open besides the player's own match goes, and does not come back by itself.
+    void Session::Close() {
+        // a fault there must not reach what we do about a run
+        try {
+            Look({});
+            if (Closing) Closing();
+        } catch (const std::exception& e) { Log::Warn("Not everything was closed: " + Text(e.what())); }
+    }
+
     // ------------------------------------------------------------ what the game does
 
-    void Session::Act() {
+    void Session::Decide() {
         auto run = state && state->run ? &*state->run : nullptr;
 
         if (InSong()) {
@@ -218,15 +284,17 @@ namespace OneFifteen::Core {
     }
 
     void Session::StartLoading(const Run& run) {
+        // (long since done, unless something went wrong)
+        if (at) Close();
         auto id = loading = run.id;
         loaded.clear();
         failedRun.clear();
         SetForHello("");
         Tell(id, "loading");
         game.Load(run,
-            [this, id](int percent) { if (loading == id) Tell(id, "downloading", {}, percent); },
-            [this, id](MaybeText error) {
-                if (loading != id) return;
+            [this, id, a = std::weak_ptr(alive)](int percent) { if (!a.expired() && loading == id) Tell(id, "downloading", {}, percent); },
+            [this, id, a = std::weak_ptr(alive)](MaybeText error) {
+                if (a.expired() || loading != id) return;
                 loading.clear();
                 if (!error) {
                     loaded = id;
@@ -239,7 +307,7 @@ namespace OneFifteen::Core {
                     retryAt = Clock::Local() + 5000;
                     Tell(id, "failed", error);
                 }
-                Act();
+                Decide();
                 Changed();
             });
     }
@@ -248,7 +316,7 @@ namespace OneFifteen::Core {
         if (song != Song::Entering) return;
         song = Song::Held;
         SetLeft("");
-        Act();
+        Decide();
         Changed();
     }
 
@@ -298,7 +366,7 @@ namespace OneFifteen::Core {
         stopping = stoppedByOrganiser = false;
         loaded.clear();
         SetForHello("");
-        Act();
+        Decide();
         Changed();
     }
 }

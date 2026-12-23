@@ -47,13 +47,18 @@ namespace OneFifteen::Core::Net {
         auto slash = rest.find('/');
         u.path = slash == std::string::npos ? "/" : rest.substr(slash);
         u.host = rest.substr(0, slash);
-        if (auto colon = u.host.rfind(':'); colon != std::string::npos) {
+        // (the address of a device in [ ] has colons of its own)
+        if (auto colon = u.host.rfind(':'); colon != std::string::npos && u.host.find(']', colon) == std::string::npos) {
             u.port = std::atoi(u.host.c_str() + colon + 1);
             u.host.resize(colon);
         }
-        if (u.host.empty() || u.port <= 0 || u.port > 65535) throw Error("not an address");
+        // no user, no spaces, nothing a name cannot have
+        auto name = u.host == "[::1]" || std::all_of(u.host.begin(), u.host.end(), [](unsigned char c) { return c < 128 && (std::isalnum(c) || c == '.' || c == '-'); });
+        if (u.host.empty() || !name || u.port <= 0 || u.port > 65535) throw Error("not an address");
+        if (!u.tls && !IsHere(u.host)) throw Error("not without encryption");
         return u;
     }
+    bool IsHere(std::string_view host) { return host == "localhost" || host == "127.0.0.1" || host == "[::1]"; }
     std::string Url::HostHeader() const { return port == (tls ? 443 : 80) ? host : host + ":" + std::to_string(port); }
 
     // ------------------------------------------------------------ plain
@@ -231,7 +236,7 @@ namespace OneFifteen::Core::Net {
         int Connect(const Url& url, Time::time_point until, Stop& stop) {
             addrinfo want{}, *all = nullptr;
             want.ai_socktype = SOCK_STREAM;
-            if (getaddrinfo(url.host.c_str(), std::to_string(url.port).c_str(), &want, &all) || !all) throw Error("the server's address could not be looked up");
+            if (getaddrinfo(url.host == "[::1]" ? "::1" : url.host.c_str(), std::to_string(url.port).c_str(), &want, &all) || !all) throw Error("the server's address could not be looked up");
             std::unique_ptr<addrinfo, void (*)(addrinfo*)> free(all, freeaddrinfo);
             std::string why = "no answer";
             for (auto a = all; a; a = a->ai_next) {
@@ -430,7 +435,7 @@ namespace OneFifteen::Core::Net {
     }
 
     /// Takes one whole frame from what has arrived. False when there is none yet.
-    bool WebSocket::Next(const std::function<void(std::string_view)>& text, int ms, Stop& stop) {
+    bool WebSocket::Next(const std::function<void(std::string_view)>& text, const std::function<void(std::span<const uint8_t>)>& binary, int ms, Stop& stop) {
         auto b = std::span(in).subspan(used);
         if (b.size() < 2) return false;
         size_t head = 2;
@@ -448,26 +453,28 @@ namespace OneFifteen::Core::Net {
         auto body = b.subspan(head, n);
         used += head + n;
         auto kind = b[0] & 15;
-        if (kind == 8) throw Error("the server hung up");
+        if (kind == 8) throw Closed(n >= 2 ? body[0] << 8 | body[1] : 0);
         if (kind == 9) Frame(10, body, ms, stop);
         else if (kind < 3) {
-            // the server has nothing but text for a game; anything else is let go by
-            if (kind) message.clear();
+            if (kind) { message.clear(); isText = kind == 1; }
             message.insert(message.end(), body.begin(), body.end());
             if (b[0] & 128) {
-                text({reinterpret_cast<const char*>(message.data()), message.size()});
+                if (isText) text({reinterpret_cast<const char*>(message.data()), message.size()});
+                else if (binary) binary(message);
                 message.clear();
             }
         }
         return true;
     }
 
-    bool WebSocket::Read(const std::function<void(std::string_view)>& text, bool& heard, int ms, Stop& stop) {
+    bool WebSocket::Read(const std::function<void(std::string_view)>& text, bool& heard, int ms, Stop& stop, const std::function<void(std::span<const uint8_t>)>& binary) {
         uint8_t buffer[16384];
-        while (true) {
-            while (Next(text, ms, stop)) {}
+        // a megabyte at a time: whoever reads has something to say now and then too
+        for (auto i = 0;; i++) {
+            while (Next(text, binary, ms, stop)) {}
             in.erase(in.begin(), in.begin() + used);
             used = 0;
+            if (i == 64 || stop.Is()) return true;
             auto n = stream->ReadNow(buffer, sizeof buffer);
             if (n < 0) return false;
             if (n == 0) return true;

@@ -1,0 +1,161 @@
+#include "Around.hpp"
+
+#include <algorithm>
+
+namespace OneFifteen::Core {
+    Around::Around(Sites& s, std::function<void(const Text&)> w, std::function<void()> u) : sites(s), watch(std::move(w)), unwatch(std::move(u)) {
+        Take();
+        sites.Moved = [this] { Take(); Moved(); Changed(); };
+        sites.Removed = [this](const MaybeText& why) { now.note = why; Changed(); };
+    }
+
+    void Around::Take() { sites.Session().Closing = [this] { Close(); }; }
+
+    void Around::Close() {
+        now = {};
+        unwatch();
+        sites.Session().Look({});
+        Changed();
+    }
+
+    // ------------------------------------------------------------ pages
+
+    void Around::To(const At& at) {
+        if (now.watching || !sites.Session().Look(at)) return;
+        now.path.push_back({at});
+        now.map.reset();
+        now.sure.reset();
+        Changed();
+    }
+
+    bool Around::Back() {
+        if (now.trust) now.trust.reset();
+        else if (now.typed) { now.typed.reset(); now.note.reset(); }
+        else if (now.watching) { now.watching = false; unwatch(); }
+        else if (!now.path.empty()) {
+            auto n = now.path.size();
+            // (not possible any more, so there is no page to go back to)
+            if (!sites.Session().Look(n > 1 ? std::optional(now.path[n - 2].at) : std::nullopt)) { Close(); return true; }
+            now.path.pop_back();
+            now.map.reset();
+            now.sure.reset();
+        } else return false;
+        Changed();
+        return true;
+    }
+
+    void Around::Scroll(int first) {
+        if (now.path.empty()) return;
+        now.path.back().first = std::max(0, first);
+        Changed();
+    }
+
+    bool Around::CanWatch() const {
+        auto& s = sites.Session();
+        auto& p = s.Page();
+        return s.Can("watch") && !s.Busy() && now.Last() && now.Last()->at.page == "match" && p && p->match && p->run && p->run->phase == "playing";
+    }
+    void Around::Watch() {
+        if (now.watching || !CanWatch()) return;
+        watch(sites.Session().Page()->match->id);
+        now.watching = true;
+        now.sure.reset();
+        Changed();
+    }
+
+    // ------------------------------------------------------------ organisers
+
+    void Around::Choose(const Text& map) {
+        now.map = now.map == map ? MaybeText() : map;
+        now.sure.reset();
+        Changed();
+    }
+
+    void Around::Press(const Can& what) {
+        auto& s = sites.Session();
+        auto page = s.Page();
+        if (s.Acting() || !page || !page->manage) return;
+        if (what.sure) {
+            now.sure = what;
+            now.after = page->manage->after;
+            Changed();
+        } else s.Act(*page, Can(what));
+    }
+
+    void Around::Yes() {
+        if (!now.sure) return;
+        auto what = *now.sure;
+        now.sure.reset();
+        Changed();
+        // the page may be a newer one than the question: then nothing may have come in between that it was about
+        auto page = sites.Session().Page();
+        if (page && page->manage && (page->manage->after == now.after || (what.action != "pick" && what.action != "ban" && what.action != "undo"))) sites.Session().Act(*page, what);
+    }
+
+    void Around::No() {
+        now.sure.reset();
+        now.remove.reset();
+        now.trust.reset();
+        Changed();
+    }
+
+    // ------------------------------------------------------------ sites
+
+    void Around::ShowSites(bool on) {
+        now.sites = on;
+        now.firstSite = 0;
+        now.remove.reset();
+        now.trust.reset();
+        now.typed.reset();
+        now.note.reset();
+        Changed();
+    }
+    void Around::ScrollSites(int first) { now.firstSite = std::max(0, first); Changed(); }
+    void Around::Use(const Text& host) {
+        if (!sites.Use(host)) return;
+        Close();
+        now.sites = true;
+        Changed();
+    }
+    void Around::AskRemove(const Text& host) { now.remove = host; now.note.reset(); Changed(); }
+    void Around::Remove() {
+        auto host = std::move(now.remove);
+        now.remove.reset();
+        if (host && !sites.Remove(*host)) now.note = "Not possible now";
+        Changed();
+    }
+
+    void Around::StartTyping() {
+        if (sites.Session().Busy()) return;
+        now.typed = "";
+        now.note.reset();
+        now.remove.reset();
+        Changed();
+    }
+    void Around::Type(std::string_view what) {
+        if (now.typed && now.typed->size() + what.size() <= 80) *now.typed += what;
+        now.note.reset();
+        Changed();
+    }
+    void Around::Erase() {
+        if (now.typed && !now.typed->empty()) now.typed->pop_back();
+        now.note.reset();
+        Changed();
+    }
+    void Around::Typed() {
+        auto host = Sites::Clean(now.typed.value_or(""));
+        now.note.reset();
+        if (!host) now.note = "Not a site's name";
+        else if (std::find(sites.All().begin(), sites.All().end(), *host) != sites.All().end()) now.note = "Already there";
+        else now.trust = host;
+        Changed();
+    }
+    void Around::Trust() {
+        if (!now.trust) return;
+        sites.Add(*now.trust);
+        now.trust.reset();
+        now.typed.reset();
+        now.sites = true;
+        Changed();
+    }
+}

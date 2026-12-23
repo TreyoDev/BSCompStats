@@ -140,6 +140,7 @@ namespace OneFifteen::Core {
     }
 
     void Connection::Hear(std::string_view text) {
+        if (!Looking && text.starts_with(R"({"type":"page")")) return;
         auto m = ServerMessage::From(text);
         if (!m) return Log::Warn("A message from the server could not be read.");
         if (m->type == "pong") return clock.Pong(m->t, m->time);
@@ -153,6 +154,7 @@ namespace OneFifteen::Core {
             // only confirms: never a reason to go back
             if (*m->runId == sendRun) { have = std::max(have, *m->next); next = std::max(next, have); }
         }
+        if (m->type == "page" && !Looking) return;
         std::lock_guard lock(gate);
         heard.push_back({.message = std::move(*m)});
     }
