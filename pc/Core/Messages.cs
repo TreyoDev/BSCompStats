@@ -59,6 +59,9 @@ namespace OneFifteen.Core
     public sealed class MatchMap : Named
     {
         public string hash, difficulty, mode, artist, mapper, label, category, status, teamId, winnerId;
+        /// <summary>On a match's page, since 3: whose play of it can be watched, and what to ask for them with. Null: nobody's.</summary>
+        public List<string> plays;
+        public string matchMapId;
         public double bpm, duration;
         public int? order;
         public bool played;

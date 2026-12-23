@@ -10,6 +10,11 @@ namespace OneFifteen.Core
         /// <summary>Null when no run is to be shown. From the match's page when that is open, else no more than hash, difficulty and mode.</summary>
         public MatchMap map;
         public string runId;
+        /// <summary>A map that is over, watched from its beginning. False: live.</summary>
+        public bool past;
+        /// <summary>How far the way into the map is, or why there is none. Null: not asked for.</summary>
+        public string going;
+        public bool trouble;
         public List<WatchPlayer> players = new List<WatchPlayer>();
     }
 

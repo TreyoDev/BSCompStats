@@ -225,11 +225,13 @@ namespace OneFifteen
         }
     }
 
+    sealed class NoDesk : IDesk { public void Look(Seen how) { } public void Look(int who) { } public void Hold() { } public void Wind(double by) { } public void Leave() { } }
+
     sealed class Nobody : IRoom
     {
         public void Back() { } public void GoIn() { } public void Take() { } public void Unlink() { }
         public void Home() { } public void Tournament(string id) { } public void Match(string id) { } public void Scroll(int first) { }
-        public void Watch() { } public void Sound() { }
+        public void Watch() { } public void Sound() { } public void Inside() { }
         public void Choose(string map) { } public void Press(Can what) { } public void Yes() { } public void No() { }
         public void ShowSites(bool on) { } public void ScrollSites(int first) { } public void Use(string host) { } public void AskRemove(string host) { } public void Remove() { }
         public void StartTyping() { } public void Type(string what) { } public void Erase() { } public void Typed() { } public void Trust() { }
@@ -278,6 +280,31 @@ namespace OneFifteen
                 foreach (var c in Cut) Console.WriteLine(s.name + ": cut: " + c);
                 foreach (var c in Wrong) { bad++; Console.WriteLine(s.name + ": " + c); }
                 Cut.Clear(); Wrong.Clear();
+            }
+            // what a viewer in a map has in front of them
+            var teams = new Match { teams = { new Team { id = "A", name = "Maroon", color = "#7a0019" }, new Team { id = "B", name = "White", color = "#e8e8e8" } } };
+            WatchPlayer Who(string name, string team, double accuracy, int misses, bool failed = false, bool waiting = false) => new WatchPlayer { name = name, teamId = team, accuracy = accuracy, misses = misses, score = 1, failed = failed, waiting = waiting };
+            var four = new List<WatchPlayer> { Who("Trey", "A", 0.9512, 0), Who("A Player With A Very Long Name", "A", 1, 112), Who("Kaiden", "B", 0.8034, 1, true), Who("Žofie 音", "B", 0, 0, false, true) };
+            var g = new Group(0, 0, 1);
+            var desk = new Desk(g, new NoDesk());
+            Screens[g] = "desk";
+            foreach (var (name, now) in new[] {
+                ("desk-past", new HallNow { players = four, song = "A Song With Quite A Long Name To It", seen = Seen.Behind, who = 1, time = 83, length = 215 }),
+                ("desk-stopped", new HallNow { players = four.Take(2).ToList(), song = "Song", seen = Seen.All, still = true, time = 0, length = 215 }),
+                ("desk-live", new HallNow { players = four, song = "A Song With Quite A Long Name To It And More", seen = Seen.Eyes, who = 3, live = true }),
+                ("desk-waiting", new HallNow { players = four.Take(3).ToList(), song = "Song", seen = Seen.Side, who = 0, live = true, status = "Reconnecting" }) })
+            {
+                desk.Show(now, Side.Of(teams));
+                var to = new StringBuilder("<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"-3 -3 166 54\" width=\"1660\" height=\"540\"><rect x=\"-3\" y=\"-3\" width=\"166\" height=\"54\" fill=\"#000\"/>\n");
+                Touches = Pointed = 0;
+                g.Draw(to);
+                File.WriteAllText(Path.Combine(a[1], name + ".svg"), to.Append("</svg>").ToString());
+                File.WriteAllText(Path.Combine(a[1], name + ".tables.json"), JsonConvert.SerializeObject(Tables));
+                Tables.Clear(); Table = null;
+                foreach (var c in Cut) Console.WriteLine(name + ": cut: " + c);
+                foreach (var c in Wrong) { bad++; Console.WriteLine(name + ": " + c); }
+                Cut.Clear(); Wrong.Clear();
+                n++;
             }
             Console.WriteLine(n + " screens, " + bad + " wrong");
             return bad == 0 ? 0 : 1;

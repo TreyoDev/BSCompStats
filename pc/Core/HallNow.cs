@@ -8,6 +8,7 @@ namespace OneFifteen.Core
     /// <summary>What the desk in front of the viewer shows while they are in the map.</summary>
     public sealed class HallNow
     {
+        public const int Most = 4;
         /// <summary>In the order they stand, from the left.</summary>
         public List<WatchPlayer> players = new List<WatchPlayer>();
         public string song;

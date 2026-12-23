@@ -137,6 +137,16 @@ static class WatchTests
                 Close(n.energy, o["energy"], name); Close(n.multiplier, o["multiplier"], name); Close(n.progress, o["progress"], name, 0.005); Is(n.failed == (bool)o["failed"], name + ": failed");
             }
         }
+        var whole = File.ReadAllBytes(Path.Combine(Tests.examples, "plays.bin"));
+        var list = JArray.Parse(File.ReadAllText(Path.Combine(Tests.examples, "plays.json")));
+        var all = Piece.All(whole);
+        Is(all != null && all.Count == list.Count && all.All(p => p.Whole) && all.Last().Last && all.Last().End != null, "a whole play is read");
+        for (var i = 0; i < all.Count; i++) { Close(all[i].Seq, list[i]["seq"], "plays"); Close(all[i].From, list[i]["from"], "plays"); Close(all[i].To, list[i]["to"], "plays"); Is(all[i].RunId == (string)list[i]["runId"] && all[i].Poses == list[i]["poses"].Count() && all[i].Notes.Length == list[i]["notes"].Count(), "plays: batch " + i); }
+        var line = new Timeline();
+        foreach (var p in all) line.Add(p, 0);
+        Is(line.Ended && line.Reach(out var from, out var to, out _, out _) && from <= 0 && Math.Abs(to - all.Last().To) < 0.001, "and shown from beginning to end");
+        foreach (var n in new[] { 0, 1, 3, 4, 7, whole.Length / 2, whole.Length - 1 }) Is(Piece.All(whole.Take(n).ToArray()) == null, "cut off at " + n + ": refused");
+        foreach (var n in new byte[] { 0x7F, 0x80, 0xFF }) { var b = (byte[])whole.Clone(); b[3] = n; Is(Piece.All(b) == null, "an impossible length: refused"); }
         Is(good >= 5 && refused >= 5, "there are examples: " + good + " and " + refused);
         // the same with a player's id in front, through what the connection does with it
         var w = new Watch(new Uri("ws://127.0.0.1:1/mod/watch"), () => null, "m1");

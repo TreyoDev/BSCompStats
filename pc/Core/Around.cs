@@ -11,15 +11,15 @@ namespace OneFifteen.Core
     public sealed class Around
     {
         readonly Sites sites;
-        readonly Action<string> watch;
+        readonly Action<string, MatchMap> watch;
         readonly Action unwatch;
         Session session;
         public Open Now { get; private set; } = new Open();
         public event Action Changed;
 
-        /// <param name="watch">Begins watching a match.</param>
+        /// <param name="watch">Begins watching a match: live, or a map of it that is over.</param>
         /// <param name="unwatch">Ends it at once, with everything it had.</param>
-        public Around(Sites sites, Action<string> watch, Action unwatch)
+        public Around(Sites sites, Action<string, MatchMap> watch, Action unwatch)
         {
             this.sites = sites;
             this.watch = watch;
@@ -92,12 +92,16 @@ namespace OneFifteen.Core
         }
 
         public bool CanWatch => session.Can("watch") && !session.Busy && Now.At?.page == "match" && session.Page?.run?.phase == "playing";
-        public void Watch()
+        /// <param name="past">A map that is over, of the match that is open. Null: live.</param>
+        public void Watch(string past = null)
         {
-            if (Now.watching || !CanWatch) return;
-            watch(session.Page.match.id);
+            if (Now.watching || !(past == null ? CanWatch : CanPlay(past))) return;
             Set(o => { o.watching = true; o.sure = null; });
+            watch(session.Page.match.id, past == null ? null : session.Page.match.maps.First(m => m.id == past));
         }
+        bool CanPlay(string map) => !session.Busy && Now.At?.page == "match" && session.Page?.match?.maps.Any(m => m.id == map && m.plays?.Count > 0 && m.matchMapId != null) == true;
+        /// <summary>What was watched came to its end by itself.</summary>
+        public void Watched() { if (Now.watching) Back(); }
 
         /// <summary>Called when a page has come. What is watched may be gone, or not for this player any more: its stage does not stay either.</summary>
         public void Tidy()

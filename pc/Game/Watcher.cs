@@ -36,12 +36,16 @@ namespace OneFifteen
 
         /// <summary>Null when nothing is watched.</summary>
         public WatchNow Now { get; private set; }
+        /// <summary>A map that is over has been watched, or was left.</summary>
+        public event Action Finished;
         /// <summary>At most four times a second.</summary>
         public event Action Changed;
 
-        public void Begin(string matchId)
+        /// <param name="past">A map of it that is over. Null: live.</param>
+        public void Begin(string matchId, MatchMap past)
         {
             End();
+            if (past != null) { Past(past); return; }
             try
             {
                 var at = server();
@@ -60,6 +64,10 @@ namespace OneFifteen
         public void End()
         {
             // each by itself: what fails in one keeps nothing of the others
+            if (way != null) { way = null; Host.Instance.Maps.Drop(); }
+            var i = inside;
+            inside = null;
+            try { if (i != null && i == Theatre.Now) i.Leave(); } catch (Exception e) { Plugin.Log.Error(e); }
             var (w, s, t) = (watch, stage, tune);
             watch = null; stage = null; tune = null; show = null; Now = null; tellAt = 0;
             try { w?.Stop(); } catch (Exception e) { Plugin.Log.Error(e); }
@@ -78,7 +86,8 @@ namespace OneFifteen
                 PlayerPrefs.SetInt(Choice, value ? 1 : 0);
                 if (watch == null) return;
                 tune?.End();
-                tune = value ? new Tune(Session.FilesAt(server()), key) : null;
+                // (in the map there is the map's own)
+                tune = value && inside == null ? new Tune(Session.FilesAt(server()), key) : null;
                 tune?.Play(show?.Run?.hash);
             }
         }
@@ -108,6 +117,9 @@ namespace OneFifteen
             var m = match();
             if (other)
             {
+                // another song: that map is not the place for it. What is going on is on the board outside
+                if (inside != null) inside.Leave();
+                if (way != null) { way = null; Now.going = null; Host.Instance.Maps.Drop(); }
                 speed = s.Run == null ? 0 : SpeedOf(s.Run);
                 Now.runId = s.Run?.id;
                 Now.map = s.Run == null ? null : m?.maps.FirstOrDefault(x => x.id == s.Run.mapId) ?? new MatchMap { id = s.Run.mapId, hash = s.Run.hash, difficulty = s.Run.difficulty, mode = s.Run.mode };
@@ -115,6 +127,103 @@ namespace OneFifteen
             }
             Now.players = s.Players.Select(p => new WatchPlayer { id = p.Who.id, name = p.Who.name, teamId = p.Who.teamId }).ToList();
             stage.Cast(s.Players, m != null && m.teams.Count == 2 ? Side.Of(m) : null, speed);
+        }
+
+        // ------------------------------------------------------------ in the map itself
+
+        /// <summary>The way into a map that is being prepared: what comes for another one is let go of.</summary>
+        object way;
+        Theatre inside;
+
+        // the hash becomes the name of a folder, and not every site is ours
+        static bool Fit(string hash) => hash != null && System.Text.RegularExpressions.Regex.IsMatch(hash, "^[0-9a-fA-F]{40}\\z");
+
+        void Going(string how, bool trouble = false)
+        {
+            if (Now == null) return;
+            Now.going = how; Now.trouble = trouble;
+            Changed?.Invoke();
+        }
+        void Stuck(string why) { way = null; Going(why, true); }
+
+        /// <summary>From the live picture into its map.</summary>
+        public void Inside()
+        {
+            var run = show?.Run;
+            if (watch == null || run == null || way != null || inside != null || !Host.Instance.CanEnter) return;
+            if (!Fit(run.hash)) { Stuck("The map cannot be loaded"); return; }
+            var mine = way = new object();
+            Going("Loading");
+            Host.Instance.StartCoroutine(Host.Instance.Maps.Load(run, n => { if (way == mine) Going("Downloading " + n + "%"); }, wrong =>
+            {
+                if (way != mine) return;
+                if (wrong != null) { Stuck(wrong); return; }
+                Enter(show.Players, Frame, p => TimeOf(p, show?.Clock?.Time ?? double.NaN));
+            }));
+        }
+
+        /// <summary>A map that is over: it and everybody's play of it are fetched, and in.</summary>
+        void Past(MatchMap map)
+        {
+            var m = match();
+            Now = new WatchNow { past = true, map = map };
+            if (m == null || !Fit(map.hash)) { Stuck("The map cannot be loaded"); return; }
+            var mine = way = new object();
+            Going("Loading");
+            var people = m.teams.SelectMany(t => t.players.Where(p => map.plays.Contains(p.id)).Take(m.teams.Count > 1 ? Lane.Most / 2 : Lane.Most).Select(p => new Watched(new RunPlayer { id = p.id, name = p.name, teamId = t.id, state = "done" }, null))).ToArray();
+            int open = people.Length;
+            var loaded = false;
+            var maps = Host.Instance.Maps;
+            void Ready()
+            {
+                if (way != mine || !loaded || open > 0) return;
+                var here = people.Where(p => p.Line.Start != null).ToArray();
+                if (here.Length == 0) { Stuck("The plays could not be loaded"); return; }
+                double Until(Watched p) => p.Line.Reach(out _, out var to, out _, out _) ? to : 0;
+                Enter(here, null, p => Math.Min(Until(p), inside == null ? 0 : inside.Time));
+            }
+            foreach (var p in people)
+                Host.Instance.StartCoroutine(maps.Play(map.matchMapId, p.Who.id, () => way == mine, all =>
+                {
+                    if (all != null) foreach (var piece in all) p.Line.Add(piece, 0);
+                    open--;
+                    Ready();
+                }));
+            Host.Instance.StartCoroutine(maps.Load(new Run { id = "past", hash = map.hash, mode = map.mode, difficulty = map.difficulty }, n => { if (way == mine) Going("Downloading " + n + "%"); }, wrong =>
+            {
+                if (way != mine) return;
+                if (wrong != null) { Stuck(wrong); return; }
+                loaded = true;
+                Ready();
+            }));
+        }
+
+        void Enter(Watched[] people, Func<double> clock, Func<Watched, double> time)
+        {
+            var m = match();
+            var map = Host.Instance.Maps.Loaded;
+            way = null;
+            if (!Host.Instance.CanEnter || map == null) { Stuck("Not possible now"); return; }
+            var sides = m != null && m.teams.Count == 2 ? Side.Of(m) : null;
+            // a team beside each other, and of each as many as there is room for
+            var order = sides == null ? people : sides.SelectMany(s => people.Where(p => p.Who.teamId == s.Team.id).Take(Lane.Most / 2)).ToArray();
+            if (order.Length == 0) order = people;
+            tune?.End();
+            tune = null;
+            if (stage != null) stage.gameObject.SetActive(false);
+            Theatre t = null;
+            try { t = inside = Theatre.Enter(map.Level, map.Key, order, sides, clock, time, () => Outside(t)); Going(null); }
+            catch (Exception e) { Plugin.Log.Error(e); Outside(t); Stuck("The map cannot be loaded"); }
+        }
+
+        /// <summary>The menu comes back. Not told when it was ended from here: then nothing is watched any more.</summary>
+        void Outside(Theatre t)
+        {
+            if (Now == null || inside != t) return;
+            inside = null;
+            if (Now.past) { Finished?.Invoke(); return; }
+            if (stage != null) stage.gameObject.SetActive(true);
+            if (Sound && watch != null) { tune = new Tune(Session.FilesAt(server()), key); tune.Play(show?.Run?.hash); }
         }
 
         /// <summary>The map's jump speed, when the player has the map. 0: not known.</summary>

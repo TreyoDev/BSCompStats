@@ -33,7 +33,7 @@ static class Tests
         examples = args[0];
         Log.Warn = s => Console.WriteLine("  warn: " + s);
         foreach (var t in new Action[] { WatchTests.Everything, TakenTests.Everything, Examples, ReplayFile, Rings, BigBatches, Threads, Windows, Uploads, HeldAlone, HeldForNothing, SteppedOut, LeavingSlowly, LeftUnheard, NoSound, Stale, Playing, KeyMadeAnew,
-            Hosts, OldServer, Looks, OwnRunFirst, NotAFile, NothingInASong, PressedOnce, Asks, KeysStayHome, Forgetting, AHundredTimes })
+            Hosts, OldServer, Looks, OwnRunFirst, PastMaps, NotAFile, NothingInASong, PressedOnce, Asks, KeysStayHome, Forgetting, AHundredTimes })
         {
             Console.WriteLine(t.Method.Name);
             try { t(); } catch (Exception e) { Is(false, e.ToString()); }
@@ -60,7 +60,7 @@ static class Tests
             else if (name.StartsWith("viewer.watch")) Both(JObject.Parse(File.ReadAllText(file)), JObject.Parse(File.ReadAllText(file)).ToObject<WatchMessage>(), name);
             // the reading of batches has its own tests
             else if (name.StartsWith("play.bad.") || name.StartsWith("viewer.")) not++;
-            else if (name != "replay.bsor") Is(false, "an example nobody reads: " + name);
+            else if (!name.StartsWith("plays.") && name != "replay.bsor") Is(false, "an example nobody reads: " + name);
         }
         Console.WriteLine("  " + not + " examples are not meant for a game");
     }
@@ -751,7 +751,7 @@ static class Tests
         var order = new List<string>();
         var sites = Local(dir, game, server);
         s = sites.Session;
-        var around = new Around(sites, m => order.Add("watch " + m), () => { if (order.Contains("watch m1")) { order.Add("unwatch"); throw new Exception("a fault of the watcher (meant to be here)"); } });
+        var around = new Around(sites, (m, past) => order.Add("watch " + m + past?.id), () => { if (order.Contains("watch m1")) { order.Add("unwatch"); throw new Exception("a fault of the watcher (meant to be here)"); } });
         game.onLoad = () => order.Add("load, looking at " + (s.LookingAt?.page ?? "nothing") + ", open " + around.Now.path.Count + around.Now.watching + around.Now.sites + (around.Now.typed ?? "-"));
         s.Start();
         Is(Until(() => s.Site != null, sites.Tick), "connected");
@@ -780,6 +780,44 @@ static class Tests
         // the same run once more, as when an organiser takes something back
         server.Say(StateOf("loading"));
         Is(Until(() => game.loads == 2, sites.Tick) && around.Now.path.Count == 0, "closed again");
+        sites.Stop();
+    }
+
+    /// <summary>Maps that are over: only those somebody's play is there of, and back to the match by itself at their end.</summary>
+    static void PastMaps()
+    {
+        var (server, game, s, dir) = New(All3);
+        s.Stop();
+        var order = new List<string>();
+        var sites = Local(dir, game, server);
+        s = sites.Session;
+        var around = new Around(sites, (m, past) => order.Add("watch " + m + " " + (past?.matchMapId ?? "live")), () => order.Add("end"));
+        s.Start();
+        Is(Until(() => s.Site != null, sites.Tick), "connected");
+        around.Watch("pm1");
+        Is(order.Count == 0, "no page, nothing to watch");
+        around.Match("m1");
+        var page = PageOf("match.plays");
+        server.Say(page);
+        Is(Until(() => s.Page != null, sites.Tick), "the page");
+        var with = s.Page.match.maps.Where(m => m.plays?.Count > 0).ToList();
+        var without = s.Page.match.maps.First(m => m.plays == null);
+        Is(with.Count > 0 && with.All(m => m.matchMapId != null), "the page has plays");
+        around.Watch(without.id); around.Watch("nothing");
+        Is(order.Count == 0 && !around.Now.watching, "not one nobody's play is there of");
+        around.Watch(with[0].id);
+        Is(around.Now.watching && order.Count == 1 && order[0] == "watch m1 " + with[0].matchMapId, string.Join("; ", order));
+        around.Watch(with[0].id);
+        Is(order.Count == 1, "once");
+        around.Watched();
+        Is(!around.Now.watching && order.Last() == "end" && around.Now.At?.id == "m1", "over: back at the match");
+        around.Watched();
+        Is(around.Now.At?.id == "m1" && order.Count == 2, "and no further");
+        around.Watch(with[0].id);
+        server.Say(StateOf("loading"));
+        Is(Until(() => game.loads == 1, sites.Tick) && !around.Now.watching && order.Last() == "end", "a run of their own ends it");
+        around.Watch(with[0].id);
+        Is(!around.Now.watching, "and nothing begins while that is on");
         sites.Stop();
     }
 
@@ -903,7 +941,7 @@ static class Tests
         var sites = Local(Dir(), new Pretend(), server);
         var s = sites.Session;
         var ended = 0;
-        var around = new Around(sites, m => { }, () => ended++);
+        var around = new Around(sites, (m, past) => { }, () => ended++);
         s.Start();
         Until(() => s.Site != null, sites.Tick);
         around.Match("m1");
@@ -1019,7 +1057,7 @@ static class Tests
         File.WriteAllText(Path.Combine(sites.Folder(there), "device.key"), "of15_other");
         var was = new List<WeakReference>();
         Watch watch = null;
-        var around = new Around(sites, m => { watch = new Watch(new Uri("ws://127.0.0.1:" + live.Port + "/mod/watch"), () => "k", m); was.Add(new WeakReference(watch)); watch.Start(); }, () => { watch?.Stop(); watch = null; });
+        var around = new Around(sites, (m, past) => { watch = new Watch(new Uri("ws://127.0.0.1:" + live.Port + "/mod/watch"), () => "k", m); was.Add(new WeakReference(watch)); watch.Start(); }, () => { watch?.Stop(); watch = null; });
         sites.Session.Start();
         Is(Until(() => sites.Session.Site != null, sites.Tick), "connected");
         var page = PageOf("match"); page["page"]["run"]["phase"] = "playing";

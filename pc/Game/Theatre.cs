@@ -44,7 +44,7 @@ namespace OneFifteen
         public Seen View { get; private set; } = Seen.All;
         public int Who { get; private set; }
 
-        public static void Enter(BeatmapLevel level, BeatmapKey key, Watched[] players, Side[] sides, Func<double> clock, Func<Watched, double> time, Action gone)
+        public static Theatre Enter(BeatmapLevel level, BeatmapKey key, Watched[] players, Side[] sides, Func<double> clock, Func<Watched, double> time, Action gone)
         {
             if (on != null) throw new InvalidOperationException("already in a map");
             var o = new GameObject("One Fifteen theatre");
@@ -52,7 +52,7 @@ namespace OneFifteen
             var t = on = o.AddComponent<Theatre>();
             t.players = players; t.sides = sides; t.clock = clock; t.time = time; t.gone = gone;
             t.now.live = clock != null; t.now.song = level.songName;
-            t.now.players = players.Take(Lane.Most).Select(p => new WatchPlayer { id = p.Who.id, name = p.Who.name, teamId = p.Who.teamId, waiting = true }).ToList();
+            t.now.players = players.Take(HallNow.Most).Select(p => new WatchPlayer { id = p.Who.id, name = p.Who.name, teamId = p.Who.teamId, waiting = true }).ToList();
             t.speed = level.GetDifficultyBeatmapData(key.beatmapCharacteristic, key.difficulty)?.noteJumpMovementSpeed ?? 0;
             var c = BeatSaberUI.DiContainer;
             var own = c.Resolve<PlayerDataModel>().playerData.playerSpecificSettings;
@@ -63,6 +63,7 @@ namespace OneFifteen
                 Resources.FindObjectsOfTypeAll<MenuTransitionsHelper>().First().StartMissionLevel("OneFifteen", in key, level, null,
                     GameplayModifiers.noModifiers.CopyWith(noFailOn0Energy: true), new MissionObjective[0], settings, c.Resolve<EnvironmentsListModel>(), null, (setup, r) => t.Left());
                 t.StartCoroutine(t.Settle());
+                return t;
             }
             catch (Exception) { t.Left(); throw; }
         }
@@ -78,8 +79,8 @@ namespace OneFifteen
             foreach (var s in Resources.FindObjectsOfTypeAll<SaberManager>()) if (s.gameObject.scene.IsValid()) s.disableSabers = true;
             song = Here<GameSongController>();
             back = Resources.FindObjectsOfTypeAll<MissionLevelReturnToMenuController>().FirstOrDefault(x => x.gameObject.scene.IsValid());
-            if (leaving) { back.ReturnToMenu(); yield break; }
-            while (!spawner.isInitialized) yield return null;
+            while (spawner != null && !spawner.isInitialized) yield return null;
+            if (leaving || spawner == null) yield break;
             audio = Here<AudioTimeSyncController>();
             try { Furnish(spawner); }
             catch (Exception e) { Plugin.Log.Error("Not possible to watch in the map: " + e); Leave(); }
@@ -128,7 +129,7 @@ namespace OneFifteen
             var t = clock();
             if (double.IsNaN(t)) { if (audio.state == AudioTimeSyncController.State.Playing) song.PauseSong(); return t; }
             if (audio.state == AudioTimeSyncController.State.Paused) { song.ResumeSong(); song.SeekTo((float)t); }
-            else if (Math.Abs(audio.songTime - t) > 0.08) song.SeekTo((float)t);
+            else if (Math.Abs(audio.songTime - t) > 0.12) song.SeekTo((float)t);
             return t;
         }
 
@@ -220,7 +221,15 @@ namespace OneFifteen
             if (leaving) return;
             leaving = true;
             End();
-            back?.ReturnToMenu();
+            StartCoroutine(Out());
+        }
+
+        /// <summary>The game does not hear of it while it is still going in: asked as soon as it does, so that a run of the player's own never waits for more than that.</summary>
+        IEnumerator Out()
+        {
+            var scenes = Resources.FindObjectsOfTypeAll<GameScenesManager>().First();
+            while (back == null || scenes.isInTransition) yield return null;
+            back.ReturnToMenu();
         }
 
         void End()

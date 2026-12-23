@@ -46,7 +46,7 @@ namespace OneFifteen.Core
         void Back();
         void GoIn(); void Take(); void Unlink();
         void Home(); void Tournament(string id); void Match(string id); void Scroll(int first);
-        void Watch(); void Sound();
+        void Watch(); void Sound(); void Inside();
         void Choose(string map); void Press(Can what); void Yes(); void No();
         void ShowSites(bool on); void ScrollSites(int first); void Use(string host); void AskRemove(string host); void Remove();
         void StartTyping(); void Type(string what); void Erase(); void Typed(); void Trust();

@@ -488,7 +488,7 @@ namespace OneFifteen
             pages.Show(v, scene);
             panel.On = back.On = !low;
             matches.On = v.CanLook && !page;
-            watch.On = match && v.CanWatch;
+            watch.On = match && (v.CanWatch || v.Play != null);
             lost.On = !v.connected && !low && scene != Scene.Connecting && scene != Scene.TooOld;
             // the arrows of a long list are where it stands else
             lost.At(page ? -50.5f : 0, page ? 1.5f : 0);
@@ -578,7 +578,7 @@ namespace OneFifteen
                 var inRow = Math.Min(columns, n - row * columns);
                 tiles[i].Show(maps[i], sides, kind, 80 - (w * inRow + gap * (inRow - 1)) / 2 + i % columns * (w + gap), y0 + row * (h + 2), w, h);
                 var map = maps[i].id;
-                tiles[i].Offer(v.Manage != null && v.Manage.can.Any(c => c.mapId == map), v.Chosen == maps[i]);
+                tiles[i].Offer((v.Manage != null && v.Manage.can.Any(c => c.mapId == map)) || (v.Opened != null && maps[i].plays?.Count > 0), (v.Play ?? v.Chosen) == maps[i]);
             }
         }
     }

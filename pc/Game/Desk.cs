@@ -28,17 +28,17 @@ namespace OneFifteen
             {
                 back.At(x, y, w, h); back.Color = chosen ? Look.Raised : Look.Card;
                 line.At(x, y, 1.6f, h); line.Color = side?.Line ?? Look.Muted;
-                name.At(x + 4, y + 1.6f, w - 6, 5, 5, 3.4f); name.Text = p.name; name.Color = side?.Name ?? Look.Ink;
-                numbers.At(x + 4, y + 7.6f, w - 6, 3.6f, 3.8f, 3); numbers.Text = Numbers(p);
+                name.At(x + 4, y + 1.6f, w - 6, 5, 5, 3.6f); name.Text = p.name; name.Color = side?.Name ?? Look.Ink;
+                numbers.At(x + 4, y + 7.6f, w - 6, 3.6f, 3.8f, 3.6f); numbers.Text = Numbers(p);
                 touch.At(x, y, w, h);
             }
         }
 
-        public static string Numbers(WatchPlayer p) => p.waiting ? "Waiting" : Words.Percent(p.accuracy) + "   " + (p.failed ? "Failed" : p.misses == 0 ? "No misses" : p.misses == 1 ? "1 miss" : p.misses + " misses");
+        public static string Numbers(WatchPlayer p) => p.waiting ? "Waiting" : p.score == 0 && p.misses == 0 ? "" : Words.Percent(p.accuracy) + "   " + (p.failed ? "Failed" : p.misses == 0 ? "No misses" : p.misses == 1 ? "1 miss" : p.misses + " misses");
 
         static readonly (Seen seen, string words)[] Ways = { (Seen.All, "Everyone"), (Seen.Behind, "Behind"), (Seen.Side, "Side"), (Seen.Place, "Their spot"), (Seen.Eyes, "Their eyes") };
         readonly Label song, time;
-        readonly Chip[] chips = new Chip[Lane.Most];
+        readonly Chip[] chips = new Chip[HallNow.Most];
         readonly Push[] on = new Push[5], off = new Push[5];
         readonly Group wound;
         readonly Push hold, go;

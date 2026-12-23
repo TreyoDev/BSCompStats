@@ -122,6 +122,9 @@ namespace OneFifteen
             done(null);
         }
 
+        /// <summary>What is on its way is not wanted any more. What was asked to be told of it is not.</summary>
+        public void Drop() => newest++;
+
         static bool Is(string levelId, string hash) => levelId.StartsWith("custom_level_" + hash, StringComparison.OrdinalIgnoreCase);
         static BeatmapLevel Ours(string hash) => SongCore.Loader.CustomLevels.FirstOrDefault(l => Path.GetFileName(l.Key) == "One Fifteen " + hash && Is(l.Value.levelID, hash)).Value;
 
@@ -167,6 +170,35 @@ namespace OneFifteen
             if (notes == null) Plugin.Log.Warn("No notes in " + beatmap.SerializedName());
             return notes == null ? 0 : ScoreModel.ComputeMaxMultipliedScoreForBeatmap(notes);
         }
+
+        /// <summary>Somebody's whole play of a map that is over. Null when there is none to be had.</summary>
+        public IEnumerator Play(string matchMap, string player, Func<bool> wanted, Action<List<Core.Piece>> done)
+        {
+            byte[] all;
+            using (var r = Get("/plays/" + Uri.EscapeDataString(matchMap) + "/" + Uri.EscapeDataString(player), new DownloadHandlerBuffer()))
+            {
+                var going = r.SendWebRequest();
+                var heardAt = Time.realtimeSinceStartup;
+                ulong bytes = 0;
+                while (!going.isDone)
+                {
+                    if (!wanted()) { r.Abort(); yield break; }
+                    if (r.downloadedBytes != bytes) { bytes = r.downloadedBytes; heardAt = Time.realtimeSinceStartup; }
+                    if (bytes > MostPlay || Time.realtimeSinceStartup - heardAt > 30) r.Abort();
+                    yield return null;
+                }
+                if (!wanted()) yield break;
+                if (r.result != UnityWebRequest.Result.Success) { Plugin.Log.Warn("A play is not to be had: " + r.responseCode); done(null); yield break; }
+                all = r.downloadHandler.data;
+            }
+            var read = Task.Run(() => Core.Piece.All(all));
+            while (!read.IsCompleted) yield return null;
+            if (!wanted()) yield break;
+            if (read.IsFaulted) Plugin.Log.Warn(read.Exception.GetBaseException());
+            done(read.IsFaulted ? null : read.Result);
+        }
+        // 4 KB for each second of a song
+        const ulong MostPlay = 16 * 1024 * 1024;
 
         IEnumerator Download(string hash, string folder, Func<bool> wanted, Action<int> percent, Action<string> failed)
         {

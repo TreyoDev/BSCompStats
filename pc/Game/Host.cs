@@ -36,9 +36,10 @@ namespace OneFifteen
             Sites = new Sites(dir, (folder, server) => new Session(this, folder, server, Plugin.Version, "pc", version), instead);
             Watcher = new Watcher(() => Session.Server, () => Session.Store.Key, () => Session.Page?.match);
             Around = new Around(Sites, Watcher.Begin, Watcher.End);
+            Watcher.Finished += Around.Watched;
             Sites.Moved += Moved;
             Moved();
-            SceneManager.activeSceneChanged += (from, to) => inGameCore = to.name == "GameCore";
+            SceneManager.activeSceneChanged += (from, to) => { inGameCore = to.name == "GameCore"; if (inGameCore) visit = Theatre.On; };
             RoomButton.Add();
             StartCoroutine(Connect());
         }
@@ -96,8 +97,9 @@ namespace OneFifteen
             catch (Exception e) { Plugin.Log.Error(e); }
         }
 
-        bool inGameCore;
-        public bool InOtherSong => inGameCore && song == null;
+        // visit: only to watch. It stays so until the menu is there again, for a run of our own waits for that and not for the player
+        bool inGameCore, visit;
+        public bool InOtherSong => inGameCore && song == null && !visit;
 
         public bool CanEnter
         {

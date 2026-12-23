@@ -52,6 +52,23 @@ namespace OneFifteen.Core
         public bool Whole;
 
         /// <summary>Null when there is not even a header.</summary>
+        /// <summary>A whole play as /mod/plays has it: the length of a batch, the batch, and so on. Null when it is not that.</summary>
+        public static List<Piece> All(byte[] b)
+        {
+            var all = new List<Piece>();
+            for (var at = 0; at < b.Length;)
+            {
+                if (b.Length - at < 4) return null;
+                var n = b[at] | b[at + 1] << 8 | b[at + 2] << 16 | b[at + 3] << 24;
+                at += 4;
+                if (n <= 0 || n > b.Length - at) return null;
+                var p = Read(b, at, n);
+                if (p == null || p.Seq != all.Count) return null;
+                all.Add(p);
+                at += n;
+            }
+            return all.Count > 0 && all[0].Start != null ? all : null;
+        }
         public static Piece Read(byte[] b, int at, int length)
         {
             var p = Header(b, at, length);

@@ -40,7 +40,7 @@ namespace OneFifteen
         sealed class Trail
         {
             public const int Rows = 40;
-            public const double Long = 0.3;
+            public const double Long = 0.2;
             public readonly Mesh mesh = new Mesh { name = "One Fifteen", hideFlags = HideFlags.DontSave };
             readonly Vector3[] at = new Vector3[Rows * 2];
             readonly Color[] colors = new Color[Rows * 2];
@@ -54,7 +54,7 @@ namespace OneFifteen
                     var age = i / (Rows - 1f);
                     uv[i * 2] = new Vector2(0, age); uv[i * 2 + 1] = new Vector2(1, age);
                     // white at the blade and see-through, as the game has it
-                    colors[i * 2] = colors[i * 2 + 1] = Color.Lerp(Color.white, c, Mathf.Clamp01(0.5f + age * 2)).linear.ColorWithAlpha(0.35f);
+                    colors[i * 2] = colors[i * 2 + 1] = Color.Lerp(Color.white, c, Mathf.Clamp01(0.5f + age * 2)).linear.ColorWithAlpha(0.3f * (1 - age));
                 }
                 for (int i = 0, k = 0; i < Rows - 1; i++) foreach (var v in new[] { 0, 2, 1, 1, 2, 3, 0, 1, 2, 1, 3, 2 }) t[k++] = i * 2 + v;
                 mesh.vertices = at; mesh.uv = uv; mesh.colors = colors; mesh.triangles = t;

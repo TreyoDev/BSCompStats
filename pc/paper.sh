@@ -12,7 +12,7 @@ f = TTFont(sys.argv[1]); u = f['head'].unitsPerEm
 json.dump({chr(c): f['hmtx'][n][0] / u for c, n in f.getBestCmap().items() if c < 65536}, open(sys.argv[2], 'w'))
 P
 cp "$GAME/Libs/Newtonsoft.Json.dll" "$M/UnityEngine.CoreModule.dll" "$out/"
-csc -nologo -langversion:9 -nowarn:1701,1702,1705 -out:"$out/paper.exe" -r:"$out/Newtonsoft.Json.dll" -r:"$out/UnityEngine.CoreModule.dll" -r:"$M/netstandard.dll" Core/Messages.cs Core/WatchNow.cs Core/Open.cs Game/Look.cs Game/Screens.cs Game/Pages.cs paper/*.cs 2>&1 | { grep -v mono_thread || true; }
+csc -nologo -langversion:9 -nowarn:1701,1702,1705 -out:"$out/paper.exe" -r:"$out/Newtonsoft.Json.dll" -r:"$out/UnityEngine.CoreModule.dll" -r:"$M/netstandard.dll" Core/Messages.cs Core/WatchNow.cs Core/Open.cs Core/HallNow.cs Game/Desk.cs Game/Look.cs Game/Screens.cs Game/Pages.cs paper/*.cs 2>&1 | { grep -v mono_thread || true; }
 mono --debug "$out/paper.exe" ../build/screens/screens.json "$out" "$out/letters.json" 2>&1 | { grep -v mono_thread || true; }
 cat > "$out/fonts.conf" <<F
 <?xml version="1.0"?><!DOCTYPE fontconfig SYSTEM "fonts.dtd"><fontconfig><include>/etc/fonts/fonts.conf</include><dir>$(dirname "$(realpath "$FONT")")</dir><cachedir>$out/fontcache</cachedir></fontconfig>

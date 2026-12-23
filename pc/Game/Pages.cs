@@ -160,7 +160,7 @@ namespace OneFifteen
         readonly Group top;
         readonly Label name, status;
         readonly Label[] heads = new Label[6];
-        readonly Push sound, silent;
+        readonly Push sound, silent, inside;
         readonly WatchRow[] rows = new WatchRow[12];
         public Board(Group on, IRoom room)
         {
@@ -168,8 +168,9 @@ namespace OneFifteen
             panel = new Box(g); panel.Color = Look.Panel; panel.Round = 4;
             top = new Group(g);
             new Push(top, "Back", 5, 4, 14, 10, false, room.Back);
-            name = new Label(top, 33, 3.6f, 94, 6.4f, 7, Align.Center, min: 4.4f);
-            status = new Label(top, 33, 10.4f, 94, 4.4f, 4.6f, Align.Center, min: 3.8f);
+            inside = new Push(top, "Go in", 21, 4, 20, 10, true, room.Inside);
+            name = new Label(top, 43, 3.6f, 74, 6.4f, 7, Align.Center, min: 4.4f);
+            status = new Label(top, 43, 10.4f, 74, 4.4f, 4.6f, Align.Center, min: 3.8f);
             sound = new Push(top, "Sound on", 129, 4, 26, 10, false, room.Sound);
             silent = new Push(top, "Sound off", 129, 4, 26, 10, false, room.Sound);
             for (var i = 0; i < 6; i++)
@@ -193,10 +194,12 @@ namespace OneFifteen
             panel.At(0, y, 160, high);
             top.At(0, y);
             name.Text = (now?.map ?? v.Now)?.name ?? "";
-            var word = now == null ? "Connecting" : now.status;
+            var word = now == null ? "Connecting" : now.going ?? now.status;
             status.Text = !string.IsNullOrEmpty(word) ? word : now.map == null ? "" : Words.Facts(now.map);
-            status.Color = word == "Waiting" || word == "Reconnecting" ? Look.Warn : Look.Muted;
-            sound.On = v.sound; silent.On = !v.sound;
+            status.Color = now?.trouble == true ? Look.Bad : word == "Waiting" || word == "Reconnecting" ? Look.Warn : Look.Muted;
+            var past = now?.past == true;
+            sound.On = v.sound && !past; silent.On = !v.sound && !past;
+            inside.On = now?.map != null && !past && now.status != "Over"; inside.Enabled = now?.going == null || now.trouble;
             for (var i = 0; i < 6; i++) heads[i].On = columns[i / 3].Count > 0;
             for (var i = 0; i < 12; i++)
             {

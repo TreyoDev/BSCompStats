@@ -137,7 +137,8 @@ namespace OneFifteen
         public void Tournament(string id) => Around.Tournament(id);
         public void Match(string id) => Around.Match(id);
         public void Scroll(int first) => Around.Scroll(first);
-        public void Watch() => Around.Watch();
+        public void Watch() => Around.Watch(Around.CanWatch ? null : shown?.Play?.id);
+        public void Inside() => Host.Instance.Watcher.Inside();
         public void Sound() { Host.Instance.Watcher.Sound = !Host.Instance.Watcher.Sound; Show(); }
         public void Choose(string map) => Around.Choose(map);
         public void Press(Can what) => Around.Press(what);

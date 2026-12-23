@@ -123,6 +123,18 @@ namespace OneFifteen
         public bool CanLook => linked && tooOld == null && Has("look") && !busy && !Away;
         public bool CanWatch => Opened?.match != null && Has("watch") && !busy && page.run?.phase == "playing";
 
+        /// <summary>The map that is over and would be watched: the one pointed out, else the last one. An organiser's buttons are for the next, so for them only one pointed out.</summary>
+        public MatchMap Play
+        {
+            get
+            {
+                if (Opened?.match == null || busy || Now != null) return null;
+                bool has(MatchMap m) => m?.plays?.Count > 0 && m.matchMapId != null;
+                if (Map(open.map) is MatchMap own && open.mapFor == Open.For(page) && has(own)) return own;
+                return Manage == null && has(Last) ? Last : null;
+            }
+        }
+
         /// <summary>
         /// The map an organiser's buttons go for: the one chosen, for as long as it has any and nothing else has happened, else the one that is
         /// waited for or next. While a map is on, only that one, for no other is on screen, and only when chosen: the players come first then.
