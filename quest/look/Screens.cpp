@@ -32,7 +32,8 @@ namespace OneFifteen {
             face.At(x + thin, y + thin, w - 2 * thin, f - 2 * thin); face.Round(round - thin); face.Color(s.fill);
             auto k = numbered ? 1 : 1.5f;
             float wide = w * 0.5f * k, high = f * 0.2f * k;
-            auto top = numbered ? s.first ? y + f * 0.13f : y + f * 0.67f : y + (f - high) / 2;
+            // as on the game's own blocks: at an edge, pointing in
+            auto top = s.first ? y + f * 0.13f : y + f * 0.87f - high;
             for (auto i = 0; i < 4; i++) {
                 arrows[i].On(i == (s.on == Look::White ? 2 : 0) + (s.first ? 0 : 1));
                 arrows[i].At(x + (w - wide) / 2, top, wide, high);
