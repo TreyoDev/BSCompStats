@@ -56,8 +56,10 @@ try {
   say(`the real game got the map over the internet and loaded it: ${Date.now() - t} ms`); await pause(1000); gameShot('3-loaded');
   await ctl(`start ${runId}`);
   await until('in the song', () => count('song.in') > 0, 40_000);
-  const run = await ctl(`run ${runId}`), at = Date.parse(run.startAt);
-  for (const s of [3, 8, 14]) { await pause(Math.max(0, at + s * 1000 - Date.now())); gameShot(`4-playing-${s}`); }
+  await pause(1000); gameShot('4-held');
+  let at = NaN;
+  await until('a start', async () => !Number.isNaN(at = Date.parse((await ctl(`run ${runId}`)).startAt ?? '')), 30_000);
+  for (const s of [4, 12, 24]) { await pause(Math.max(0, at + s * 1000 - Date.now())); gameShot(`4-playing-${s}`); }
   await overlayShot('4-playing', 9);
   if (STOP) { await pause(Math.max(0, at + STOP * 1000 - Date.now())); say(`stop: ${JSON.stringify(await ctl(`stop ${runId}`))}`); }
   await until('song over', () => count('song.out') > 0, 330_000);
