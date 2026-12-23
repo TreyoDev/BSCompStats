@@ -124,20 +124,28 @@ namespace OneFifteen::Core {
         float x = 0, y = 0, z = 0, turn = 0, size = 0;
     };
 
-    /// Where a lane stands in front of the viewer, in metres of their room.
-    struct Seat { float x = 0, y = 0, z = 0, turn = 0; };
+    /// Where a lane stands in front of the viewer, in metres of their room, turned to them by `turn` degrees and its far end lifted by `tilt`.
+    struct Seat { float x = 0, y = 0, z = 0, turn = 0, tilt = 0; };
 
-    /// The stage's sums, without the game: where blocks are at a moment, and where the lanes stand.
+    /// The stage's sums, without the game: where blocks are at a moment, and where the lanes stand. The same numbers as in pc/Core/Timeline.cs.
     namespace Lane {
         inline constexpr float Scale = 0.2f, Line = 0.6f;
         inline constexpr int Most = 4;
+        /// The game's usual colours, for who uses the map's.
+        inline constexpr auto Left = "#c81414", Right = "#288ed2";
         /// When the map does not say.
         inline constexpr float Distance = 18, Speed = 16;
         /// The lane's floor, from behind the player to where blocks come from. The menu's screen is not far behind that.
-        inline constexpr float Near = -0.7f, Far = 7.8f, Wide = 2.7f;
-        inline constexpr float BlockSize = 0.44f;
+        inline constexpr float Near = -0.5f, Far = 6.8f, Wide = 2.7f;
+        inline constexpr float BlockSize = 0.44f, BlockDeep = 0.36f, HeadWide = 0.22f, HeadHigh = 0.27f, Blade = 1, BladeThick = 0.045f;
+        /// Where the name is.
+        inline constexpr float Name = 2.65f;
+        /// A trail goes through this many moments, this far apart.
+        inline constexpr int Trail = 7;
+        inline constexpr double TrailStep = 0.014;
 
-        /// Lanes stand on a part of a circle around the viewer, so that everybody is seen from right behind.
+        /// Lanes stand on a part of a circle around the viewer, so that everybody is seen from right behind. High and far enough for somebody standing
+        /// to see the lower half of the menu's screen (4.35 m away) under them, and tilted so that somebody sitting still looks onto the floor.
         Seat At(int i, int count);
         /// How a cut direction is turned, "down" being 0. None: a dot, for any direction.
         std::optional<float> Turn(int direction);

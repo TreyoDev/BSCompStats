@@ -192,20 +192,22 @@ namespace OneFifteen::Core {
             shown.resize(players.size());
             auto going = false;
             for (size_t i = 0; i < players.size(); i++) {
-                Show(players[i], now.players[i], shown[i], speed);
+                Show(players[i], now.players[i], shown[i], speed, i < Lane::Most);
                 going |= now.players[i].playing && !now.players[i].waiting;
             }
             auto over = refused || time.Over() || (run && reach.empty() && run->phase == "done");
-            now.status = over ? "Over" : !open && wasOpen ? "Reconnecting" : going ? "" : "Waiting";
+            // it stands, or the song has not begun
+            auto stands = time.Time() && !reach.empty() && (time.Rate() == 0 || *time.Time() < 0);
+            now.status = over ? "Over" : !open && wasOpen ? "Reconnecting" : going && !stands ? "" : "Waiting";
         }
 
-        void Show(const Player& p, WatchPlayer& w, Core::Shown& s, float speed) {
+        void Show(const Player& p, WatchPlayer& w, Core::Shown& s, float speed, bool lane) {
             w.id = p.who.id;
             w.name = p.who.name;
             w.teamId = p.who.teamId;
             auto& line = p.line;
             auto& at = time.Time();
-            s.any = false;
+            s.any = s.still = false;
             s.blocks.clear();
             if (!at || !line.Any()) {
                 // before the picture is there, and for those who have none: the numbers beside it
@@ -221,14 +223,16 @@ namespace OneFifteen::Core {
             auto n = line.NumbersAt(t).value_or(Core::Numbers{});
             Say(w, n.score, n.maxSoFar, n.combo, n.misses, n.failed);
             s.any = line.PoseAt(t, s.places);
-            if (auto& b = line.Start()) {
+            s.still = t < *at - 0.05;
+            if (auto& b = line.Start(); b && lane) {
                 s.colors = b->colors;
                 Lane::All(line, t, b->jumpDistance, speed, s.blocks);
             }
+            if (lane && s.any) for (size_t k = 0; k < s.trail.size(); k++) line.PoseAt(t - static_cast<double>(k) * Lane::TrailStep, s.trail[k]);
         }
         static void Say(WatchPlayer& w, int64_t score, int64_t most, int combo, int misses, bool failed) {
             w.score = static_cast<int>(std::min<int64_t>(score, INT32_MAX));
-            w.accuracy = most > 0 ? std::clamp(static_cast<double>(score) / static_cast<double>(most), 0.0, 1.0) : 1;
+            w.accuracy = most > 0 ? std::clamp(static_cast<double>(score) / static_cast<double>(most), 0.0, 1.0) : 0;
             w.combo = combo;
             w.misses = misses;
             w.failed = failed;

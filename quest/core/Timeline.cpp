@@ -295,9 +295,9 @@ namespace OneFifteen::Core {
 
     namespace Lane {
         Seat At(int i, int count) {
-            constexpr float Away = 2.45f, Apart = 0.66f;
+            constexpr float Away = 2.85f, Apart = 0.66f;
             auto a = (static_cast<float>(i) - static_cast<float>(count - 1) / 2) * Apart / Away;
-            return {std::sin(a) * Away, 1.1f, std::cos(a) * Away, a * 180 / static_cast<float>(M_PI)};
+            return {std::sin(a) * Away, 1.42f, std::cos(a) * Away, a * 180 / static_cast<float>(M_PI), 8};
         }
 
         std::optional<float> Turn(int direction) {
@@ -308,7 +308,7 @@ namespace OneFifteen::Core {
         std::optional<Block> At(const Note& n, double t, float distance, float speed, float lift) {
             // where a block is at its own time: in front of the player
             constexpr float Hit = 0.65f;
-            constexpr double Flash = 0.13, Fade = 0.35;
+            constexpr double Flash = 0.12, Fade = 0.3;
             constexpr float Row[] = {0.25f, 0.85f, 1.45f}, Top[] = {0.85f, 1.4f, 1.9f};
             Block b;
             auto bomb = n.color < 0 || n.end == Note::Bomb, missed = n.end == Note::Miss;
@@ -320,6 +320,8 @@ namespace OneFifteen::Core {
             auto half = distance / 2 / speed;
             if (ahead > half) return {};
             b.z = Hit + static_cast<float>(ahead * speed);
+            // a missed one slows down: at its own speed it would be in the viewer's face
+            if (done && missed) b.z = Hit + static_cast<float>((n.noteTime - static_cast<double>(n.time) - gone * 0.3) * speed);
             if (b.z > Far) return {};
             auto layer = std::clamp<int>(n.layer, 0, 2);
             // a curve through its highest point at its own time; from its own row, as which of two in one column starts lower is not told
@@ -337,7 +339,7 @@ namespace OneFifteen::Core {
             if (b.faded) b.size = static_cast<float>(1 - gone / Fade);
             else if (done) {
                 b.what = n.end == Note::Good ? Block::Flash : Block::BadFlash;
-                b.size = 1 + static_cast<float>(gone / Flash) * 0.5f;
+                b.size = 0.8f * static_cast<float>(1 - gone / Flash);
             }
             return b;
         }

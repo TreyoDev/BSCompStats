@@ -474,7 +474,7 @@ static void TestTimeline() {
     turn.PoseAt(.05, p);
     Is("the same turn by its other name", std::abs(p.head.qw), 1);
 
-    for (auto i = 0; i < 4; i++) { auto s = Lane::At(i, 4); Is("all as far away", std::hypot(s.x, s.z), 2.45); }
+    for (auto i = 0; i < 4; i++) { auto s = Lane::At(i, 4); Is("all as far away", std::hypot(s.x, s.z), 2.85); Yes("above the board", s.y == 1.42f && s.tilt == 8 && std::abs(s.x) < 1.1); }
     Note n{.time = 5.02f, .noteTime = 5, .end = Note::Good, .color = 1, .lane = 2, .layer = 0, .direction = 1};
     Yes("not there yet", !Lane::At(n, 4.4, 18, 16, 0));
     auto b = Lane::At(n, 4.75, 18, 16, 0);
@@ -485,11 +485,14 @@ static void TestTimeline() {
     Is("at its height", b->y, .85);
     Is("cut downwards", b->turn, 0);
     b = Lane::At(n, 5.1, 18, 16, 0);
-    Yes("a flash where it was cut", b && b->what == Block::Flash && std::abs(b->z - (.65 - .02 * 16)) < .001);
+    Yes("a flash where it was cut", b && b->what == Block::Flash && std::abs(b->z - (.65 - .02 * 16)) < .001 && b->size < .8f && b->size > 0);
     Yes("and gone", !Lane::At(n, 5.2, 18, 16, 0));
     n.end = Note::Miss;
     b = Lane::At(n, 5.2, 18, 16, 0);
-    Yes("a missed one goes on", b && b->faded && b->z < -2 && b->size < 1);
+    Yes("a missed one goes on, slower", b && b->faded && b->size < .5f && std::abs(b->z - (.65 - .02 * 16 - .18 * .3 * 16)) < .001);
+    Yes("until it is gone", !Lane::At(n, 5.33, 18, 16, 0));
+    n.end = Note::Good;
+    Yes("the lane is shorter than its way", !Lane::At(n, 4.61, 18, 16, 0) && Lane::At(n, 4.62, 18, 16, 0)->size < .2f);
     Is("up is the other way round", *Lane::Turn(0), 180);
     Yes("a dot has no way", !Lane::Turn(8));
     // "down" turned by the angle is where the arrow points

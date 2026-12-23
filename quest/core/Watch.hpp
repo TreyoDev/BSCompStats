@@ -1,4 +1,6 @@
 #pragma once
+#include <array>
+
 #include "Timeline.hpp"
 
 namespace OneFifteen::Core {
@@ -25,7 +27,11 @@ namespace OneFifteen::Core {
         /// There is a picture of them at this moment.
         bool any = false;
         Places places;
+        /// There are more players than lanes: those without one have neither of these. The trail: where they were, the newest first.
+        std::array<Places, Lane::Trail> trail;
         std::vector<Block> blocks;
+        /// Their picture goes less far than the others', so they stand still.
+        bool still = false;
         /// Their own sabers. None: the map's.
         std::optional<std::pair<Text, Text>> colors;
     };
