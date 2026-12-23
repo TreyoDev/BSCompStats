@@ -56,6 +56,8 @@ namespace OneFifteen {
         SafePtr<BSML::MenuButton> button;
         UnityEngine::UI::Button* marked = nullptr;
         bool open = false;
+        /// Something has been shown since it was opened: for the log.
+        bool drawn = false;
         News news;
         Core::MaybeText latest;
         double forget = 0;
@@ -105,6 +107,8 @@ namespace OneFifteen {
         void Erase() override { A().Erase(); }
         void Typed() override { A().Typed(); }
         void Trust() override { A().Trust(); }
+        void AskLog(bool on) override { A().AskLog(on); }
+        void SendLog() override { A().SendLog(); }
     };
     static Buttons buttons;
 
@@ -156,6 +160,8 @@ namespace OneFifteen {
             }
             if (!addedToHierarchy) return;
             room.open = true;
+            room.drawn = false;
+            OneFifteen::Log.info("The room is open");
             Bar(false);
         });
         ShowRoom(true);
@@ -163,6 +169,7 @@ namespace OneFifteen {
 
     /// Whatever else was open does not outlive the room.
     static void Shut() {
+        if (room.open) Log.info("The room is closed");
         room.open = false;
         Safely("Leaving the pages", [] {
             Game::Instance->around.Close();
@@ -208,6 +215,10 @@ namespace OneFifteen {
             if (room.centre) room.centre->screen.Show(v, static_cast<int64_t>(time(nullptr)) * 1000);
             if (room.left) room.left->screen.Show(v);
             if (room.right) room.right->screen.Show(v);
+            if (!room.drawn && room.centre && room.left && room.right) {
+                room.drawn = true;
+                Log.info("The room's screens are drawn");
+            }
         });
     }
 
@@ -231,7 +242,8 @@ namespace OneFifteen {
     }
 
     static void Open() {
-        if (!Game::Instance) return;
+        Log.info("Pressed: One Fifteen, in the menu");
+        if (!Game::Instance) return Log.warn("Not ready yet");
         if (!room.flow) {
             room.open = false;
             room.centre.reset();

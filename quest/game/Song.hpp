@@ -2,6 +2,7 @@
 #include <array>
 #include <memory>
 
+#include "../core/Frames.hpp"
 #include "../core/Play.hpp"
 #include "GlobalNamespace/AudioTimeSyncController.hpp"
 #include "GlobalNamespace/GameEnergyCounter.hpp"
@@ -86,6 +87,8 @@ namespace OneFifteen {
         SafePtrUnity<UnityEngine::GameObject> sign;
         SafePtrUnity<HMUI::CurvedTextMeshPro> words;
         std::string said;
+        /// Made while the song is held.
+        std::shared_ptr<Core::Frames> frames;
 
         // good cuts whose swing is not over yet; the score controller holds them as long
         struct Swing { GlobalNamespace::GoodCutScoringElement* cut; float at; };

@@ -155,12 +155,17 @@ namespace OneFifteen {
                 if (Songs::AreSongsRefreshing()) return;
                 if (!game.CanEnter()) return Done(Busy);
                 // all of them when this folder held something else before: SongCore keeps what it knows of a folder
+                Log.info("The map is handed to SongCore{}", job->again ? ", which reads all songs again" : "");
+                job->since = Core::Clock::Local();
                 job->refresh = Songs::RefreshSongs(job->again);
                 job->again = true;
                 job->step = Step::Refreshing;
                 return;
             case Step::Refreshing:
-                if (!job->refresh.valid() || job->refresh.wait_for(std::chrono::seconds(0)) == std::future_status::ready) job->step = Step::Look;
+                if (!job->refresh.valid() || job->refresh.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
+                    Log.info("SongCore is done with it after {:.0f} ms", Core::Clock::Local() - job->since);
+                    job->step = Step::Look;
+                }
                 return;
             case Step::Notes:
                 if (!notes->get_IsCompleted()) return;
@@ -175,7 +180,10 @@ namespace OneFifteen {
     void Maps::Look() {
         if (!Songs::AreSongsLoaded() || Songs::AreSongsRefreshing()) return;
         auto& hash = job->run.hash;
-        if (auto level = Find(hash)) return Listen(level);
+        if (auto level = Find(hash)) {
+            Log.info("SongCore has the map: {}", static_cast<std::string>(level->customLevelPath));
+            return Listen(level);
+        }
         Get(false);
     }
 
@@ -201,6 +209,7 @@ namespace OneFifteen {
         if (!loader || !level->beatmapLevelData) return Read(level);
         auto clip = AudioClipAsyncLoaderExtensions::LoadSong(loader, level->beatmapLevelData);
         if (!clip) return Read(level);
+        Log.info("Its sound is opened");
         sound = std::make_unique<Sound>(Sound{.level = level, .clip = clip});
         job->step = Step::Sound;
     }
@@ -281,6 +290,7 @@ namespace OneFifteen {
         if (!data) return Done("The map's files could not be read.");
         auto loader = Part<BeatmapDataLoader*>(BSML::Helpers::GetDiContainer());
         if (!loader) loader = BeatmapDataLoader::New_ctor();
+        Log.info("Its notes are read");
         notes = loader->LoadBeatmapDataAsync(data, *key, level->beatsPerMinute, false, nullptr, nullptr, BeatmapLevelDataVersion::Original, nullptr, nullptr, false);
         next = std::make_unique<LoadedMap>(LoadedMap{.runId = run.id, .hash = run.hash, .level = level, .key = *key});
         for (auto& c : next->hash) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));

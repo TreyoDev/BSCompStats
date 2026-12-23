@@ -232,6 +232,7 @@ namespace OneFifteen {
         if (leaving) { settled = true; return; }
         if (!spawner->get_isInitialized()) return;
         settled = true;
+        Log.info("Inside the map");
         audio = Must<AudioTimeSyncController>();
         Furnish(t);
     }

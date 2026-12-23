@@ -79,16 +79,18 @@ namespace OneFifteen {
         if (may) TheEnd(self, results);
     }
 
-    void InstallHooks() {
-        INSTALL_HOOK(Log, TheMenu);
-        INSTALL_HOOK(Log, TheScene);
-        INSTALL_HOOK(Log, HoldTheStart);
-        INSTALL_HOOK(Log, NoPause);
-        INSTALL_HOOK(Log, TheButton);
-        INSTALL_HOOK(Log, NoGamePause);
-        INSTALL_HOOK(Log, NoSongPause);
-        INSTALL_HOOK(Log, NoSoundPause);
-        INSTALL_HOOK(Log, NoRestart);
-        INSTALL_HOOK(Log, TheEnd);
+#define ALL_HOOKS(X) X(TheMenu) X(TheScene) X(HoldTheStart) X(NoPause) X(TheButton) X(NoGamePause) X(NoSongPause) X(NoSoundPause) X(NoRestart) X(TheEnd)
+
+    bool InstallHooks() {
+        // asked for all of them first: the library ends the game for one that is not there
+        auto all = true;
+#define IS_THERE(name) if (!Hook_##name::getInfo()) { Log.error("The game has no place for our hook {}", #name); all = false; }
+        ALL_HOOKS(IS_THERE)
+        if (!all) return false;
+        // each is on the disk before it is done, so that the last line says where it stopped. The game is still loading: nobody waits for this but it
+#define PUT_IN(name) Log.info("Hook {}", #name); OwnLog().Flush(100); INSTALL_HOOK(GameLog, name)
+        ALL_HOOKS(PUT_IN)
+        Log.info("All hooks are in");
+        return true;
     }
 }

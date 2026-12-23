@@ -310,6 +310,7 @@ namespace OneFifteen {
         // (it may be the page's, which may change)
         auto over = past ? std::optional(*past) : std::nullopt;
         End();
+        Log.info("Watching match {}{}", matchId, over ? ", a map that is over: " + over->matchMapId.value_or("") : std::string(", live"));
         if (over) return Past(std::move(*over));
         if (!Safely("Beginning to watch", [&] {
             from = server();
@@ -321,6 +322,7 @@ namespace OneFifteen {
     }
 
     void Watcher::End() {
+        if (watch || stage || way || inside) Log.info("Not watching any more");
         // what is asked for while it goes finds nothing any more
         auto w = std::move(watch);
         auto s = std::move(stage);
@@ -406,6 +408,7 @@ namespace OneFifteen {
         Changed();
     }
     void Watcher::Stuck(const Text& why) {
+        Log.warn("Not into the map: {}", why);
         way = nullptr;
         Going(why, true);
     }
@@ -498,6 +501,7 @@ namespace OneFifteen {
         if (order.empty()) order = std::move(people);
         tune.reset();
         if (stage) stage->On(false);
+        Log.info("Going into the map, with {} players", order.size());
         auto clock = [this]() -> Theatre::Moment {
             Frame();
             return watch ? Theatre::Moment{watch->Time(), watch->Rate(), now.status} : Theatre::Moment{};
@@ -514,6 +518,7 @@ namespace OneFifteen {
     void Watcher::Outside(const Theatre* t) {
         if (!Now() || inside.get() != t) return;
         inside = nullptr;
+        Log.info("Out of the map, the menu is back");
         if (now.past) { if (t) Finished(); return; }
         if (stage) stage->On(true);
         if (!Sound() || !watch) return;

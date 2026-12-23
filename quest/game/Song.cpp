@@ -4,8 +4,10 @@
 
 #include <cmath>
 #include <cstdio>
+#include <thread>
 #include <type_traits>
 
+#include "../core/Log.hpp"
 #include "../look/Look.hpp"
 #include "Game.hpp"
 #include "GlobalNamespace/BeatmapCharacteristicSO.hpp"
@@ -96,10 +98,13 @@ namespace OneFifteen {
                 std::function<void(UnityW<StandardLevelScenesTransitionSetupDataSO>, LevelCompletionResults*)>(
                     [w = weak_from_this()](UnityW<StandardLevelScenesTransitionSetupDataSO>, LevelCompletionResults* r) { if (auto s = w.lock()) s->Finished(r); })),
             nullptr, same);
+        Log.info("The game was asked for the song");
     }
 
     void Song::Entered(Zenject::DiContainer* c) {
         parts = c;
+        Log.info("In the song's scene");
+        frames = std::make_shared<Core::Frames>();
         back = Need<IReturnToMenuController*>(c);
         score = Need<IScoreController*>(c);
         audio = Need<AudioTimeSyncController*>(c);
@@ -245,6 +250,7 @@ namespace OneFifteen {
         if (!begun || over) return;
         auto t = audio->get_songTime();
         // nothing in the game should be able to do this; if something does it is written down
+        if (frames) frames->Add(UnityEngine::Time::get_unscaledDeltaTime() * 1000, t);
         auto still = asleep || audio->get_state() == AudioTimeSyncController_State::Paused;
         Stood(still, t);
         if (!recording) return;
@@ -302,6 +308,8 @@ namespace OneFifteen {
             opened = 0;
             Count(audio->get_songTime());
         });
+        // worked out beside the game
+        if (frames) Safely("How even it was", [&] { std::thread([f = std::move(frames)] { Core::Log::Info("The song's frames: " + f->Tell()); }).detach(); });
         auto how = r->levelEndStateType;
         Core::Result x;
         x.hash = map.hash;

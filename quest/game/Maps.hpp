@@ -60,6 +60,8 @@ namespace OneFifteen {
             bool again = false;
             std::shared_future<void> refresh;
             int number = 0;
+            /// When SongCore was given it.
+            double since = 0;
         };
         UnityEngine::Texture2D* Picture(const std::string& path);
         void Work();

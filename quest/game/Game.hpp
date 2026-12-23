@@ -1,4 +1,5 @@
 #pragma once
+#include <atomic>
 #include <functional>
 #include <memory>
 #include <mutex>
@@ -18,14 +19,20 @@ DECLARE_CLASS_CODEGEN(OneFifteen, Host, UnityEngine::MonoBehaviour) {
     DECLARE_INSTANCE_METHOD(void, Update);
     DECLARE_INSTANCE_METHOD(void, LateUpdate);
     DECLARE_INSTANCE_METHOD(void, OnApplicationPause, bool paused);
+    DECLARE_INSTANCE_METHOD(void, OnApplicationQuit);
 };
 
 namespace OneFifteen {
+    /// Whether the nth time is worth a line: what goes wrong in every frame is not told ninety times a second.
+    inline bool Worth(unsigned n) { return n <= 5 || !(n & (n - 1)); }
+
     /// Nothing of ours may ever reach into the game's own frame. False when it went wrong.
     template <class F> bool Safely(const char* what, F f) {
+        // of this place in the code
+        static std::atomic<unsigned> times = 0;
         try { f(); return true; }
-        catch (const std::exception& e) { Log.error("{}: {}", what, e.what()); }
-        catch (...) { Log.error("{}: something unknown", what); }
+        catch (const std::exception& e) { if (auto n = ++times; Worth(n)) Log.error("{}: {}{}", what, e.what(), n > 5 ? " (" + std::to_string(n) + " times by now)" : std::string()); }
+        catch (...) { if (auto n = ++times; Worth(n)) Log.error("{}: something unknown{}", what, n > 5 ? " (" + std::to_string(n) + " times by now)" : std::string()); }
         return false;
     }
 
@@ -89,5 +96,6 @@ namespace OneFifteen {
     extern bool visit;
     /// The song of ours that is on, if there is one.
     inline Song* Current() { return Game::Instance ? Game::Instance->song.get() : nullptr; }
-    void InstallHooks();
+    /// False when the game has no place for one of them. Then there is none: half of what we do would be worse than nothing.
+    bool InstallHooks();
 }

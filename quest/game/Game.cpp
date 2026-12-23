@@ -13,6 +13,7 @@
 #include "UnityEngine/Resources.hpp"
 #include "beatsaber-hook/shared/config/config-utils.hpp"
 #include "bsml/shared/Helpers/getters.hpp"
+#include "scotland2/shared/modloader.h"
 #include "songcore/shared/SongCore.hpp"
 
 DEFINE_TYPE(OneFifteen, Host);
@@ -22,6 +23,11 @@ namespace OneFifteen {
     // after the game has moved everything for this frame: what is taken down is what is seen
     void Host::LateUpdate() { Safely("LateUpdate", [] { Game::Instance->LateUpdate(); }); }
     void Host::OnApplicationPause(bool paused) { Safely("OnApplicationPause", [=] { Game::Instance->Sleeps(paused); }); }
+
+    void Host::OnApplicationQuit() {
+        GameLog.info("The game closes");
+        OwnLog().Close();
+    }
 
     /// For the emulator: another address for our own site.
 #ifdef EMU_SERVER
@@ -49,7 +55,14 @@ namespace OneFifteen {
 
     void Game::Begin() {
         if (Instance) return;
+        Log.info("The menu is there");
+        Safely("Errors of the game will not be in the log", HearErrors);
+        TellMachine();
         Instance = new Game({MOD_VERSION, "quest", static_cast<std::string>(UnityEngine::Application::get_version())});
+        Instance->around.TheLog = [](const Core::Text& key) {
+            OwnLog().Flush(500);
+            return OwnLog().Newest(key, modloader::get_application_id());
+        };
         Instance->around.Changed = [] { ShowRoom(); };
         Instance->around.Moved = [] { Instance->Took(); RoomMoved(); };
         Instance->watcher.Changed = [] { ShowRoom(); };
@@ -63,6 +76,7 @@ namespace OneFifteen {
         auto o = UnityEngine::GameObject::New_ctor("OneFifteen");
         UnityEngine::Object::DontDestroyOnLoad(o);
         o->AddComponent<Host*>();
+        Log.info("Ready, with the site {}", Instance->sites.Host());
     }
 
     void Game::Took() {
@@ -108,13 +122,19 @@ namespace OneFifteen {
         for (auto& f : now) Safely("A message from another thread", f);
         if (!started) AskWho();
         sites.Tick();
+        around.Tick();
         maps.Tick();
         if (!Session().InSong() && !inGameCore) RoomFrame();
         if (auto s = song) s->Tick();
     }
 
     void Game::LateUpdate() { if (song) song->Frame(); }
-    void Game::Sleeps(bool asleep) { if (song) song->Sleeps(asleep); }
+    void Game::Sleeps(bool asleep) {
+        // (it is also told that it is awake when it begins)
+        static auto was = false;
+        if (std::exchange(was, asleep) != asleep) OwnLog().Sleeps(asleep);
+        if (song) song->Sleeps(asleep);
+    }
 
     bool Game::InOtherSong() { return inGameCore && !song && !visit; }
 
