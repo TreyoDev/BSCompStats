@@ -3,12 +3,14 @@
 #include <memory>
 #include <optional>
 
-#include "../core/Watch.hpp"
+#include "../core/HallNow.hpp"
 
 namespace OneFifteen {
     class Stage;
+    class Theatre;
 
-    /// Somebody else's match, live: the connection, the picture's clock, the stage and the sound. Nothing of it is there while nothing is
+    /// Somebody else's match, live: the connection, the picture's clock, the stage and the sound. Or a map of it that is over, which is watched in
+    /// the map itself; the live one can be gone into too. Nothing of it is there while nothing is
     /// watched. The same as pc/Game/Watcher.cs. For the game's thread.
     class Watcher {
     public:
@@ -18,8 +20,10 @@ namespace OneFifteen {
         ~Watcher();
         Watcher(const Watcher&) = delete;
 
-        /// Ends what was there.
-        void Begin(const Core::Text& matchId);
+        /// Ends what was there. `past`: a map of it that is over. Null: live.
+        void Begin(const Core::Text& matchId, const Core::MatchMap* past);
+        /// From the live picture into its map.
+        void Inside();
         /// At once, whenever and as often as anybody likes.
         void End();
 
@@ -28,14 +32,22 @@ namespace OneFifteen {
         void Sound(bool on);
 
         /// Null when nothing is watched. It goes on changing.
-        const Core::WatchNow* Now() const { return watch ? &now : nullptr; }
+        const Core::WatchNow* Now() const { return watch || now.past ? &now : nullptr; }
         /// At most four times a second. It may end the watching.
         std::function<void()> Changed = [] {};
+        /// A map that is over has been watched, or was left.
+        std::function<void()> Finished = [] {};
 
     private:
         class Tune;
         const std::vector<Core::Shown>* Frame();
         void Another();
+        void Going(Core::MaybeText how, bool trouble = false);
+        void Stuck(const Core::Text& why);
+        void Past(Core::MatchMap map);
+        struct Fetching;
+        void Enter(std::vector<Core::RunPlayer> people, bool live, std::function<void(const Core::Text&, const std::function<void(const Core::Timeline&)>&)> line);
+        void Outside(const Theatre* t);
 
         std::function<Core::Text()> server, key;
         std::function<const Core::Match*()> match;
@@ -49,5 +61,8 @@ namespace OneFifteen {
         Core::Text run;
         float speed = 0;
         double tellAt = 0;
+        /// The way into a map that is being prepared: what comes for another one is let go of.
+        std::shared_ptr<int> way;
+        std::shared_ptr<Theatre> inside;
     };
 }

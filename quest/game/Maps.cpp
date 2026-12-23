@@ -29,6 +29,7 @@ namespace OneFifteen {
 
     void Maps::Moved() {
         number++;
+        plays++;
         job.reset();
         loaded.reset();
         next.reset();
@@ -84,6 +85,28 @@ namespace OneFifteen {
         notes.clear();
         if (sound) old.push_back(std::move(sound));
         job = Job{.run = run, .percent = std::move(percent), .done = std::move(done), .number = ++number};
+    }
+
+    void Maps::Drop() {
+        number++;
+        plays++;
+        files->StopPlays();
+        files->StopMap();
+        job.reset();
+        next.reset();
+        loaded.reset();
+        notes.clear();
+        if (sound) old.push_back(std::move(sound));
+    }
+
+    void Maps::Play(const std::string& matchMap, const std::string& player, std::function<void(std::shared_ptr<Core::Timeline>)> done) {
+        From().Play(matchMap, player, [this, mine = plays, done = std::move(done)](auto all) {
+            // still on the thread that fetched it
+            std::shared_ptr<Core::Timeline> line;
+            if (!all.empty()) line = std::make_shared<Core::Timeline>();
+            for (auto& p : all) line->Add(std::move(p), 0);
+            game.OnMain([this, mine, done, line] { if (mine == plays) done(line); });
+        });
     }
 
     void Maps::Done(Core::MaybeText error) {

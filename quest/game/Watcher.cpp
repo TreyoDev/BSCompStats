@@ -15,6 +15,7 @@
 #include "GlobalNamespace/IBeatmapLevelData.hpp"
 #include "GlobalNamespace/SongPreviewPlayer.hpp"
 #include "Stage.hpp"
+#include "Theatre.hpp"
 #include "System/Collections/Generic/Dictionary_2.hpp"
 #include "System/Threading/Tasks/Task_1.hpp"
 #include "System/ValueTuple_2.hpp"
@@ -305,8 +306,11 @@ namespace OneFifteen {
         : server(std::move(server)), key(std::move(key)), match(std::move(match)) {}
     Watcher::~Watcher() { End(); }
 
-    void Watcher::Begin(const Text& matchId) {
+    void Watcher::Begin(const Text& matchId, const Core::MatchMap* past) {
+        // (it may be the page's, which may change)
+        auto over = past ? std::optional(*past) : std::nullopt;
         End();
+        if (over) return Past(std::move(*over));
         if (!Safely("Beginning to watch", [&] {
             from = server();
             with = key();
@@ -321,6 +325,10 @@ namespace OneFifteen {
         auto w = std::move(watch);
         auto s = std::move(stage);
         auto t = std::move(tune);
+        auto i = std::move(inside);
+        inside = nullptr;
+        if (std::exchange(way, nullptr)) Safely("Not going into the map", [] { Game::Instance->maps.Drop(); });
+        if (i) Safely("Leaving the map", [&] { i->Leave(); });
         w.reset();
         t.reset();
         if (s) s->End();
@@ -342,25 +350,30 @@ namespace OneFifteen {
         sound = on;
         UnityEngine::PlayerPrefs::SetInt(Choice, on);
         tune.reset();
-        if (!watch || !on) return;
+        // (in the map there is the map's own)
+        if (!watch || !on || inside) return;
         tune = std::make_unique<Tune>(from, with);
         if (now.map) tune->Play(now.map->hash);
     }
 
-    /// Every frame, asked by the stage: what to show.
+    /// Every frame, asked by the stage or by whoever is in the map: what to show.
     const std::vector<Core::Shown>* Watcher::Frame() {
         if (!watch) return nullptr;
         // it has ended by now: this is for the day somebody changes the order
-        if (inGameCore) return End(), nullptr;
+        if (inGameCore && !visit) return End(), nullptr;
         auto local = Clock::Local();
-        watch->Frame(local, speed);
+        watch->Frame(local, speed, !inside);
         auto other = run != watch->Now().runId;
         if (other) Another();
         if (tune) tune->Follow(watch->Time(), watch->Rate());
         if (!other && local < tellAt) return &watch->Shown();
         tellAt = local + 250;
 
+        auto going = std::move(now.going);
+        auto trouble = now.trouble;
         now = watch->Now();
+        now.going = std::move(going);
+        now.trouble = trouble;
         auto m = match ? match() : nullptr;
         // the page knows more about the map than the run says
         if (now.map && m) if (auto more = m->MapOf(now.map->id)) now.map = *more;
@@ -372,7 +385,139 @@ namespace OneFifteen {
     void Watcher::Another() {
         auto& is = watch->Now();
         run = is.runId;
+        // another song: that map is not the place for it. What is going on is on the board outside
+        if (inside) inside->Leave();
+        now.going.reset();
+        now.trouble = false;
+        if (std::exchange(way, nullptr)) Game::Instance->maps.Drop();
         speed = is.map ? SpeedOf(*is.map) : 0;
         if (tune) tune->Play(is.map ? is.map->hash : "");
+    }
+
+    // ------------------------------------------------------------ in the map itself
+
+    // the hash becomes the name of a folder, and not every site is ours
+    static bool Fit(const Text& hash) { return hash.size() == 40 && hash.find_first_not_of("0123456789abcdefABCDEF") == Text::npos; }
+
+    void Watcher::Going(Core::MaybeText how, bool trouble) {
+        if (!Now()) return;
+        now.going = std::move(how);
+        now.trouble = trouble;
+        Changed();
+    }
+    void Watcher::Stuck(const Text& why) {
+        way = nullptr;
+        Going(why, true);
+    }
+
+    void Watcher::Inside() {
+        auto is = watch ? watch->Which() : std::nullopt;
+        if (!is || way || inside || !Game::Instance->CanEnter()) return;
+        if (!Fit(is->hash)) return Stuck("The map cannot be loaded");
+        auto mine = way = std::make_shared<int>();
+        Going("Loading");
+        // (showing that may have ended it all)
+        if (way != mine) return;
+        Game::Instance->maps.Load(*is, [this, mine](int percent) { if (way == mine) Going("Downloading " + std::to_string(percent) + "%"); }, [this, mine](Core::MaybeText wrong) {
+            if (way != mine) return;
+            if (wrong) return Stuck(*wrong);
+            auto run = watch ? watch->Which() : std::nullopt;
+            Enter(run ? run->players : std::vector<Core::RunPlayer>(), true, [this](auto& player, auto& f) { if (watch) watch->Line(player, f); });
+        });
+    }
+
+    /// A map that is over: it and everybody's play of it are fetched, and in.
+    struct Watcher::Fetching {
+        std::vector<Core::RunPlayer> people;
+        std::map<Text, std::shared_ptr<Core::Timeline>> lines;
+        size_t open = 0;
+        bool loaded = false;
+    };
+    void Watcher::Past(Core::MatchMap map) {
+        now = {};
+        now.past = true;
+        now.status.clear();
+        now.map = map;
+        auto m = match ? match() : nullptr;
+        if (!m || !Fit(map.hash)) return Stuck("The map cannot be loaded");
+        auto all = std::make_shared<Fetching>();
+        for (auto& t : m->teams) {
+            auto room = m->teams.size() > 1 ? Core::Lane::Most / 2 : Core::Lane::Most;
+            for (auto& p : t.players) {
+                if (!room || std::find(map.plays.begin(), map.plays.end(), p.id) == map.plays.end()) continue;
+                room--;
+                Core::RunPlayer who;
+                who.id = p.id; who.name = p.name; who.teamId = t.id; who.state = "done";
+                all->people.push_back(who);
+            }
+        }
+        all->open = all->people.size();
+        auto mine = way = std::make_shared<int>();
+        Going("Loading");
+        if (way != mine) return;
+        auto ready = [this, mine, all] {
+            if (way != mine || !all->loaded || all->open) return;
+            std::erase_if(all->people, [&](auto& p) { auto& l = all->lines[p.id]; return !l || !l->Start(); });
+            if (all->people.empty()) return Stuck("The plays could not be loaded");
+            Enter(all->people, false, [all](auto& player, auto& f) { if (auto l = all->lines.find(player); l != all->lines.end() && l->second) f(*l->second); });
+        };
+        auto& maps = Game::Instance->maps;
+        for (auto& p : all->people) maps.Play(*map.matchMapId, p.id, [=, id = p.id](std::shared_ptr<Core::Timeline> line) {
+            all->lines[id] = std::move(line);
+            all->open--;
+            ready();
+        });
+        Core::Run run;
+        run.id = "past"; run.hash = map.hash; run.mode = map.mode; run.difficulty = map.difficulty;
+        maps.Load(run, [this, mine](int percent) { if (way == mine) Going("Downloading " + std::to_string(percent) + "%"); }, [=, this](Core::MaybeText wrong) {
+            if (way != mine) return;
+            if (wrong) {
+                // the plays are of no use without it
+                Game::Instance->maps.Drop();
+                return Stuck(*wrong);
+            }
+            all->loaded = true;
+            ready();
+        });
+    }
+
+    void Watcher::Enter(std::vector<Core::RunPlayer> people, bool live, std::function<void(const Text&, const std::function<void(const Core::Timeline&)>&)> line) {
+        way = nullptr;
+        auto& g = *Game::Instance;
+        auto map = g.maps.Loaded();
+        if (!g.CanEnter() || !map) return Stuck("Not possible now");
+        auto m = match ? match() : nullptr;
+        std::optional<Sides> sides;
+        if (m && m->teams.size() == 2) sides = SidesOf(*m);
+        // a team beside each other, and of each as many as there is room for
+        std::vector<Core::RunPlayer> order;
+        if (sides) for (auto& s : *sides) {
+            auto room = Core::Lane::Most / 2;
+            for (auto& p : people) if (p.teamId == s.team.id && room > 0) { room--; order.push_back(p); }
+        }
+        if (order.empty()) order = std::move(people);
+        tune.reset();
+        if (stage) stage->On(false);
+        auto clock = [this]() -> Theatre::Moment {
+            Frame();
+            return watch ? Theatre::Moment{watch->Time(), watch->Rate(), now.status} : Theatre::Moment{};
+        };
+        if (Safely("Going into the map", [&] {
+            inside = Theatre::Enter(*map, std::move(order), std::move(sides), live ? std::function<Theatre::Moment()>(clock) : nullptr, std::move(line), [this](const Theatre* t) { Outside(t); });
+        })) return Going({});
+        inside = nullptr;
+        Outside(nullptr);
+        Stuck("The map cannot be loaded");
+    }
+
+    /// The menu comes back. When it was ended from here nothing is watched any more, and there is nothing to do. Null: it never came that far.
+    void Watcher::Outside(const Theatre* t) {
+        if (!Now() || inside.get() != t) return;
+        inside = nullptr;
+        if (now.past) { if (t) Finished(); return; }
+        if (stage) stage->On(true);
+        if (!Sound() || !watch) return;
+        tune = std::make_unique<Tune>(from, with);
+        if (now.map) tune->Play(now.map->hash);
     }
 }

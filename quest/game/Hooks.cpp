@@ -1,4 +1,5 @@
 #include "Game.hpp"
+#include "Theatre.hpp"
 #include "GlobalNamespace/GamePause.hpp"
 #include "GlobalNamespace/GameSongController.hpp"
 #include "GlobalNamespace/MainFlowCoordinator.hpp"
@@ -22,7 +23,10 @@ namespace OneFifteen {
     }
 
     MAKE_HOOK_MATCH(TheScene, &UnityEngine::SceneManagement::SceneManager::Internal_ActiveSceneChanged, void, UnityEngine::SceneManagement::Scene from, UnityEngine::SceneManagement::Scene to) {
-        Safely("Which scene", [&] { inGameCore = to.get_name() == "GameCore"; });
+        Safely("Which scene", [&] {
+            inGameCore = to.get_name() == "GameCore";
+            if (inGameCore) visit = Theatre::On();
+        });
         TheScene(from, to);
     }
 
@@ -50,7 +54,15 @@ namespace OneFifteen {
     // system's menu taking the focus, the game being put to sleep, "start paused", and other mods. The other three are what it does then, in
     // case a mod does it by itself. All of them only while a song of ours is on.
 
-    MAKE_HOOK_MATCH(NoPause, &PauseController::Pause, void, PauseController* self) { if (!Current()) NoPause(self); }
+    MAKE_HOOK_MATCH(NoPause, &PauseController::Pause, void, PauseController* self) { if (!Current() && !Theatre::On()) NoPause(self); }
+
+    // Who watches in the map holds no sabers, and there is nothing to pause: the menu button puts the desk away and brings it back. (Only the button:
+    // a headset that comes off is no press.)
+    MAKE_HOOK_MATCH(TheButton, &PauseController::HandleMenuButtonTriggered, void, PauseController* self) {
+        // (a song of the player's own comes before everything)
+        if (!Theatre::On() || Current()) return TheButton(self);
+        Safely("The menu button", [] { Theatre::Now()->Button(); });
+    }
     MAKE_HOOK_MATCH(NoGamePause, &GamePause::Pause, void, GamePause* self) { if (!Current()) NoGamePause(self); }
     MAKE_HOOK_MATCH(NoSongPause, &GameSongController::PauseSong, void, GameSongController* self) { if (!Current()) NoSongPause(self); }
     MAKE_HOOK_MATCH(NoSoundPause, &AudioTimeSyncController::Pause, void, AudioTimeSyncController* self) { if (!Current()) NoSoundPause(self); }
@@ -72,6 +84,7 @@ namespace OneFifteen {
         INSTALL_HOOK(Log, TheScene);
         INSTALL_HOOK(Log, HoldTheStart);
         INSTALL_HOOK(Log, NoPause);
+        INSTALL_HOOK(Log, TheButton);
         INSTALL_HOOK(Log, NoGamePause);
         INSTALL_HOOK(Log, NoSongPause);
         INSTALL_HOOK(Log, NoSoundPause);

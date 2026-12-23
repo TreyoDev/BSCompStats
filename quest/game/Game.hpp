@@ -85,6 +85,8 @@ namespace OneFifteen {
 
     /// The active scene is the one a song is played in.
     extern bool inGameCore;
+    /// It is there for watching a map from the inside, which is no song of the player's.
+    extern bool visit;
     /// The song of ours that is on, if there is one.
     inline Song* Current() { return Game::Instance ? Game::Instance->song.get() : nullptr; }
     void InstallHooks();

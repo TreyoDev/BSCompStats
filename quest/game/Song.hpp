@@ -21,6 +21,9 @@
 #include "Zenject/DiContainer.hpp"
 
 namespace OneFifteen {
+    /// None but No Fail, if that. (In one place, as the linker cannot bring two together that ask the game for the same thing in this way.)
+    GlobalNamespace::GameplayModifiers* Modifiers(bool noFail);
+
     class Game;
 
     /// One song of a match, started the way the solo menu starts one: with the player's own settings, and like any other song for every

@@ -35,6 +35,10 @@ namespace OneFifteen {
         /// A newer load takes the place of an older one, whose `done` is never called then.
         void Load(const Core::Run& run, std::function<void(int)> percent, std::function<void(Core::MaybeText)> done);
         const LoadedMap* Loaded() const { return loaded.get(); }
+        /// Somebody's whole play of a map that is over. Null when there is none to be had. Never told after a Drop.
+        void Play(const std::string& matchMap, const std::string& player, std::function<void(std::shared_ptr<Core::Timeline>)> done);
+        /// Nobody waits for what is being loaded or fetched for watching any more: neither is told.
+        void Drop();
         /// Every frame.
         void Tick();
         /// A map's cover, or null for now: the room is shown again when it has come.
@@ -100,7 +104,7 @@ namespace OneFifteen {
         std::map<std::string, std::string> came;
         std::set<std::string> asked;
         /// What was asked for in an earlier round is not wanted any more.
-        int round = 0, moves = 0;
+        int round = 0, moves = 0, plays = 0;
         bool songOn = false;
     };
 }

@@ -81,7 +81,11 @@ namespace OneFifteen {
         void Tournament(Text id) override { A().Tournament(id); }
         void Match(Text id) override { A().Match(id); }
         void Scroll(int first) override { A().Scroll(first); }
-        void Watch() override { A().Watch(); }
+        void Watch() override {
+            auto past = A().CanWatch() || !room.shown ? nullptr : room.shown->Play();
+            A().Watch(past ? Core::MaybeText(past->id) : Core::MaybeText());
+        }
+        void Inside() override { Game::Instance->watcher.Inside(); }
         void Sound() override {
             auto& w = Game::Instance->watcher;
             w.Sound(!w.Sound());

@@ -414,6 +414,8 @@ namespace OneFifteen {
         // some of the words are the server's
         t->set_richText(false);
         t->set_parseCtrlCharacters(false);
+        // a word never goes on in a second line
+        t->set_enableWordWrapping(false);
         button->get_onClick()->AddListener(custom_types::MakeDelegate<Events::UnityAction*>(std::function<void()>([pressed = std::move(pressed)] { Safely("A button", pressed); })));
         At(x, y, w, h);
         Text(words);

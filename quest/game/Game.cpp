@@ -33,7 +33,7 @@ namespace OneFifteen {
     static SafePtr<Who> who;
 
     Game* Game::Instance = nullptr;
-    bool inGameCore = false;
+    bool inGameCore = false, visit = false;
 
     static std::filesystem::path Dir() { return getDataDir(std::string_view(MOD_ID)); }
 
@@ -45,7 +45,7 @@ namespace OneFifteen {
               auto& page = Session().Page();
               return page && page->match ? &*page->match : nullptr;
           }),
-          around(sites, [this](auto& match) { watcher.Begin(match); }, [this] { watcher.End(); }) {}
+          around(sites, [this](auto& match, auto past) { watcher.Begin(match, past); }, [this] { watcher.End(); }) {}
 
     void Game::Begin() {
         if (Instance) return;
@@ -53,6 +53,7 @@ namespace OneFifteen {
         Instance->around.Changed = [] { ShowRoom(); };
         Instance->around.Moved = [] { Instance->Took(); RoomMoved(); };
         Instance->watcher.Changed = [] { ShowRoom(); };
+        Instance->watcher.Finished = [] { Instance->around.Watched(); };
         Instance->Took();
         Safely("Asking whose game this is", [] {
             if (auto model = Part<GlobalNamespace::IPlatformUserModel*>(BSML::Helpers::GetDiContainer()))
@@ -108,14 +109,14 @@ namespace OneFifteen {
         if (!started) AskWho();
         sites.Tick();
         maps.Tick();
-        if (!Session().InSong() && !InOtherSong()) RoomFrame();
+        if (!Session().InSong() && !inGameCore) RoomFrame();
         if (auto s = song) s->Tick();
     }
 
     void Game::LateUpdate() { if (song) song->Frame(); }
     void Game::Sleeps(bool asleep) { if (song) song->Sleeps(asleep); }
 
-    bool Game::InOtherSong() { return inGameCore && !song; }
+    bool Game::InOtherSong() { return inGameCore && !song && !visit; }
 
     bool Game::CanEnter() {
         if (song || inGameCore || !SongCore::API::Loading::AreSongsLoaded() || SongCore::API::Loading::AreSongsRefreshing()) return false;

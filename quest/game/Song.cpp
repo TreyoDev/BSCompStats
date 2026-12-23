@@ -71,13 +71,17 @@ namespace OneFifteen {
         }
     }
 
+    GameplayModifiers* Modifiers(bool noFail) {
+        return GameplayModifiers::getStaticF_noModifiers()->CopyWith(same, Is(noFail), same, same, same, same, same, same, same, same, same, same, same, same, same);
+    }
+
     void Song::Enter() {
         auto c = BSML::Helpers::GetDiContainer();
         auto player = Need<PlayerDataModel*>(c)->get_playerData();
         auto own = player->get_playerSpecificSettings();
         // a match map never starts over by itself
         if (own->get_autoRestart()) own = own->CopyWith(same, same, same, same, same, same, same, same, Is(false), same, same, same, same, same, same, same, same, same, same, same);
-        auto modifiers = GameplayModifiers::getStaticF_noModifiers()->CopyWith(same, Is(run.noFail), same, same, same, same, same, same, same, same, same, same, same, same, same);
+        auto modifiers = Modifiers(run.noFail);
         auto colors = player->get_colorSchemesSettings();
         auto helpers = UnityEngine::Resources::FindObjectsOfTypeAll<MenuTransitionsHelper*>();
         if (helpers.size() == 0) throw std::runtime_error("the menu is not there");
