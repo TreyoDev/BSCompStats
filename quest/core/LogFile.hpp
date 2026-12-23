@@ -8,6 +8,7 @@
 #include <string>
 #include <string_view>
 #include <thread>
+#include <vector>
 
 namespace OneFifteen::Core {
     /// Our own log: log.txt in its folder, and the three before it. Adding a line takes no lock and touches no disk: a thread of its own
@@ -16,7 +17,7 @@ namespace OneFifteen::Core {
     public:
         enum Level { Info, Warn, Error };
         /// From `most` on only warnings and errors, from `end` on nothing.
-        explicit LogFile(size_t most = 1 << 20, size_t end = 3 << 19) : most(most), end(end) { sem_init(&news, 0, 0); }
+        explicit LogFile(size_t most = 1 << 20, size_t end = 3 << 19) ;
         ~LogFile();
         LogFile(const LogFile&) = delete;
 
@@ -31,9 +32,17 @@ namespace OneFifteen::Core {
         /// The headset puts the game to sleep, or wakes it. A game that is closed on a Quest often gets no more than that.
         void Sleeps(bool asleep) { Add(Info, asleep ? Asleep : Awake); }
 
-        /// The newest of it, and of the one before: from the start of a line, at most this many bytes, without what is nobody's business.
-        /// `game`: the name of the folder that is the game's; what is above it is left out. Slow. Not for the game's thread.
-        std::string Newest(const std::string& key, std::string_view game, size_t bytes = 512 * 1024) const;
+        /// What this start of the game is called: the first line of the file, and the name the log has on a site.
+        const std::string& Id() const { return id; }
+        static bool IsId(std::string_view s);
+        /// The files are in their places. Before that they are being moved.
+        bool Turned() const { return turned; }
+        struct Start { std::string id; std::filesystem::path file; uint64_t size; };
+        /// The starts of the game there is still a file of, oldest first. Slow, like the next. Not for the game's thread.
+        std::vector<Start> Starts() const;
+        /// All of a file, without what is nobody's business. `game`: the name of the folder that is the game's; what is above it is left out.
+        /// `size`: how much of the file that was. Empty when it cannot be read.
+        static std::string Whole(const std::filesystem::path& file, const std::string& key, std::string_view game, uint64_t& size);
 
         /// A line as it stands in the file.
         static std::string Line(Level level, int64_t time, std::string_view text);
@@ -50,9 +59,11 @@ namespace OneFifteen::Core {
 
         const size_t most, end;
         std::filesystem::path folder;
+        std::filesystem::path Of(int n) const { return folder / ("log" + (n ? "." + std::to_string(n) : std::string()) + ".txt"); }
         std::atomic<Said*> said = nullptr;
         std::atomic<uint64_t> added = 0, written = 0;
-        std::atomic<bool> over = false;
+        std::atomic<bool> over = false, turned = false;
+        const std::string id;
         sem_t news;
         int file = -1;
         size_t size = 0;

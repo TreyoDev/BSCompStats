@@ -22,6 +22,7 @@ namespace OneFifteen::Core {
         : game(game), mod(s.mod), server(s.server), store(s.dir, worker),
           connection(s.server, [this] { return store.Key(); }, [this] { return HelloNow(); }, clock, picture, s.waits),
           replays(s.dir, s.server, store, s.replayWaits),
+          logs(s.dir, s.server, [this] { return store.Key(); }, s.mod, s.log, s.folder, s.logTimes),
           recorder(worker, picture, clock, [this] { connection.Wake(); }, [this](const Text& run, Net::Bytes file) { replays.Save(run, file); }),
           heldAloneMs(s.heldAloneMs), actMs(s.actMs) {}
 
@@ -37,6 +38,7 @@ namespace OneFifteen::Core {
         alive = nullptr;
         connection.Stop();
         replays.Quiet(true);
+        logs.Quiet(true);
     }
     void Session::Stop() {
         connection.Stop();
@@ -60,6 +62,17 @@ namespace OneFifteen::Core {
 
     void Session::Take() { Log::Info("Pressed: use this game"); connection.Say(Write("take").Done()); }
     void Session::Unlink() { Log::Info("Pressed: unlink"); connection.Say(Write("unlink").Done()); }
+
+    MaybeText Session::Logs() const {
+        if (!MayLog()) return {};
+        auto said = logs.Said();
+        return said == Core::Logs::Answer::On ? "on" : said == Core::Logs::Answer::Off ? "off" : "ask";
+    }
+    void Session::SendLogs(bool on) {
+        if (!MayLog()) return;
+        Log::Info(on ? "Logs are sent to this site from now on" : "Logs are not sent to this site");
+        logs.Say(on);
+    }
 
     // ------------------------------------------------------------ every frame
 
@@ -95,7 +108,10 @@ namespace OneFifteen::Core {
 
         if (song != Song::Held || Connected()) heldAlone = now;
         else if (now - heldAlone > heldAloneMs && !stopping) { Log::Warn("Held without a connection for too long"); Out(); }
-        replays.Quiet(InSong() || !loading.empty() || !loaded.empty() || game.InOtherSong());
+        auto song = InSong() || !loading.empty() || !loaded.empty() || game.InOtherSong();
+        replays.Quiet(song);
+        // (nor when it is not quite there yet: what is on its way would only be broken off)
+        logs.Quiet(song || OwnRun());
     }
 
     void Session::Out() {
@@ -165,6 +181,7 @@ namespace OneFifteen::Core {
             // the key works: only now is the code done with. A key the server made anew meanwhile is asked for again
             if (m.linked) linkId.clear();
             site = m.site;
+            logs.Takes(MayLog());
             // the server has forgotten what was open
             if (at && !(m.linked && Can("look"))) Close();
             else if (at) connection.Say(Core::Look(at));
@@ -197,6 +214,7 @@ namespace OneFifteen::Core {
             Log::Warn("Unlinked");
             // a song that is on is left alone; its result waits on disk for the next key
             store.SaveKey("");
+            logs.Forget();
             state = nullptr;
             Close();
             AskForCode();
@@ -204,6 +222,7 @@ namespace OneFifteen::Core {
             store.Confirmed(m.id.value_or(""));
             Log::Info(m.counted ? "The result " + m.id.value_or("") + " arrived and counts" : "The result " + m.id.value_or("") + " was not counted: " + m.reason.value_or(""));
             replays.Poke();
+            logs.Poke();
         } else if (m.type == "page") {
             // one for what was open before is of no use to anyone
             if (at && m.page && m.page->at == *at) {

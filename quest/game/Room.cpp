@@ -107,8 +107,8 @@ namespace OneFifteen {
         void Erase() override { A().Erase(); }
         void Typed() override { A().Typed(); }
         void Trust() override { A().Trust(); }
-        void AskLog(bool on) override { A().AskLog(on); }
-        void SendLog() override { A().SendLog(); }
+        void AskLogs() override { A().AskLogs(); }
+        void Logs(bool on) override { A().Logs(on); }
     };
     static Buttons buttons;
 
@@ -201,7 +201,7 @@ namespace OneFifteen {
             if (!s.Code().empty()) v.code = s.Code();
             auto& g = *Game::Instance;
             v.site = s.Site(); v.host = g.sites.Host(); v.sites = g.sites.All(); v.removing = g.sites.Removing();
-            v.busy = s.Busy(); v.open = g.around.Now(); v.page = s.Page(); v.acting = s.Acting(); v.actError = s.ActError();
+            v.busy = s.Busy(); v.open = g.around.Now(); v.page = s.Page(); v.acting = s.Acting(); v.actError = s.ActError(); v.logs = s.Logs();
             v.watch = v.open.watching ? g.watcher.Now() : nullptr; v.sound = g.watcher.Sound();
             if (!again && room.shown && v.Same(*room.shown)) return;
             room.shown = v;

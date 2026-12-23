@@ -443,65 +443,29 @@ namespace OneFifteen {
         Label title{g, {5, 5, 20, 7, 7}}, note{g, {24, 5, 49, 7, 4.6f, 3.6f}, Align::Right, Look::Warn}, place{g, {53, 5, 20, 7, 4.8f}, Align::Right, Look::Muted};
         Group normal{g};
         Row<Site> rows;
-        std::unique_ptr<Push> back, add, up, down, sendLog;
-        bool logOn = false, shownAtAll = true;
+        std::unique_ptr<Push> logsOn, logsOff, back, add, up, down;
         Group ask{g};
         Label question{ask, {5, 27, 68, 9, 8, 4}, Align::Center}, what{ask, {5, 37, 68, 6, 5.4f}, Align::Center, Look::Muted};
         Push remove{ask, "Remove", 9, 51, 28, 11, false, [this] { room.Remove(); }}, no{ask, "No", 41, 51, 28, 11, false, [this] { room.No(); }};
-        // the player's own log: asked about, on its way, and what became of it
-        Group log;
-        Box behind{log, 0, 0, 78, 80, Look::Panel, 4};
-        Group asks{log};
-        Label send{asks, {5, 14, 68, 9, 8}, Align::Center}, host{asks, {5, 25, 68, 5.4f, 5, 3.6f}, Align::Center};
-        Row<Label> what3;
-        std::unique_ptr<Push> yes, not_;
-        Label sending{log, {5, 34, 68, 9, 8}, Align::Center};
-        Group sent{log};
-        Label good{sent, {5, 14, 68, 7, 6}, Align::Center, Look::Good}, code{sent, {5, 25, 68, 14, 13, 6}, Align::Center}, say{sent, {5, 42, 68, 6, 5}, Align::Center, Look::Muted};
-        Push done{sent, "Back", 25, 56, 28, 11, false, [this] { room.AskLog(false); }};
-        Group failed{log};
-        Label bad{failed, {5, 20, 68, 9, 8}, Align::Center}, why{failed, {5, 32, 68, 7, 5, 3.6f}, Align::Center, Look::Warn};
-        Push again{failed, "Again", 9, 51, 28, 11, true, [this] { room.SendLog(); }}, leave{failed, "Back", 41, 51, 28, 11, false, [this] { room.AskLog(false); }};
         int first = 0;
 
-        Things(Group& on, IRoom& room) : room(room), g(on), log(on) {
+        Things(Group& on, IRoom& room) : room(room), g(on) {
             title.Text("Sites");
             what.Text("Unlinks this game there");
             for (auto i = 0; i < Most; i++) rows.push_back(std::make_unique<Site>(normal, 15 + i * 12.3f, room));
-            sendLog = std::make_unique<Push>(normal, "Send log", 4, 53, 34, 10, false, [this] { this->room.AskLog(true); });
+            logsOn = std::make_unique<Push>(normal, "Send logs: on", 4, 53, 34, 10, true, [this] { this->room.AskLogs(); });
+            logsOff = std::make_unique<Push>(normal, "Send logs: off", 4, 53, 34, 10, false, [this] { this->room.AskLogs(); });
             back = std::make_unique<Push>(normal, "Back", 4, 66, 16.4f, 10, false, [this] { this->room.ShowSites(false); });
             add = std::make_unique<Push>(normal, "Add", 21.9f, 66, 16.4f, 10, false, [this] { this->room.StartTyping(); });
             up = std::make_unique<Push>(normal, "Up", 39.8f, 66, 16.4f, 10, false, [this] { this->room.ScrollSites(first - Most); });
             down = std::make_unique<Push>(normal, "Down", 57.6f, 66, 16.4f, 10, false, [this] { this->room.ScrollSites(first + Most); });
-            send.Text("Send your log?");
-            const char* lines[] = {"for its admins: what this mod did,", "errors of the game, your mods,", "headset and hardware."};
-            for (auto i = 0; i < 3; i++) {
-                what3.push_back(std::make_unique<Label>(asks, Label::Place{5, 30.4f + i * 5.4f, 68, 5.4f, 5}, Align::Center, Look::Muted));
-                what3.back()->Text(lines[i]);
-            }
-            yes = std::make_unique<Push>(asks, "Send", 9, 51, 28, 11, true, [this] { this->room.SendLog(); });
-            not_ = std::make_unique<Push>(asks, "No", 41, 51, 28, 11, false, [this] { this->room.AskLog(false); });
-            sending.Text("Sending");
-            good.Text("Sent");
-            say.Text("Say this code to an organiser");
-            bad.Text("Not sent");
         }
 
-        void On(bool on) { shownAtAll = on; g.On(on && !logOn); log.On(on && logOn); }
-
         void Show(const View& v) {
-            auto& l = v.open.log;
-            logOn = l.has_value();
-            On(shownAtAll);
-            if (l) {
-                asks.On(l == "ask"); sending.On(l == "sending"); sent.On(l == "sent"); failed.On(l == "failed");
-                host.Text("To " + v.host);
-                code.Text(v.open.said.value_or("")); why.Text(v.open.said.value_or(""));
-                return;
-            }
             normal.On(!v.open.remove);
             ask.On(v.open.remove.has_value());
             if (v.open.remove) question.Text("Remove " + *v.open.remove + "?");
+            logsOn->On(v.logs == "on"); logsOff->On(v.logs && v.logs != "on");
             auto n = static_cast<int>(v.sites.size());
             first = std::clamp(v.open.firstSite, 0, (std::max(1, n) - 1) / Most * Most);
             up->On(first > 0); down->On(first + Most < n);
@@ -530,6 +494,6 @@ namespace OneFifteen {
 
     SiteList::SiteList(Group& on, IRoom& room) : it(std::make_unique<Things>(on, room)) {}
     SiteList::~SiteList() = default;
-    void SiteList::On(bool on) { it->On(on); }
+    void SiteList::On(bool on) { it->g.On(on); }
     void SiteList::Show(const View& v) { it->Show(v); }
 }

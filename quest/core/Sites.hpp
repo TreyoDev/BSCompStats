@@ -23,7 +23,10 @@ namespace OneFifteen::Core {
         static std::optional<Text> Clean(std::string_view typed);
         /// The address of the WebSocket. Encrypted, but for this device itself.
         static Text AddressOf(const Text& host);
-        std::filesystem::path Folder(const Text& host) const;
+        std::filesystem::path Folder(const Text& host) const { return Folder(dir, host); }
+        static std::filesystem::path Folder(const std::filesystem::path& dir, const Text& host);
+        /// The folder of the site that will be in use, before there is anything else of ours.
+        static std::filesystem::path FolderAtStart(const std::filesystem::path& dir);
 
         /// The host in use.
         const Text& Host() const { return host; }
@@ -55,6 +58,7 @@ namespace OneFifteen::Core {
         Text Address(const Text& host) const { return host == Ours && !instead.empty() ? instead : AddressOf(host); }
         bool Has(const Text& host) const;
         void Write();
+        static std::vector<Text> ReadAdded(const std::filesystem::path& dir, Text& host);
 
         std::filesystem::path dir;
         Make make;

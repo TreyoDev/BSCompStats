@@ -1,5 +1,4 @@
 #pragma once
-#include "LogPost.hpp"
 #include "Sites.hpp"
 
 namespace OneFifteen::Core {
@@ -33,10 +32,8 @@ namespace OneFifteen::Core {
         MaybeText trust;
         /// What was wrong with it.
         MaybeText note;
-        /// Sending the log, in place of the list: "ask", "sending", "sent" or "failed".
-        MaybeText log;
-        /// The code it is called by, or why it was not sent.
-        MaybeText said;
+        /// The question whether logs are sent.
+        bool log = false;
 
         /// For mapFor.
         static Text For(const Page* p) { return p && p->manage ? std::to_string(p->manage->after) + " " + (p->run ? p->run->id : Text()) : Text(); }
@@ -98,23 +95,18 @@ namespace OneFifteen::Core {
         void Trust();
 
         // ---- the log
-        /// What would be sent. Called on another thread.
-        LogPost::Body TheLog = [](auto&) { return Text(); };
-        /// Asks first. False: back to the list, and whatever was on its way is broken off.
-        void AskLog(bool on);
-        void SendLog();
-        /// Every frame.
-        void Tick();
+        /// The button among the sites: off at once, on only after the question.
+        void AskLogs();
+        /// The answer to it.
+        void Logs(bool on);
 
     private:
         void Take();
         void To(const At& at);
-        void LetLogGo();
 
         Sites& sites;
         std::function<void(const Text&, const MatchMap*)> watch;
         std::function<void()> unwatch;
         Open now;
-        LogPost sender;
     };
 }

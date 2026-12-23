@@ -435,11 +435,24 @@ namespace OneFifteen {
         Push keep{sure, "Keep", 9, 59, 28, 11, false, [this] { Ask(false); }};
         Push unlink;
         std::unique_ptr<SiteList> list;
+        /// Whether logs are sent.
+        Group logs{on};
+        Box behind{logs, 0, 0, 78, 80, Look::Panel, 4};
+        Label send{logs, {5, 14, 68, 9, 8}, Align::Center}, host{logs, {5, 25, 68, 5.4f, 5, 3.6f}, Align::Center};
+        Row<Label> why;
+        std::unique_ptr<Push> yes, no;
         bool asking = false, canMove = false, known = false;
 
         Things(Group& on, IRoom& room) : on(on), room(room), g(on), siteButton(site, "Site", 44, 0, 28, 8.6f, false, [&room] { room.ShowSites(true); }),
             unlink(sure, "Unlink", 41, 59, 28, 11, false, [this, &room] { Ask(false); room.Unlink(); }) {
             what.Text("Unlinks this game");
+            send.Text("Send your logs?");
+            for (auto l : {"by itself, while you are not in a song:", "what this mod did, errors of the game,", "your mods, headset and hardware.", "You can change this under Site."}) {
+                why.push_back(std::make_unique<Label>(logs, Label::Place{5, 30.4f + static_cast<float>(why.size()) * 5.4f, 68, 5.4f, 5}, Align::Center, Look::Muted));
+                why.back()->Text(l);
+            }
+            yes = std::make_unique<Push>(logs, "Yes", 9, 57, 28, 11, true, [this] { this->room.Logs(true); });
+            no = std::make_unique<Push>(logs, "No", 41, 57, 28, 11, false, [this] { this->room.Logs(false); });
             Ask(false);
         }
         void Ask(bool yes) { asking = yes; sure.On(yes); notYou.On(!yes && known); siteButton.On(!yes && canMove); siteHost.On(!yes); }
@@ -447,6 +460,15 @@ namespace OneFifteen {
         void Show(const View& v) {
             known = v.linked && !v.tooOld && v.state;
             canMove = !v.busy;
+            auto asks = v.AsksLogs();
+            logs.On(asks);
+            if (asks) {
+                host.Text("To " + v.host);
+                Ask(false);
+                g.On(false);
+                if (list) list->On(false);
+                return;
+            }
             Ask(known && asking);
             auto lists = v.open.sites && v.HasSites();
             if (lists && !list) list = std::make_unique<SiteList>(on, room);

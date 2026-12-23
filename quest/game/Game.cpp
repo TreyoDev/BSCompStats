@@ -45,7 +45,7 @@ namespace OneFifteen {
 
     // (a session with another site is made on another thread: nothing is asked of the game there)
     Game::Game(Core::Mod mod)
-        : sites(Dir(), [this, mod](auto& dir, auto& server) { return std::make_unique<Core::Session>(*this, Core::Session::Setup{.dir = dir, .server = server, .mod = mod}); }, Instead),
+        : sites(Dir(), [this, mod](auto& dir, auto& server) { return std::make_unique<Core::Session>(*this, Core::Session::Setup{.dir = dir, .server = server, .mod = mod, .log = &OwnLog(), .folder = modloader::get_application_id()}); }, Instead),
           maps(*this, Dir()),
           watcher([this] { return Session().Server(); }, [this] { return Session().KeyFor(Session().Server()); }, [this]() -> const Core::Match* {
               auto& page = Session().Page();
@@ -59,10 +59,6 @@ namespace OneFifteen {
         Safely("Errors of the game will not be in the log", HearErrors);
         TellMachine();
         Instance = new Game({MOD_VERSION, "quest", static_cast<std::string>(UnityEngine::Application::get_version())});
-        Instance->around.TheLog = [](const Core::Text& key) {
-            OwnLog().Flush(500);
-            return OwnLog().Newest(key, modloader::get_application_id());
-        };
         Instance->around.Changed = [] { ShowRoom(); };
         Instance->around.Moved = [] { Instance->Took(); RoomMoved(); };
         Instance->watcher.Changed = [] { ShowRoom(); };
@@ -122,7 +118,6 @@ namespace OneFifteen {
         for (auto& f : now) Safely("A message from another thread", f);
         if (!started) AskWho();
         sites.Tick();
-        around.Tick();
         maps.Tick();
         if (!Session().InSong() && !inGameCore) RoomFrame();
         if (auto s = song) s->Tick();

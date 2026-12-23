@@ -19,7 +19,13 @@ EXPORT void setup(CModInfo* info) noexcept {
     *info = {MOD_ID, MOD_VERSION, 0};
     Paper::Logger::RegisterFileContextId(OneFifteen::GameLog.tag);
     // (without a folder to write in there still is the game's own log)
-    try { OneFifteen::OwnLog().Open(std::filesystem::path(getDataDir(std::string_view(MOD_ID))) / "logs"); }
+    try {
+        std::filesystem::path dir = getDataDir(std::string_view(MOD_ID));
+        // first of all: a start that ends in the next moment is the one whose log is wanted most
+        try { OneFifteen::Core::Logs::Begins(OneFifteen::Core::Sites::FolderAtStart(dir), OneFifteen::OwnLog().Id()); }
+        catch (const std::exception& e) { OneFifteen::Log.warn("This start is not on the list of logs to send: {}", e.what()); }
+        OneFifteen::OwnLog().Open(dir / "logs");
+    }
     catch (const std::exception& e) { OneFifteen::GameLog.warn("No log of our own: {}", e.what()); }
     OneFifteen::Log.info("One Fifteen {}, Quest: found by the mod loader", MOD_VERSION);
     OneFifteen::Core::Log::Info = [](std::string_view s) { OneFifteen::Log.info("{}", s); };

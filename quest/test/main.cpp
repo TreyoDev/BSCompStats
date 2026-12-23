@@ -797,7 +797,7 @@ static void TestHosts(const fs::path& temp) {
     std::ofstream(temp / "site.txt") << "nowhere.org";
     Pretend game;
     std::vector<string> made;
-    auto make = [&](const fs::path& dir, const string& server) { made.push_back(dir.string() + " " + server); return std::make_unique<Session>(game, Session::Setup{.dir = dir, .server = server, .mod = {"0.3.0", "quest", "1"}}); };
+    auto make = [&](const fs::path& dir, const string& server) { made.push_back(dir.string() + " " + server); return std::make_unique<Session>(game, Session::Setup{.dir = dir, .server = server, .mod = {"0.1.0", "quest", "1"}}); };
     {
         Sites s(temp, make);
         Yes("the list as written by hand", s.All() == std::vector<string>{"bs.treyo.dev", "example.org", "localhost:3000"});
@@ -1017,7 +1017,7 @@ static void TestLog(const fs::path& temp) {
     { L log; log.Open(temp); log.Add(L::Info, "third"); log.Sleeps(true); log.Sleeps(false); log.Flush(1000); }
     Yes("ended while it slept", Holds(Slurp(now), "INFO  Last time the game was ended while it slept"));
     { L log; log.Open(temp); log.Add(L::Info, "fourth"); log.Flush(1000); }
-    Yes("a crash", Slurp(now).find("WARN  Last time the game ended without closing") == 25 && Slurp(now).find("fourth") != string::npos);
+    Yes("a crash", Slurp(now).find("WARN  Last time the game ended without closing") == 99 && Slurp(now).find("fourth") != string::npos);
     { L log; log.Open(temp); log.Add(L::Info, "fifth"); log.Close(); }
     Yes("three before it", Holds(Slurp(before), "fourth") && Holds(Slurp(temp / "log.2.txt"), "third") && Holds(Slurp(temp / "log.3.txt"), "second") && !fs::exists(temp / "log.4.txt"));
 
@@ -1048,32 +1048,31 @@ static void TestLog(const fs::path& temp) {
     Yes("from eight threads", order && std::all_of(next.begin(), next.end(), [](int n) { return n == 500; }));
 
     // what is sent
+    Yes("ids", L::IsId(NewId()) && !L::IsId("") && !L::IsId("../maps") && !L::IsId("00000000-0000-4000-8000-00000000000A") && !L::IsId("00000000-0000-4000-8000-0000000000000"));
     L log;
     log.Open(temp);
     log.Add(L::Info, "newest secret-key");
     log.Flush(1000);
-    auto sent = [&](size_t bytes = 512 * 1024) { return log.Newest("secret-key", "com.beatgames.beatsaber", bytes); };
-    Yes("both, the older first", sent().starts_with("20") && Holds(sent(), "t0 0\n") && sent().ends_with("newest ...\n") && sent().size() == Slurp(before).size() + Slurp(now).size() - 7);
-    for (size_t n = 60; n < 400; n++) { auto a = sent(n); if (a.size() > n || !a.starts_with("2026") || !a.ends_with("newest ...\n")) { Yes("cut at the start of a line, " + std::to_string(n), false); break; } }
-    Spill(before, "2026 a\n    b\n    c\n2026 d");
-    auto own = Slurp(now).size() - 7;
-    Yes("not in the middle of one that goes on", sent(own + 7 + 17).starts_with("2026 d\n20"));
-    Yes("a missing end of a line", sent().starts_with("2026 a\n    b\n    c\n2026 d\n20"));
-    fs::remove(before);
-    Yes("none before it", sent() == L::Clean(Slurp(now), "secret-key", ""));
-    fs::create_directories(before / "x");
-    Yes("a folder in its place", sent().ends_with("newest ...\n"));
+    Yes("a start's first line", Slurp(now).find(" INFO  Start " + log.Id() + "\n") == 24);
+    auto all = log.Starts();
+    Yes("four of them, the newest last", log.Turned() && all.size() == 4 && all[3].id == log.Id() && all[3].file == now && all[3].size == Slurp(now).size() && all[2].file == before && std::set<string>{all[0].id, all[1].id, all[2].id, all[3].id}.size() == 4);
+    uint64_t size = 0;
+    Yes("whole, without the key", L::Whole(now, "secret-key", "", size) == L::Clean(Slurp(now), "secret-key", "") && size == Slurp(now).size() && L::Whole(now, "secret-key", "", size).ends_with("newest ...\n"));
     string noise;
     std::minstd_rand r{5};
     for (auto i = 0; i < 700000; i++) noise += static_cast<char>(r());
-    fs::rename(before, temp / "folder");
     Spill(before, noise);
-    auto a = sent();
-    Yes("noise becomes text", a.size() <= 512 * 1024 && a.size() > 500000 && a.find('\0') == string::npos && a.find('\xff') == string::npos);
+    fs::rename(temp / "log.2.txt", temp / "two");
+    fs::create_directories(temp / "log.2.txt");
+    Spill(temp / "log.3.txt", "2026-12-23T20:00:00.000Z INFO  Start ../../../../../../../../../../../../x\n");
+    Yes("what is no log of ours is none", log.Starts().size() == 1);
+    auto a = L::Whole(before, "", "", size);
+    Yes("noise becomes text", size == noise.size() && a.find('\0') == string::npos && a.find('\xff') == string::npos);
+    Yes("nothing there", L::Whole(temp / "log.2.txt", "", "", size).empty() && L::Whole(temp / "none", "", "", size).empty());
     fs::remove_all(temp);
     fs::create_directories(temp.parent_path());
     Spill(temp, "no folder");
-    { L log; log.Open(temp); log.Add(L::Info, "nowhere"); log.Close(); Yes("nowhere to write", log.Newest("", "x").empty()); }
+    { L log; log.Open(temp); log.Add(L::Info, "nowhere"); log.Close(); Yes("nowhere to write", log.Starts().empty()); }
     fs::remove(temp);
 }
 

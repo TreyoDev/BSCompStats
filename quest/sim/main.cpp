@@ -287,6 +287,7 @@ int main(int argc, char** argv) {
     if (argc < 3) { std::cerr << "core-sim address folder\n"; return 2; }
     // as in the game: never taken apart
     static auto& log = *new LogFile();
+    try { Logs::Begins(Sites::FolderAtStart(argv[2]), log.Id()); } catch (const std::exception& e) { std::cerr << e.what() << "\n"; }
     log.Open(std::filesystem::path(argv[2]) / "logs");
     Log::Info = [](std::string_view s) { std::cerr << string(s) + "\n"; log.Add(LogFile::Info, s); };
     Log::Warn = [](std::string_view s) { std::cerr << "WARN " + string(s) + "\n"; log.Add(LogFile::Warn, s); };
@@ -295,7 +296,8 @@ int main(int argc, char** argv) {
 
     Pretend game;
     Sites sites(argv[2], [&](const std::filesystem::path& dir, const string& server) {
-        return std::make_unique<Session>(game, Session::Setup{.dir = dir, .server = server, .mod = {"0.3.0", "quest", "1.40.8_7379"}, .waits = {50, 50, 100, 200}, .replayWaits = {200, 500, 1000}, .actMs = std::atof(env("SIM_ACT_MS", "8000").c_str())});
+        return std::make_unique<Session>(game, Session::Setup{.dir = dir, .server = server, .mod = {"0.1.0", "quest", "1.40.8_7379"}, .waits = {50, 50, 100, 200}, .replayWaits = {200, 500, 1000}, .actMs = std::atof(env("SIM_ACT_MS", "8000").c_str()),
+            .log = &log, .folder = "com.beatgames.beatsaber", .logTimes = {std::atof(env("SIM_LOG_EVERY", "120000").c_str()), std::atof(env("SIM_LOG_GAP", "10000").c_str()), {300, 600, 900}}});
     }, argv[1]);
     std::unique_ptr<Watch> watch;
     // a map that is over: the plays of it that are on their way
@@ -324,14 +326,13 @@ int main(int argc, char** argv) {
     };
     Around around(sites, begin, [&] { watch.reset(); plays.reset(); Out(Write().Put("ev", "closing").Done()); });
     around.Moved = take;
-    around.TheLog = [](const Text& key) { log.Flush(500); return log.Newest(key, "com.beatgames.beatsaber"); };
     auto open = [&] {
         auto& o = around.Now();
         Write w;
         w.Put("ev", "open").OpenList("path");
         for (auto& p : o.path) { w.Open(nullptr).Put("page", p.at.page).Put("id", p.at.id).Put("first", p.first).Close(); }
         w.CloseList().Put("watching", o.watching).Put("sites", o.sites);
-        OrNull(w, "map", o.map); OrNull(w, "sure", o.sure ? o.sure->sure : MaybeText()); OrNull(w, "remove", o.remove); OrNull(w, "typed", o.typed); OrNull(w, "trust", o.trust); OrNull(w, "note", o.note); OrNull(w, "log", o.log); OrNull(w, "said", o.said);
+        OrNull(w, "map", o.map); OrNull(w, "sure", o.sure ? o.sure->sure : MaybeText()); OrNull(w, "remove", o.remove); OrNull(w, "typed", o.typed); OrNull(w, "trust", o.trust); OrNull(w, "note", o.note); w.Put("log", o.log); OrNull(w, "logs", sites.Session().Logs());
         return w.Done();
     };
     /// The room's buttons, by their names.
@@ -356,8 +357,8 @@ int main(int argc, char** argv) {
         else if (what == "erase") around.Erase();
         else if (what == "typed") around.Typed();
         else if (what == "trust") around.Trust();
-        else if (what == "asklog") around.AskLog(on != "off");
-        else if (what == "sendlog") around.SendLog();
+        else if (what == "asklogs") around.AskLogs();
+        else if (what == "logs") around.Logs(on == "on");
         Out(open());
     };
     sites.Removed = [was = sites.Removed](const MaybeText& why) { was(why); Out(Write().Put("ev", "removed").Put("why", why).Done()); };
@@ -371,7 +372,6 @@ int main(int argc, char** argv) {
     }).detach();
 
     take();
-    MaybeText logWas;
     string unsent, key = "?", shown, act;
     while (true) {
         std::deque<string> now;
@@ -406,8 +406,6 @@ int main(int argc, char** argv) {
         }
         auto& session = sites.Session();
         sites.Tick();
-        around.Tick();
-        if (auto l = around.Now().log; l != logWas) { logWas = l; Out(open()); }
         game.Frame();
         std::vector<Timer> due;
         std::erase_if(timers, [&, at = Clock::Local()](Timer& t) { if (t.at > at) return false; due.push_back(t); return true; });

@@ -12,6 +12,8 @@
 #include <fstream>
 #include <utility>
 
+#include "Session.hpp"
+
 namespace OneFifteen::Core {
     namespace fs = std::filesystem;
     static constexpr size_t MostLine = 4000, MostWaiting = 5000;
@@ -138,6 +140,8 @@ namespace OneFifteen::Core {
         Flush(1000);
     }
 
+    LogFile::LogFile(size_t most, size_t end) : most(most), end(end), id(NewId()) { sem_init(&news, 0, 0); }
+
     LogFile::~LogFile() {
         over = true;
         sem_post(&news);
@@ -179,13 +183,14 @@ namespace OneFifteen::Core {
     void LogFile::Turn() {
         std::error_code e;
         fs::create_directories(folder, e);
-        auto of = [&](int n) { return folder / ("log" + (n ? "." + std::to_string(n) : std::string()) + ".txt"); };
-        auto before = ReadEnd(of(0), 1 << 16);
-        if (fs::exists(of(0), e)) for (auto n = 3; n > 0; n--) if (fs::exists(of(n - 1), e)) fs::rename(of(n - 1), of(n), e);
+        auto before = ReadEnd(Of(0), 1 << 16);
+        if (fs::exists(Of(0), e)) for (auto n = 3; n > 0; n--) if (fs::exists(Of(n - 1), e)) fs::rename(Of(n - 1), Of(n), e);
         // (still there: it could not be moved, and is gone on in, though not for ever)
-        auto left = fs::exists(of(0), e) ? fs::file_size(of(0), e) : 0;
+        auto left = fs::exists(Of(0), e) ? fs::file_size(Of(0), e) : 0;
         size = e || left == static_cast<uintmax_t>(-1) ? 0 : static_cast<size_t>(left);
-        file = open(of(0).c_str(), O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC, 0600);
+        file = open(Of(0).c_str(), O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC, 0600);
+        Out(Line(Info, Now(), "Start " + id));
+        turned = true;
         if (before.empty()) return;
         // which of the three was last says how it ended
         auto at = [&](std::string_view what) {
@@ -246,21 +251,36 @@ namespace OneFifteen::Core {
 
     // ------------------------------------------------------------ to be sent
 
-    std::string LogFile::Newest(const std::string& key, std::string_view game, size_t bytes) const {
-        auto text = ReadEnd(folder / "log.txt", bytes + 1);
-        if (text.size() <= bytes) {
-            auto before = ReadEnd(folder / "log.1.txt", bytes + 1 - text.size());
-            if (!before.empty() && before.back() != '\n') before += '\n';
-            text = before + text;
+    bool LogFile::IsId(std::string_view s) {
+        if (s.size() != 36) return false;
+        for (size_t i = 0; i < 36; i++) {
+            auto dash = i == 8 || i == 13 || i == 18 || i == 23;
+            if (dash ? s[i] != '-' : !((s[i] >= '0' && s[i] <= '9') || (s[i] >= 'a' && s[i] <= 'f'))) return false;
         }
-        auto more = text.size() > bytes;
-        // before it is cut: half a key would not be known for one
-        text = Clean(Plain(text), key, game);
-        if (!more && text.size() <= bytes) return text;
-        auto from = text.size() > bytes ? text.size() - bytes : 0;
-        // the first that is a line of its own, not the rest of one, and none that goes on
-        for (auto i = from ? from - 1 : 0; (i = text.find('\n', i)) != std::string::npos;) if (++i < text.size() && text[i] != ' ') return text.substr(i);
-        while (from < text.size() && (text[from] & 0xc0) == 0x80) from++;
-        return text.substr(from);
+        return true;
+    }
+
+    std::vector<LogFile::Start> LogFile::Starts() const {
+        constexpr std::string_view word = " INFO  Start ";
+        constexpr size_t time = 24;
+        std::vector<Start> all;
+        for (auto n = 3; n >= 0; n--) {
+            std::error_code e;
+            if (!fs::is_regular_file(Of(n), e)) continue;
+            std::ifstream f(Of(n), std::ios::binary);
+            std::string head(time + word.size() + 37, 0);
+            if (!f.read(head.data(), static_cast<std::streamsize>(head.size())) || head.back() != '\n' || head.compare(time, word.size(), word)) continue;
+            auto name = head.substr(time + word.size(), 36);
+            auto bytes = fs::file_size(Of(n), e);
+            if (!e && IsId(name)) all.push_back({name, Of(n), bytes});
+        }
+        return all;
+    }
+
+    std::string LogFile::Whole(const fs::path& file, const std::string& key, std::string_view game, uint64_t& size) {
+        // (more than it ever gets: then it is not one of ours any more)
+        auto text = ReadEnd(file, 4 << 20);
+        size = text.size();
+        return Clean(Plain(text), key, game);
     }
 }

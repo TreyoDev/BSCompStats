@@ -77,12 +77,16 @@ namespace OneFifteen {
         const Core::WatchNow* watch = nullptr;
         bool sound = false, acting = false;
         MaybeText actError;
+        /// Whether logs are sent: "ask" (never answered), "off" or "on". None: the site takes none.
+        MaybeText logs;
 
         /// Whether it would all look the same. Never while something is watched.
         bool Same(const View& v) const;
         bool Has(std::string_view what) const { return site && site->Can(what); }
         /// Older servers get the screens they know: nothing about sites, unless there is more than ours.
         bool HasSites() const { return site || host != Core::Sites::Ours || sites.size() > 1; }
+        /// The question whether logs are sent: when it was opened, and once by itself.
+        bool AsksLogs() const { return logs && (open.log || (logs == "ask" && linked && !tooOld && state && !busy && !open.sites)); }
         /// Something else than the player's own match is open.
         bool Away() const { return !open.path.empty(); }
         /// What an organiser may press in the match that is open.
@@ -170,6 +174,6 @@ namespace OneFifteen {
         virtual void Choose(Text map) = 0; virtual void Press(Core::Can what) = 0; virtual void Yes() = 0; virtual void No() = 0;
         virtual void ShowSites(bool on) = 0; virtual void ScrollSites(int first) = 0; virtual void Use(Text host) = 0; virtual void AskRemove(Text host) = 0; virtual void Remove() = 0;
         virtual void StartTyping() = 0; virtual void Type(Text what) = 0; virtual void Erase() = 0; virtual void Typed() = 0; virtual void Trust() = 0;
-        virtual void AskLog(bool on) = 0; virtual void SendLog() = 0;
+        virtual void AskLogs() = 0; virtual void Logs(bool on) = 0;
     };
 }

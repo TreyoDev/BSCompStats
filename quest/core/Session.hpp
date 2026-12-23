@@ -4,6 +4,7 @@
 #include <set>
 
 #include "Connection.hpp"
+#include "Logs.hpp"
 #include "Replays.hpp"
 #include "Store.hpp"
 
@@ -39,6 +40,10 @@ namespace OneFifteen::Core {
             double heldAloneMs = 60000;
             /// A press is let go of after this long without an answer. It is never sent again.
             double actMs = 8000;
+            /// The log that is sent, and the name of the game's folder. None: nothing is.
+            const LogFile* log = nullptr;
+            std::string folder;
+            Core::Logs::Times logTimes;
         };
         Session(IGame& game, const Setup& setup);
         ~Session();
@@ -106,6 +111,13 @@ namespace OneFifteen::Core {
         /// For tests: every message as it is acted on.
         std::function<void(const ServerMessage&)> Heard;
 
+        // ---- the log
+        /// Whether the site takes any.
+        bool MayLog() const { return Can("logs"); }
+        /// "ask" (never answered), "off" or "on". None: the site takes none.
+        MaybeText Logs() const;
+        void SendLogs(bool on);
+
         // ---- from the song
         /// The game stands before the first note.
         void Ready();
@@ -151,6 +163,7 @@ namespace OneFifteen::Core {
         Picture picture;
         Connection connection;
         Replays replays;
+        Core::Logs logs;
         Recorder recorder;
 
         // the connection's thread reads these

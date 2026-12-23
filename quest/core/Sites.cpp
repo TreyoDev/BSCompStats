@@ -58,7 +58,7 @@ namespace OneFifteen::Core {
     }
 
     /// No colons, for disks that take none; no other host can have a "_" or "[" in it.
-    fs::path Sites::Folder(const Text& host) const {
+    fs::path Sites::Folder(const fs::path& dir, const Text& host) {
         if (host == Ours) return dir;
         auto name = host;
         if (name.starts_with("[::1]")) name.replace(0, 5, "[1]");
@@ -66,10 +66,24 @@ namespace OneFifteen::Core {
         return dir / "sites" / name;
     }
 
-    Sites::Sites(fs::path d, Make m, Text i) : dir(std::move(d)), make(std::move(m)), instead(std::move(i)) {
+    /// All of them, and which one is in use.
+    std::vector<Text> Sites::ReadAdded(const fs::path& dir, Text& host) {
+        std::vector<Text> all{Ours};
+        auto has = [&](const Text& h) { return std::find(all.begin(), all.end(), h) != all.end(); };
         std::istringstream lines(ReadAll(dir / "sites.txt"));
-        for (Text l; std::getline(lines, l);) if (auto h = Clean(l); h && !Has(*h)) all.push_back(*h);
-        if (auto h = Clean(ReadAll(dir / "site.txt")); h && Has(*h)) host = *h;
+        for (Text l; std::getline(lines, l);) if (auto h = Clean(l); h && !has(*h)) all.push_back(*h);
+        if (auto h = Clean(ReadAll(dir / "site.txt")); h && has(*h)) host = *h;
+        return all;
+    }
+
+    fs::path Sites::FolderAtStart(const fs::path& dir) {
+        Text host = Ours;
+        ReadAdded(dir, host);
+        return Folder(dir, host);
+    }
+
+    Sites::Sites(fs::path d, Make m, Text i) : dir(std::move(d)), make(std::move(m)), instead(std::move(i)) {
+        all = ReadAdded(dir, host);
         session = make(Folder(host), Address(host));
     }
 
@@ -144,6 +158,7 @@ namespace OneFifteen::Core {
         try { if (!key.empty()) Unlink(server, key, mod, stop); }
         catch (const std::exception& x) { Log::Info("The site was not told that its key is forgotten: " + Text(x.what())); }
         fs::remove(folder / "device.key", e);
+        fs::remove(folder / "send-logs.txt", e);
         return {};
     }
 

@@ -276,8 +276,8 @@ struct Pressed : IRoom {
     void ScrollSites(int first) override { did = "ScrollSites " + std::to_string(first); }
     void Use(Text host) override { did = "Use " + host; }
     void AskRemove(Text host) override { did = "AskRemove " + host; }
-    void AskLog(bool on) override { did = on ? "AskLog on" : "AskLog off"; }
-    void SendLog() override { did = "SendLog"; }
+    void AskLogs() override { did = "AskLogs"; }
+    void Logs(bool on) override { did = on ? "Logs on" : "Logs off"; }
     void Remove() override { did = "Remove"; }
     void StartTyping() override { did = "StartTyping"; }
     void Type(Text what) override { did = "Type " + what; }
@@ -323,12 +323,12 @@ static View ReadView(const rapidjson::Value& v, std::optional<WatchNow>& watch) 
     to.sites = r["sites"].Texts();
     to.removing = r["removing"].Text();
     to.busy = r["busy"].Yes(); to.sound = r["sound"].Yes(); to.acting = r["acting"].Yes();
-    to.actError = r["actError"].OptText();
+    to.actError = r["actError"].OptText(); to.logs = r["logs"].OptText();
     auto o = r["open"];
     o["path"].Each([&](Read s) { to.open.path.push_back({ReadAt(s["at"]), s["first"].Int()}); });
     to.open.watching = o["watching"].Yes(); to.open.sites = o["sites"].Yes(); to.open.firstSite = o["firstSite"].Int();
     to.open.map = o["map"].OptText(); to.open.remove = o["remove"].OptText(); to.open.typed = o["typed"].OptText(); to.open.trust = o["trust"].OptText(); to.open.note = o["note"].OptText();
-    to.open.log = o["log"].OptText(); to.open.said = o["said"].OptText();
+    to.open.log = o["log"].Yes();
     to.open.mapFor = o["mapFor"].Text(); to.open.after = o["after"].Int();
     if (auto c = o["sure"]) to.open.sure = ReadCan(c);
     watch.reset();
@@ -350,8 +350,8 @@ static View ReadView(const rapidjson::Value& v, std::optional<WatchNow>& watch) 
 /// What each word on a button does, wherever it stands. "*": what was pressed has more to say, and `Press` is an organiser's own word.
 static bool Does(const string& word, const string& did) {
     static const std::map<string, std::vector<string>> all{
-        {"Back", {"Back", "HideSites", "AskLog off"}}, {"Send log", {"AskLog on"}}, {"Send", {"SendLog"}}, {"Again", {"SendLog"}}, {"Matches", {"Home"}}, {"Watch", {"Watch"}}, {"Use this game", {"Take"}}, {"Go back in", {"GoIn"}}, {"Site", {"ShowSites"}}, {"Unlink", {"Unlink"}}, {"Not you?", {""}}, {"Keep", {""}},
-        {"Go in", {"Inside"}}, {"Sound on", {"Sound"}}, {"Sound off", {"Sound"}}, {"Yes", {"Yes"}}, {"No", {"No", "AskLog off"}}, {"Delete", {"Erase"}}, {"Add", {"Typed", "Trust", "StartTyping"}}, {"Remove", {"Remove", "AskRemove *"}},
+        {"Back", {"Back", "HideSites"}}, {"Send logs: on", {"AskLogs"}}, {"Send logs: off", {"AskLogs"}}, {"Matches", {"Home"}}, {"Watch", {"Watch"}}, {"Use this game", {"Take"}}, {"Go back in", {"GoIn"}}, {"Site", {"ShowSites"}}, {"Unlink", {"Unlink"}}, {"Not you?", {""}}, {"Keep", {""}},
+        {"Go in", {"Inside"}}, {"Sound on", {"Sound"}}, {"Sound off", {"Sound"}}, {"Yes", {"Yes", "Logs on"}}, {"No", {"No", "Logs off"}}, {"Delete", {"Erase"}}, {"Add", {"Typed", "Trust", "StartTyping"}}, {"Remove", {"Remove", "AskRemove *"}},
         {"Up", {"Scroll *", "ScrollSites *"}}, {"Down", {"Scroll *", "ScrollSites *"}}, {"(a row or tile)", {"Match *", "Tournament *", "Choose *", "Use *"}}};
     if (word == "Port") return did == "Type :";
     if (word.size() == 1) return did == "Type " + word;
