@@ -1,7 +1,8 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { WebSocket } from 'ws';
-import { BATCH_WINDOW, fromServer, replayAnswer, writePlayBatch, type FromServer, type PlayBatch, type ReplayAnswer, type State } from '@bscs/mod';
+import { BATCH_WINDOW, fromServer, replayAnswer, writePlayBatch, type FromServer, type PlayBatch, type PlayNumbers, type ReplayAnswer, type State } from '@bscs/mod';
+import type { Replay } from './replay.js';
 
 /**
  * A game without the game. It does what PROTOCOL.md asks of the mod, so it is
@@ -47,6 +48,8 @@ export class FakeGame {
   stuck = false;
   score = 800_000;
   failNoFail = false;
+  /** A real player's replay: its song has their picture, numbers and result, and their replay is what it sends. */
+  real: Replay | null = null;
   autoReconnect = true;
   /** 1: a mod from before the live picture and replays. */
   protocol = 2;
@@ -168,19 +171,34 @@ export class FakeGame {
     const picture = (this.picture = { runId: song.runId, batches: [] as Uint8Array[] });
     this.sending = null;
     let from = 0;
+    const real = this.real, at = { poses: 0, notes: 0, walls: 0, heights: 0, numbers: 0 };
+    /** Of a real song, all that happened by then and is in no batch yet. */
+    const upTo = <T extends { time: number }>(k: keyof typeof at, to: number) => { const l = real![k] as unknown as T[], a = at[k]; while (at[k] < l.length && l[at[k]]!.time <= to) at[k]++; return l.slice(a, at[k]); };
+    let numbers = { score: 0, maxSoFar: 0, combo: 0, misses: 0 };
     const close = (end: PlayBatch['end']) => {
       const seq = picture.batches.length;
       const to = Math.max(from, (Date.now() - song.began!) / 1000);
-      picture.batches.push(writePlayBatch({
-        runId: song.runId, seq, last: end !== null, at: Date.now(), from, to, fps: 90, end,
-        begin: seq ? null : { mod: { version: '0', platform: 'pc', gameVersion: '1.40.8' }, hash: this.hashNow(), difficulty: 'ExpertPlus', mode: 'Standard', modifiers: ['NF'], startedAt: song.began!, leftHanded: false, height: 1.7, jumpDistance: 18, environment: 'DefaultEnvironment', colors: null },
-        poses: Array.from({ length: this.frames }, (_, i) => ({ time: from + ((to - from) * i) / this.frames, head: place(0, 1.7, 0), left: place(-0.3, 1, 0.4), right: place(0.3, 1, 0.4) })),
-        notes: [], walls: [], heights: [], pauses: [],
-        numbers: [{ time: to, score: seq * 115, maxSoFar: seq * 115 + 1, combo: seq, misses: 0, energy: 1, multiplier: 8, progress: 0, failed: false }],
-      }));
+      const played = { mod: { version: '0', platform: 'pc' as const, gameVersion: '1.40.8' }, hash: this.hashNow(), difficulty: 'ExpertPlus', mode: 'Standard', modifiers: ['NF'], startedAt: song.began!, colors: null };
+      const head = { runId: song.runId, seq, last: end !== null, at: Date.now(), from, to, fps: 90, end, pauses: [] };
+      if (real) {
+        const said = upTo<PlayNumbers>('numbers', to);
+        numbers = said.at(-1) ?? numbers;
+        picture.batches.push(writePlayBatch({
+          ...head, begin: seq ? null : { ...played, leftHanded: real.leftHanded, height: real.height, jumpDistance: real.jumpDistance, environment: real.environment },
+          poses: upTo('poses', to), notes: upTo('notes', to), walls: upTo('walls', to), heights: upTo('heights', to), numbers: said,
+        }));
+      } else {
+        numbers = { score: seq * 115, maxSoFar: seq * 115 + 1, combo: seq, misses: 0 };
+        picture.batches.push(writePlayBatch({
+          ...head, begin: seq ? null : { ...played, leftHanded: false, height: 1.7, jumpDistance: 18, environment: 'DefaultEnvironment' },
+          poses: Array.from({ length: this.frames }, (_, i) => ({ time: from + ((to - from) * i) / this.frames, head: place(0, 1.7, 0), left: place(-0.3, 1, 0.4), right: place(0.3, 1, 0.4) })),
+          notes: [], walls: [], heights: [],
+          numbers: [{ time: to, ...numbers, energy: 1, multiplier: 8, progress: 0, failed: false }],
+        }));
+      }
       from = to;
       this.sendPicture();
-      this.say({ type: 'live', runId: song.runId, songTime: to, score: seq * 115, maxSoFar: seq * 115 + 1, combo: seq, misses: 0 });
+      this.say({ type: 'live', runId: song.runId, songTime: to, score: numbers.score, maxSoFar: numbers.maxSoFar, combo: numbers.combo, misses: numbers.misses });
     };
     const next = () => this.after(this.batchMs, () => { if (this.song === song) { close(null); next(); } });
     next();
@@ -276,10 +294,11 @@ export class FakeGame {
     }
     this.closePicture(how);
     const hash = this.hashNow();
-    if (how !== 'stopped') this.replays.set(song.runId, makeReplay(hash, this.failNoFail ? Math.round(this.score / 2) : this.score));
+    const real = this.real;
+    if (how !== 'stopped') this.replays.set(song.runId, real?.file ?? makeReplay(hash, this.failNoFail ? Math.round(this.score / 2) : this.score));
     const result = {
       type: 'result', id: randomUUID(), runId: song.runId, end: how, hash, score: this.score, maxScore: this.maxScore,
-      shownScore: this.failNoFail ? Math.round(this.score / 2) : this.score, failed: this.failNoFail, goodCuts: 700, badCuts: 1, misses: 2, maxCombo: 300,
+      shownScore: this.failNoFail ? Math.round(this.score / 2) : this.score, failed: this.failNoFail, goodCuts: real?.good ?? 700, badCuts: real?.bad ?? 1, misses: real?.missed ?? 2, maxCombo: real?.maxCombo ?? 300,
       songTime: this.songMs / 1000, startedAt: song.began, endedAt: song.ended,
     };
     this.disk.unsent.push(result);
