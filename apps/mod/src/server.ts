@@ -37,6 +37,8 @@ interface Conn {
   ip: string;
   /** The key was looked at: null for a game that has none, or whose key is not (or no longer) good. */
   device: { id: string; playerId: string } | null;
+  /** What its hello said is taken in. Before that the database may still have it in a song it has left. */
+  known: boolean;
   hadKey: boolean;
   game: Game | null;
   link: { id: string; secret: string; told: string; asking?: boolean } | null;
@@ -86,7 +88,7 @@ export async function startServer(options: Options): Promise<{ port: number; sto
     if (c.ws.readyState === c.ws.OPEN) c.ws.send(JSON.stringify(message));
   };
 
-  const linked = () => [...conns].filter((c) => c.device && c.game);
+  const linked = () => [...conns].filter((c) => c.device && c.known);
   const activeOf = (playerId: string) => linked().find((c) => c.active && c.device!.playerId === playerId);
   const presence = {
     isOnline: (playerId: string) => activeOf(playerId) !== undefined,
@@ -208,6 +210,7 @@ export async function startServer(options: Options): Promise<{ port: number; sto
     }
     if (msg.fresh) c.activeAt = (await useDevice(id)).activeAt!.getTime();
     if (await reconcile(id, playerId, msg.runId ?? null, msg.unsent)) await changedFor(playerId);
+    c.known = true;
     await settle(playerId);
     log.info(`connected: player ${playerId}, device ${id}, ${msg.mod.platform} ${msg.mod.version}${msg.fresh ? '' : ' (again)'}`);
     await refresh();
@@ -459,7 +462,7 @@ export async function startServer(options: Options): Promise<{ port: number; sto
       if (stopping) return void socket.destroy();
       wss.handleUpgrade(req, socket, head, (ws) => {
         const c: Conn = {
-          ws, ip, device: found && { id: found.id, playerId: found.playerId }, hadKey: key !== null, game: null, link: null,
+          ws, ip, device: found && { id: found.id, playerId: found.playerId }, known: false, hadKey: key !== null, game: null, link: null,
           activeAt: found?.activeAt?.getTime() ?? 0, active: false, heard: Date.now(), rev: 0, lastState: '', lastCode: 0, protocol: 0, held: null, playing: null, begins: null, picture: null, queue: Promise.resolve(), waiting: 0,
         };
         conns.add(c);
