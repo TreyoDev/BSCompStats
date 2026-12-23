@@ -12,6 +12,7 @@ import { importPool } from './pools';
 import { announceMatchChange, requestAttempts, requestRefresh } from '@/lib/redis';
 import { beatLeader, scoreSaber } from './pools';
 import { failBack } from './form-errors';
+import { playerOfProfile } from '@/lib/merge-players';
 import { parsePointsCurve, parseReplayCounting, parseScoringMode, DEFAULT_TOLERANCE_SECONDS } from '@bscs/core/match';
 import { looksLikeSteamId, parseScoreSaberId } from '@bscs/core/scoresaber';
 import { cleanUpAdHocTeams, hexColor } from './custom-teams';
@@ -884,6 +885,9 @@ async function ensurePlayer(
     return { error: 'BeatLeader could not be reached. Try again in a moment.' };
   }
   if (!profile) return { error: 'BeatLeader has no such player.' };
+  // here already, under another of their ids
+  const same = await playerOfProfile(profile);
+  if (same) return { player: same };
 
   const player = await prisma.player.upsert({
     where: { beatLeaderId: profile.id },
@@ -1348,7 +1352,11 @@ export async function addPlayerFromScoreSaber(teamId: string, scoreSaberId: stri
       return { error: 'ScoreSaber could not be reached. Try again in a moment.' };
     }
     if (!ss) return { error: 'ScoreSaber has no such player.' };
-    player = await prisma.player.create({
+    // here already, under another of their BeatLeader ids
+    player = bl && (await playerOfProfile(bl));
+    if (player?.scoreSaberId) return { error: `${player.name} is already linked to a different ScoreSaber profile.` };
+    if (player) await prisma.player.update({ where: { id: player.id }, data: { scoreSaberId, ssOptOut: false, ssBackfilledAt: null, ssSyncedAt: null } });
+    else player = await prisma.player.create({
       data: {
         beatLeaderId: bl?.id ?? scoreSaberId,
         scoreSaberId,

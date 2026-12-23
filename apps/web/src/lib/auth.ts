@@ -4,6 +4,7 @@ import Discord from 'next-auth/providers/discord';
 import type { OAuthConfig } from 'next-auth/providers';
 import { prisma } from '@bscs/db';
 import { cookies } from 'next/headers';
+import { playerOfProfile, type ProfileIds } from './merge-players';
 import { env, bootstrapAdmins, hasBeatLeaderAuth, hasDiscordAuth, hasScoreSaberAuth } from './env';
 import { linkScoreSaberPlayer } from './link-scoresaber';
 import { mergeUsers } from './merge-users';
@@ -237,17 +238,15 @@ function discordAvatar(profile: unknown): string | undefined {
  * the picture has to be asked for separately. Best effort: signing in must not
  * fail because a profile lookup was slow.
  */
-async function fetchBeatLeaderAvatar(beatLeaderId: string): Promise<string | undefined> {
+async function beatLeaderProfile(beatLeaderId: string): Promise<(ProfileIds & { avatar?: unknown }) | null> {
   try {
     const response = await fetch(
       `${env.BEATLEADER_API_URL.replace(/\/+$/, '')}/player/${encodeURIComponent(beatLeaderId)}`,
       { signal: AbortSignal.timeout(5_000), headers: { accept: 'application/json' } },
     );
-    if (!response.ok) return undefined;
-    const profile = (await response.json()) as { avatar?: unknown };
-    return typeof profile.avatar === 'string' && profile.avatar ? profile.avatar : undefined;
+    return response.ok ? await response.json() : null;
   } catch {
-    return undefined;
+    return null;
   }
 }
 
@@ -256,7 +255,10 @@ async function linkBeatLeaderPlayer(
   beatLeaderId: string,
   details: { name?: string; avatar?: string },
 ): Promise<void> {
-  details = { ...details, avatar: details.avatar ?? (await fetchBeatLeaderAvatar(beatLeaderId)) };
+  const known = await prisma.player.findUnique({ where: { beatLeaderId } });
+  const profile = known && details.avatar ? null : await beatLeaderProfile(beatLeaderId);
+  const picture = typeof profile?.avatar === 'string' && profile.avatar ? profile.avatar : undefined;
+  details = { ...details, avatar: details.avatar ?? picture };
 
   // Someone who does not sign in with Discord shows their BeatLeader picture,
   // kept current: BeatLeader's address changes with the picture (…R2.png,
@@ -268,7 +270,8 @@ async function linkBeatLeaderPlayer(
     });
   }
 
-  const existing = await prisma.player.findUnique({ where: { beatLeaderId } });
+  // here already, under another id of the same profile (Steam, Meta PC, a headset)
+  const existing = known ?? (profile?.id ? await playerOfProfile(profile) : null);
 
   if (existing) {
     // Never steal a player already linked to someone else - that would let a

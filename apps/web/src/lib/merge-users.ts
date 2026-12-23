@@ -32,6 +32,11 @@ export async function mergeUsers(from: string, into: string, provider: string): 
     await tx.matchAction.updateMany({ where: { onBehalfOfUserId: from }, data: { onBehalfOfUserId: into } });
     await tx.matchMap.updateMany({ where: { startRequestedById: from }, data: { startRequestedById: into } });
 
+    await tx.modDevice.updateMany({ where: { linkedById: from }, data: { linkedById: into } });
+    await tx.modLink.updateMany({ where: { requestedById: from }, data: { requestedById: into } });
+    await tx.modLink.updateMany({ where: { claimedById: from }, data: { claimedById: into } });
+    await tx.modRun.updateMany({ where: { startedById: from }, data: { startedById: into } });
+
     // one membership a tournament: where both have one, `into` keeps its own
     const mine = (await tx.tournamentMember.findMany({ where: { userId: into }, select: { tournamentId: true } })).map((x) => x.tournamentId);
     await tx.tournamentMember.updateMany({ where: { userId: from, tournamentId: { notIn: mine } }, data: { userId: into } });
