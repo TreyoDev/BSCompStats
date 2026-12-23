@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { preconnect } from 'react-dom';
-import { biggestSwings, leadChanges, leadOverTime, scoresTogether, standingAt, type WatchEvent } from '@bscs/core/match';
+import { biggestSwings, leadChanges, leadOverTime, mostTogether, scoresTogether, standingAt, type WatchEvent } from '@bscs/core/match';
 import type { ViewerFrame } from '@/server/watch';
 import { Avatar, Panel, noteStyle, num } from './ui';
 
@@ -375,7 +375,10 @@ export function WatchRoom({ shown, mapHash, next, teams, duration, from, share }
   const most = Math.max(...teams.map((team) => team.players.reduce((n, p) => n + (p.run?.events.at(-1)?.[3] ?? 0), 0)));
   const swings = useMemo(() => (lead ? biggestSwings(lead, { least: most / 400 }) : []), [lead, most]);
   const changes = useMemo(() => (lead ? leadChanges(lead) : 0), [lead]);
-  const level = scoresTogether(players.map((p) => p.run?.events ?? []), t);
+  const runs = players.map((p) => p.run?.events ?? []);
+  const level = scoresTogether(runs, t);
+  // a team's average accuracy: its points out of what its players could have by now
+  const could = mostTogether(runs, t) * teams[0].players.length;
   const totals = teams.map((_, side) => players.reduce((n, p, i) => n + (p.side === side ? level[i]! : 0), 0));
   const ahead = totals[0]! - totals[1]!;
 
@@ -399,12 +402,20 @@ export function WatchRoom({ shown, mapHash, next, teams, duration, from, share }
           {teams.map((team, side) => (
             <div key={team.id} className={`flex min-w-0 flex-wrap items-center gap-x-3 sm:flex-nowrap ${side ? 'order-3 flex-row-reverse text-right' : 'order-1'}`}>
               <span className="min-w-0 truncate font-head text-lg sm:text-xl" style={{ color: team.ink }}>{team.name}</span>
-              {complete && <span className="text-lg font-bold sm:text-2xl">{num(totals[side]!)}</span>}
+              {complete && (
+                <span className={`flex shrink-0 flex-col leading-tight ${side ? 'items-end sm:items-start' : 'items-start sm:items-end'}`}>
+                  <span className="text-lg font-bold sm:text-2xl">{num(totals[side]!)}</span>
+                  <span className="text-xs text-muted sm:text-sm" title="The team's average accuracy so far">{percent(could ? totals[side]! / could : 1)}</span>
+                </span>
+              )}
             </div>
           ))}
           <div className="order-2 text-center text-sm">
             {complete && (ahead === 0 ? <span className="text-muted">Level</span> : (
-              <span className="inline-block whitespace-nowrap rounded-md px-2 py-1 font-bold" style={noteStyle(teams[ahead > 0 ? 0 : 1].color)}>+{num(Math.abs(ahead))}</span>
+              <span className="inline-block whitespace-nowrap rounded-md px-2 py-1 font-bold" style={noteStyle(teams[ahead > 0 ? 0 : 1].color)}>
+                +{num(Math.abs(ahead))}
+                <span className="block text-xs font-medium" title="Ahead in average accuracy">+{percent(could ? Math.abs(ahead) / could : 0)}</span>
+              </span>
             ))}
           </div>
         </div>

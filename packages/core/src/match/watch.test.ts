@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { biggestSwings, leadChanges, leadOverTime, scoresTogether, standingAt, type WatchEvent } from './watch.js';
+import { biggestSwings, leadChanges, leadOverTime, mostTogether, scoresTogether, standingAt, type WatchEvent } from './watch.js';
 
 /** One note a second worth `each`, except those missed. */
 const run = (each: number, missed: number[] = [], late = 0): WatchEvent[] => {
@@ -25,6 +25,16 @@ describe('watching a map back', () => {
     const lead = leadOverTime([run(900)], [run(900, [], 0.3)], 62);
     expect(lead.every(([, v]) => v === 0)).toBe(true);
     expect(leadChanges(lead)).toBe(0);
+  });
+
+  it('counts what could be had up to the same note as the scores', () => {
+    const runs = [run(900), run(800, [], 0.3)];
+    expect(mostTogether(runs, 0.5)).toBe(0);
+    // the second has not cut the tenth note yet
+    expect(scoresTogether(runs, 10.1)).toEqual([8100, 7200]);
+    expect(mostTogether(runs, 10.1)).toBe(9000);
+    // one who stopped half way is measured against the whole song
+    expect(mostTogether([run(900), run(900).slice(0, 30)], 60)).toBe(60_000);
   });
 
   it('keeps the score of someone who stopped, and goes on for the rest', () => {
