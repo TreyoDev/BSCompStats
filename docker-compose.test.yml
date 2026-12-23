@@ -6,6 +6,8 @@ name: bscs-test
 services:
   postgres:
     image: postgres:17-alpine
+    # every test file of test-mod.sh may open 8, and there are 13: more than the usual 100
+    command: postgres -c max_connections=300
     environment:
       POSTGRES_USER: bscs_test
       POSTGRES_PASSWORD: bscs_test
