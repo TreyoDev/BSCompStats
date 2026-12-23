@@ -10,30 +10,30 @@ namespace OneFifteen {
         std::unique_ptr<Things> it;
 
     public:
-        CentreScreen(Group& on, std::function<void()> goIn, std::function<void()> takeOver, std::function<void()> back);
+        CentreScreen(Group& on, IRoom& room);
         ~CentreScreen();
         void Show(const View& v, int64_t now);
     };
 
-    /// Who you are, and who is in the match.
+    /// Who you are, which site this is, and who is in the match.
     class LeftScreen {
         struct Things;
         std::unique_ptr<Things> it;
 
     public:
-        LeftScreen(Group& on, std::function<void()> unlink);
+        LeftScreen(Group& on, IRoom& room);
         ~LeftScreen();
         void Ask(bool on);
         void Show(const View& v);
     };
 
-    /// The maps in the order they are played, with what became of them.
+    /// The maps in the order they are played, with what became of them. For an organiser, what they can do instead.
     class RightScreen {
         struct Things;
         std::unique_ptr<Things> it;
 
     public:
-        explicit RightScreen(Group& on);
+        RightScreen(Group& on, IRoom& room);
         ~RightScreen();
         void Show(const View& v);
     };

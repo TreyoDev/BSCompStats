@@ -1,111 +1,33 @@
 #include "Screens.hpp"
 
-#include <algorithm>
-#include <array>
+#include "Pages.hpp"
 
 namespace OneFifteen {
     using namespace Core;
     using Maps = std::vector<const MatchMap*>;
-    template <class T> using Row = std::vector<std::unique_ptr<T>>;
-
-    static Text NameIn(const Team& t, const Text& id) {
-        for (auto& p : t.players) if (p.id == id) return p.name;
-        return {};
-    }
-
-    /// The font's 1 has all its weight on the right: moved so that its stroke stands in the middle, over the arrow's tip.
-    static float Lean(int n, float size) { return n == 1 ? size * -0.018f : 0; }
-
-    /// A team's note: its colour, the arrow, and its score or nothing.
-    struct TeamNote {
-        const bool numbered;
-        Box foot, edge, face;
-        // dark and light, down and up
-        std::array<Art, 4> arrows;
-        Label number;
-
-        TeamNote(Group& g, bool numbered) : numbered(numbered), foot(g), edge(g), face(g),
-            arrows{Art(g, "arrow", 0, 0, 0, 0, Look::Dark, false), Art(g, "arrow", 0, 0, 0, 0, Look::Dark, true), Art(g, "arrow", 0, 0, 0, 0, Look::White, false), Art(g, "arrow", 0, 0, 0, 0, Look::White, true)},
-            number(g, Align::Center) {}
-
-        void Show(const Side& s, float x, float y, float w) {
-            // the face is square, as a block is; its foot stands out below it
-            float f = w, low = w * 0.058f, h = f + low, round = w * 0.17f, thin = std::max(0.2f, h * 0.018f);
-            foot.At(x, y + low, w, f); foot.Round(round); foot.Color(s.foot);
-            edge.At(x, y, w, f); edge.Round(round); edge.Color(s.edge);
-            face.At(x + thin, y + thin, w - 2 * thin, f - 2 * thin); face.Round(round - thin); face.Color(s.fill);
-            // as on the game's own blocks, measured there: this wide and high, at an edge, pointing in
-            float wide = w * (numbered ? 0.67f : 0.72f), high = wide * 0.32f;
-            auto top = s.first ? y + f * 0.13f : y + f * 0.87f - high;
-            for (auto i = 0; i < 4; i++) {
-                arrows[i].On(i == (s.on == Look::White ? 2 : 0) + (s.first ? 0 : 1));
-                arrows[i].At(x + (w - wide) / 2, top, wide, high);
-            }
-            number.On(numbered);
-            number.At(x + Lean(s.team.wins, h * 0.66f), s.first ? y + f * 0.36f : y + f * 0.04f, w, f * 0.6f, h * 0.66f, h * 0.3f);
-            number.Text(std::to_string(s.team.wins));
-            number.Color(s.on);
-        }
-    };
-
-    static MaybeText PictureOf(const Team& t, const Text& id) {
-        for (auto& p : t.players) if (p.id == id) return p.picture;
-        return {};
-    }
-
-    /// A player's picture, round. Until it is there, or without one, the first letter of their name.
-    struct Face {
-        Box ground;
-        Label letter;
-        Photo photo;
-        explicit Face(Group& g) : ground(g), letter(g, Align::Center, Look::Muted), photo(g) { ground.Color(Look::Track); }
-        void Off() { ground.On(false); letter.On(false); photo.On(false); }
-        void Show(const Text& name, const MaybeText& picture, float x, float y, float s) {
-            ground.On(true); ground.At(x, y, s, s); ground.Round(s / 2);
-            // too small to read below that
-            letter.On(s >= 4);
-            letter.At(x, y, s, s, std::max(3.6f, s * 0.78f)); letter.Text(Label::Initial(name));
-            photo.At(x, y, s, s); photo.Round(s / 2); photo.Show(picture);
-        }
-    };
-
-    /// A map's place in the match, in the colour of the team that picked it.
-    struct Badge {
-        Group g;
-        Box edge{g}, face{g};
-        Label number{g, Align::Center};
-        explicit Badge(Group& on) : g(on) {}
-        void Show(const MatchMap& m, const Sides& sides, float x, float y, float s) {
-            g.On(m.order.has_value());
-            if (!m.order) return;
-            auto by = Of(sides, m.teamId);
-            g.At(x, y);
-            edge.At(0, 0, s, s); edge.Round(s * 0.18f); edge.Color(by ? by->edge : Look::Edge);
-            face.At(0.3f, 0.3f, s - 0.6f, s - 0.6f); face.Round(s * 0.18f - 0.3f); face.Color(by ? by->fill : Look::Raised);
-            number.At(Lean(*m.order, s * 0.92f), 0, s, s, s * 0.92f, s * 0.5f);
-            number.Text(std::to_string(*m.order));
-            number.Color(by ? by->on : Look::Ink);
-        }
-    };
-
     /// Tall in one row, wide in two, and small once the match is over.
     enum class As { Tall, Wide, Played };
 
     /// One map of the pool.
     struct Tile {
         Group g;
-        Box card{g};
+        Box ring{g}, card{g};
         Cover cover{g};
         Art cross{g, "cross", 0, 0, 0, 0, Look::Ink};
         Badge badge{g};
         Label name{g}, difficulty{g}, category{g};
         Box foot{g, Corners::Lower}, line{g};
         Label state{g};
+        Text shown;
+        Touch touch;
 
-        explicit Tile(Group& on) : g(on) {
-            card.Round(1.4f); card.Color(Look::Card);
+        Tile(Group& on, IRoom& room) : g(on), touch(g, 1.4f, [this, &room] { room.Choose(shown); }) {
+            ring.Round(2.1f); ring.Color(Look::Ink);
+            card.Round(1.4f);
             foot.Round(1.4f);
         }
+        /// For organisers: whether it can be pressed, and whether it was.
+        void Offer(bool can, bool chosen) { touch.On(can); ring.On(chosen); if (chosen) card.On(true); }
 
         /// A map's name in the middle of a space: on one line, or on two where it is too long for one.
         static void Fit(Label& name, const Text& text, float x, float y, float w, float h, float one, float two, float min) {
@@ -124,8 +46,9 @@ namespace OneFifteen {
             auto wide = kind == As::Wide, tall = kind == As::Tall, out = m.status == "banned";
             auto quiet = out ? Look::Out : Look::Muted;
             g.At(x, y);
-            card.On(!out);
-            card.At(0, 0, w, h);
+            shown = m.id;
+            card.On(!out); card.Color(out ? Look::Panel : Look::Card);
+            card.At(0, 0, w, h); ring.At(-0.7f, -0.7f, w + 1.4f, h + 1.4f); touch.At(0, 0, w, h);
             float cw = wide ? 8.6f : w, ch = wide ? 8.6f : tall ? 16.4f : 10, foot_ = wide ? 4.9f : tall ? 6 : 5.6f;
             cover.At(0, 0, cw, ch);
             cover.Show(m.hash, out);
@@ -174,12 +97,12 @@ namespace OneFifteen {
 
         Head(Group& on, bool big) : big(big), g(on) { yoursA.Text("Your team"); yoursB.Text("Your team"); }
 
-        void Show(const Sides& sides, const MaybeText& mine, bool lost) {
+        void Show(const Sides& sides, const MaybeText& mine, bool lost, bool button) {
             // a logo stands between the score and the name, or above the name where that is large. The room for it is there before it is
             auto la = sides[0].team.picture.has_value(), lb = sides[1].team.picture.has_value();
             if (big) {
                 a.Show(sides[0], 55, 5, 24); b.Show(sides[1], 81, 5, 24);
-                nameA.At(20, la ? 19 : 12, 31, 12, 11, 5); nameB.At(109, lb ? 19 : 12, 33, 12, 11, 5);
+                { float x = button ? 27 : 20; nameA.At(x, la ? 19 : 12, 51 - x, 12, 11, 5); } nameB.At(109, lb ? 19 : 12, 33, 12, 11, 5);
                 logoA.At(38, 5, 13, 13); logoB.At(109, 5, 13, 13);
             } else {
                 a.Show(sides[0], 65, 4, 14); b.Show(sides[1], 81, 4, 14);
@@ -196,65 +119,37 @@ namespace OneFifteen {
         }
     };
 
-    /// A player and how far they are.
-    struct PlayerRow {
-        Group g;
-        Box strip{g, Corners::AtLeft}, card{g}, track{g}, bar{g};
-        Art tick{g, "tick", 0, 0, 0, 0, Look::Good};
-        Label name{g}, state{g, Align::Right};
-        Face face{g};
-
-        explicit PlayerRow(Group& on) : g(on) {
-            strip.Round(1.2f);
-            card.Round(1.2f); card.Color(Look::Card);
-            track.Color(Look::Track); bar.Color(Look::Ink);
-        }
-        void Show(const RunPlayer& p, const Side& s, bool you, float x, float y, float w, float h) {
-            g.At(x, y);
-            auto size = std::min(5.8f, h * 0.62f);
-            strip.At(0, 0, 3, h); strip.Color(s.line);
-            card.At(1.4f, 0, w - 1.4f, h);
-            Color c;
-            auto word = Words::Player(p, c);
-            auto ready = word == "Ready";
-            float wide = Label::Width(word, size) * 1.05f, all = wide + (ready ? 6.4f : 0);
-            state.At(w - 2 - wide, 0, wide, h, size); state.Text(word); state.Color(c);
-            tick.On(ready); tick.At(w - 2 - all, h / 2 - 2.2f, 4.4f, 4.4f);
-            // no faces where the rows are low
-            float d = h > 6 ? std::min(6.6f, h - 2.2f) : 0, left = d > 0 ? d + 4.6f : 3.6f;
-            if (d > 0) face.Show(p.name, PictureOf(s.team, p.id), 3, (h - d) / 2, d);
-            else face.Off();
-            name.At(left, 0, w - 3.4f - all - left, h, size, 3.8f); name.Text(p.name + (you ? " (you)" : ""));
-            auto loading = p.online && p.state == "downloading" && p.percent;
-            track.On(loading); bar.On(loading);
-            if (!loading) return;
-            track.At(2.6f, h - 1, w - 3.8f, 1); bar.At(2.6f, h - 1, (w - 3.8f) * std::clamp<int64_t>(*p.percent, 0, 100) / 100, 1);
-        }
-    };
-
     /// The map of the hour, large, with who plays it.
     struct BigMap {
         Group g;
+        Box ring{g, 4.2f, 35.2f, 41.6f, 41.6f, Look::Ink, 1.8f};
         Cover cover{g, 5, 36, 40, 40};
         Badge badge{g};
         Label by{g}, byRight{g, {110, 45.6f, 45, 5.2f, 5.2f, 3.8f}, Align::Right}, name{g}, facts{g, Align::Left, Look::Muted};
         Row<PlayerRow> rows;
         std::unique_ptr<Push> back;
+        std::unique_ptr<Touch> touch;
+        Text shown;
 
-        BigMap(Group& on, std::function<void()> goIn) : g(on) {
+        BigMap(Group& on, IRoom& room) : g(on) {
             for (auto i = 0; i < 8; i++) rows.push_back(std::make_unique<PlayerRow>(g));
-            back = std::make_unique<Push>(g, "Go back in", 52, 61.6f, 56, 13, true, std::move(goIn));
+            back = std::make_unique<Push>(g, "Go back in", 52, 61.6f, 56, 13, true, [&room] { room.GoIn(); });
+            touch = std::make_unique<Touch>(g, 1, [this, &room] { room.Choose(shown); });
+            touch->At(5, 36, 40, 40);
         }
 
         void Show(const View& v, const MatchMap& m, const Sides& sides) {
+            shown = m.id;
+            ring.On(v.Manage() && v.open.map == m.id);
+            touch->On(v.Offers(m.id));
             // with more than four a team only your own side fits; the others are on the left screen
             std::vector<const RunPlayer*> columns[2];
             if (v.Scene() == Scene::Run)
-                for (auto& p : v.state->run->players)
+                for (auto& p : v.Run()->players)
                     for (auto c = 0; c < 2; c++) if (p.teamId == sides[c].team.id) columns[c].push_back(&p);
             const Side* owner[] = {&sides[0], &sides[1]};
             if (columns[0].size() > 4 || columns[1].size() > 4) {
-                auto mine = v.state->you.teamId == sides[1].team.id ? 1 : 0;
+                auto mine = v.Mine() == sides[1].team.id ? 1 : 0;
                 owner[0] = owner[1] = &sides[mine];
                 auto own = columns[mine];
                 auto half = own.begin() + static_cast<long>((own.size() + 1) / 2);
@@ -284,7 +179,7 @@ namespace OneFifteen {
                     auto& row = *rows[c * 4 + i];
                     auto on = i < static_cast<int>(columns[c].size());
                     row.g.On(on);
-                    if (on) row.Show(*columns[c][i], *owner[c], columns[c][i]->id == v.state->you.id, 50 + c * 54, top + i * (high + 1.2f), 51, high);
+                    if (on) row.Show(*columns[c][i], *owner[c], columns[c][i]->id == v.You(), 50 + c * 54, top + i * (high + 1.2f), 51, high);
                 }
             back->On(v.Scene() == Scene::Out);
         }
@@ -360,12 +255,12 @@ namespace OneFifteen {
     struct CentreScreen::Things {
         Group& g;
         Box ground{g, 0, 0, 160, 80, Look::Panel, 4};
-        std::unique_ptr<Push> back;
+        std::unique_ptr<Push> back, matches, watch;
         Art logo{g, "logo", 0, 0, 0, 0}, wordmark{g, "wordmark", 37, 7.6f, 36.7f, 5.8f};
         Head head{g, false}, over{g, true};
         Label status{g, Align::Center};
         Group code{g};
-        Label label{code, {5, 23, 150, 8, 8, 5}, Align::Center}, digits{code, Align::Center}, where{code, {5, 64, 150, 8, 7}, Align::Center};
+        Label label{code, {5, 23, 150, 8, 8, 5}, Align::Center}, digits{code, Align::Center}, where{code, {5, 64, 150, 8, 7, 4}, Align::Center};
         Group me{g};
         TeamNote note{me, false};
         Label you{me}, team{me}, below{g, Align::Center};
@@ -373,17 +268,20 @@ namespace OneFifteen {
         std::unique_ptr<BigMap> map;
         std::unique_ptr<Between> between;
         std::unique_ptr<Push> take;
+        std::unique_ptr<Pages> pages;
         std::unique_ptr<Group> lost;
         std::unique_ptr<Box> lostGround, lostDot;
         std::unique_ptr<Label> lostWord;
 
-        Things(Group& on, std::function<void()> goIn, std::function<void()> takeOver, std::function<void()> goBack)
-            : g(on), back(std::make_unique<Push>(g, "Back", 5, 5, 14, 11, false, std::move(goBack))) {
-            where.Text("Enter at bs.treyo.dev");
-            for (auto i = 0; i < 12; i++) tiles.push_back(std::make_unique<Tile>(g));
-            map = std::make_unique<BigMap>(g, std::move(goIn));
+        Things(Group& on, IRoom& room) : g(on), back(std::make_unique<Push>(g, "Back", 5, 5, 14, 11, false, [&room] { room.Back(); })),
+            // under Back: beside it there is no room next to a long team name
+            matches(std::make_unique<Push>(g, "Matches", 5, 17.4f, 20, 9, false, [&room] { room.Home(); })),
+            watch(std::make_unique<Push>(g, "Watch", 5, 17.4f, 20, 9, true, [&room] { room.Watch(); })) {
+            for (auto i = 0; i < 12; i++) tiles.push_back(std::make_unique<Tile>(g, room));
+            map = std::make_unique<BigMap>(g, room);
             between = std::make_unique<Between>(g);
-            take = std::make_unique<Push>(g, "Use this game", 50, 46, 60, 13, true, std::move(takeOver));
+            take = std::make_unique<Push>(g, "Use this game", 50, 46, 60, 13, true, [&room] { room.Take(); });
+            pages = std::make_unique<Pages>(g, room);
             lost = std::make_unique<Group>(g);
             lostGround = std::make_unique<Box>(*lost, 126.5f, 5, 28.5f, 8, Look::WarnGround, 1.6f);
             lostDot = std::make_unique<Box>(*lost, 128.9f, 8, 2, 2, Look::Warn, 1);
@@ -395,33 +293,43 @@ namespace OneFifteen {
             auto scene = v.Scene();
             auto match = scene >= Scene::Out;
             auto sides = v.Match() && v.Match()->teams.size() > 1 ? SidesOf(*v.Match()) : Sides();
-            auto gone = !v.connected && scene != Scene::Connecting && scene != Scene::TooOld;
+            auto page = scene >= Scene::Typing && !match, low = scene == Scene::Watching;
+            pages->Show(v, scene, now);
+            ground.On(!low); back->On(!low);
+            auto looks = v.CanLook() && !page, live = match && v.CanWatch(), button = looks || live;
+            matches->On(looks);
+            watch->On(live);
+            auto gone = !v.connected && !low && scene != Scene::Connecting && scene != Scene::TooOld;
             lost->On(gone);
-            wordmark.On(!match);
+            // the arrows of a long list are where it stands else
+            lost->At(page ? -50.5f : 0, page ? 1.5f : 0);
+            wordmark.On(!match && !low && scene != Scene::Tournament);
             // in a match the names need the room beside the button, and what is lost stands where the logo is
             logo.At(match ? 144 : 23, 5, 11, 11);
-            logo.On(!match || !gone);
+            logo.On(!low && scene != Scene::Tournament && (!match || !gone));
             head.g.On(match && scene != Scene::Over);
             over.g.On(scene == Scene::Over);
-            if (match) (scene == Scene::Over ? over : head).Show(sides, v.state->you.teamId, gone);
+            if (match) (scene == Scene::Over ? over : head).Show(sides, v.Mine(), gone, button);
             auto linking = scene == Scene::Code || scene == Scene::Asked || (scene == Scene::Connecting && !v.linked);
             code.On(linking);
-            status.On(!linking);
+            status.On(!linking && !page);
             me.On(scene == Scene::NoMatch);
             below.On(scene == Scene::NoMatch || scene == Scene::TooOld);
             take->On(scene == Scene::Other);
             if (linking) Code(v, scene);
-            else if (!match) Plain(v, scene);
+            else if (!match && !page) Plain(v, scene);
 
             auto pool = scene == Scene::Pool ? Pool(*v.Match()) : scene == Scene::Over ? Played(*v.Match()) : Maps();
             auto two = scene == Scene::Pool && pool.size() > 7;
             if (match) {
+                // as wide as the button beside it leaves it, and still in the middle
+                float left = button ? 27 : 2, wide = 160 - 2 * left;
                 if (scene == Scene::Over) status.At(2, 35.5f, 156, 12, 11, 5.5f);
-                else if (two) status.At(2, 19.6f, 156, 9, 8, 5);
-                else status.At(2, 22, 156, 11, 9.5f, 5);
+                else if (two) status.At(left, 19.6f, wide, 9, 8, 5);
+                else status.At(left, 22, wide, 11, 9.5f, 5);
                 status.Line(Words::Status(v, sides, now));
             }
-            Tiles(pool, sides, scene == Scene::Over ? As::Played : two ? As::Wide : As::Tall);
+            Tiles(v, pool, sides, scene == Scene::Over ? As::Played : two ? As::Wide : As::Tall);
 
             // before the first result there is only the map to come
             auto rest = scene == Scene::Between;
@@ -439,14 +347,14 @@ namespace OneFifteen {
             if (scene == Scene::Code) digits.At(0, 34, 160, 24, 32);
             else digits.At(5, 36, 150, 14, 14);
             digits.Text(scene == Scene::Asked ? "Waiting for approval" : scene == Scene::Connecting ? "Connecting" : v.code->size() == 6 ? v.code->substr(0, 3) + " " + v.code->substr(3) : *v.code);
-            where.On(scene == Scene::Code);
+            where.On(scene == Scene::Code); where.Text("Enter at " + v.host);
         }
 
         void Plain(const View& v, Scene scene) {
             if (scene == Scene::Other || scene == Scene::TooOld) status.At(5, 27, 150, 11, 11);
             else status.At(5, 30, 150, 12, 12);
             status.Text(scene == Scene::TooOld ? "Update One Fifteen" : scene == Scene::Other ? "Another game is in use" : scene == Scene::NoMatch ? "No match right now" : "Connecting");
-            if (scene == Scene::TooOld) { below.At(5, 46, 150, 8, 7); below.Text("bs.treyo.dev"); below.Color(Look::Ink); }
+            if (scene == Scene::TooOld) { below.At(5, 46, 150, 8, 7); below.Text(v.host); below.Color(Look::Ink); }
             if (scene != Scene::NoMatch) return;
             below.At(5, 61, 150, 6, 5.4f, 3.8f); below.Text(v.state->event ? v.state->event->name : ""); below.Color(Look::Muted);
 
@@ -476,7 +384,7 @@ namespace OneFifteen {
             return all;
         }
 
-        void Tiles(const Maps& maps, const Sides& sides, As kind) {
+        void Tiles(const View& v, const Maps& maps, const Sides& sides, As kind) {
             auto n = static_cast<int>(maps.size());
             auto wide = kind == As::Wide, tall = kind == As::Tall;
             auto columns = !wide ? std::max(1, n) : n <= 8 ? 4 : n <= 10 ? 5 : 6;
@@ -488,11 +396,12 @@ namespace OneFifteen {
                 if (i >= n) continue;
                 auto row = i / columns, inRow = std::min(columns, n - row * columns);
                 tiles[i]->Show(*maps[i], sides, kind, 80 - (w * inRow + gap * (inRow - 1)) / 2 + i % columns * (w + gap), y0 + row * (h + 2), w, h);
+                tiles[i]->Offer(v.Offers(maps[i]->id), v.Manage() && v.open.map == maps[i]->id);
             }
         }
     };
 
-    CentreScreen::CentreScreen(Group& on, std::function<void()> goIn, std::function<void()> takeOver, std::function<void()> back) : it(std::make_unique<Things>(on, std::move(goIn), std::move(takeOver), std::move(back))) {}
+    CentreScreen::CentreScreen(Group& on, IRoom& room) : it(std::make_unique<Things>(on, room)) {}
     CentreScreen::~CentreScreen() = default;
     void CentreScreen::Show(const View& v, int64_t now) { it->Show(v, now); }
 
@@ -504,59 +413,91 @@ namespace OneFifteen {
             Label team;
             Row<Face> faces;
             Row<Label> players;
-            Card(Group& g, float x) : x(x), ground(g, x, 31, 33.5f, 44, Look::Card, 1.6f), note(g, false), team(g, {x + 12, 34, 20, 7, 6.4f, 4}) {
+            Card(Group& g, float x) : x(x), ground(g), note(g, false), team(g) {
+                ground.Round(1.6f); ground.Color(Look::Card);
                 for (auto i = 0; i < 8; i++) { faces.push_back(std::make_unique<Face>(g)); players.push_back(std::make_unique<Label>(g)); }
             }
         };
+        Group& on;
+        IRoom& room;
         Group g;
         Box panel{g, 0, 0, 78, 80, Look::Panel, 4};
-        Label event{g, {5, 5, 68, 5, 5, 3.8f}, Align::Left, Look::Muted}, you{g, {5, 12.5f, 38, 11, 12, 5}};
+        Label event{g, {5, 5, 68, 5, 5, 3.8f}, Align::Left, Look::Muted}, you{g, {5, 12.5f, 37, 11, 12, 5}};
         Push notYou{g, "Not you?", 44, 13, 28, 10, false, [this] { Ask(true); }};
+        Group site{g};
+        Label siteName{site}, siteHost{site, Align::Left, Look::Muted};
+        Push siteButton;
         Group cards{g};
         std::array<Card, 2> both{Card(cards, 5), Card(cards, 39.5f)};
-        Group sure{g};
+        Group sure{on};
         Box dark{sure, 0, 0, 78, 80, Color{0, 0, 0, 0.5f}, 4}, rim{sure, 3, 31, 72, 46, Look::Edge, 3}, face{sure, 3.4f, 31.4f, 71.2f, 45.2f, Look::Raised, 2.6f};
         Label question{sure, {5, 35.5f, 68, 9, 9, 5}, Align::Center}, what{sure, {5, 46, 68, 6, 5.4f}, Align::Center, Look::Muted};
         Push keep{sure, "Keep", 9, 59, 28, 11, false, [this] { Ask(false); }};
         Push unlink;
+        std::unique_ptr<SiteList> list;
+        bool asking = false, canMove = false, known = false;
 
-        Things(Group& on, std::function<void()> gone) : g(on), unlink(sure, "Unlink", 41, 59, 28, 11, false, [this, gone = std::move(gone)] { Ask(false); gone(); }) {
+        Things(Group& on, IRoom& room) : on(on), room(room), g(on), siteButton(site, "Site", 44, 0, 28, 8.6f, false, [&room] { room.ShowSites(true); }),
+            unlink(sure, "Unlink", 41, 59, 28, 11, false, [this, &room] { Ask(false); room.Unlink(); }) {
             what.Text("Unlinks this game");
             Ask(false);
         }
-        void Ask(bool on) { sure.On(on); notYou.On(!on); }
+        void Ask(bool yes) { asking = yes; sure.On(yes); notYou.On(!yes && known); siteButton.On(!yes && canMove); siteHost.On(!yes); }
 
         void Show(const View& v) {
-            auto on = v.linked && !v.tooOld && v.state;
-            g.On(on);
-            if (!on) return Ask(false);
-            event.Text(v.state->event ? v.state->event->name : "");
+            known = v.linked && !v.tooOld && v.state;
+            canMove = !v.busy;
+            Ask(known && asking);
+            auto lists = v.open.sites && v.HasSites();
+            if (lists && !list) list = std::make_unique<SiteList>(on, room);
+            if (list) list->On(lists);
+            // before there is a player there is still the site, on a panel no higher than it needs
+            g.On(!lists && (known || v.HasSites()));
+            if (lists) return list->Show(v);
+            if (!known && !v.HasSites()) return;
+            panel.At(0, known ? 0 : 29, 78, known ? 80 : 22);
+            event.On(known); you.On(known);
+            auto sites = v.HasSites();
+            site.On(sites);
+            if (sites) {
+                site.At(0, known ? 25 : 35.7f);
+                auto named = v.site && v.site->name.find_first_not_of(" \t\r\n") != Text::npos;
+                siteName.On(named);
+                siteName.At(5, 0, 37, 4.6f, 5, 3.8f); siteName.Text(v.site ? v.site->name : "");
+                siteHost.At(5, named ? 4.8f : 2, 37, 4.4f, 4.2f, 3.6f); siteHost.Text(v.host);
+            }
+            auto match = known && v.Match() && v.Match()->teams.size() > 1;
+            cards.On(match);
+            if (!known) return;
+            event.Text(v.Event());
             you.Text(v.state->you.name);
             question.Text("Not " + v.state->you.name + "?");
-            auto match = v.Match() && v.Match()->teams.size() > 1;
-            cards.On(match);
             if (!match) return;
+            // lower where the site stands above them
+            float top = sites ? 37 : 31, first = top + (sites ? 12 : 14), head = top + (sites ? 2.4f : 3), space = sites ? 25 : 29;
             auto sides = SidesOf(*v.Match());
             for (auto c = 0; c < 2; c++) {
                 auto& card = both[c];
-                card.note.Show(sides[c], card.x + 3, 34, 7);
+                card.ground.At(card.x, top, 33.5f, 75 - top);
+                card.note.Show(sides[c], card.x + 3, head, 7);
+                card.team.At(card.x + 12, head, 20, 7, 6.4f, 4);
                 card.team.Text(sides[c].team.name); card.team.Color(sides[c].name);
                 auto& all = sides[c].team.players;
                 auto n = static_cast<int>(all.size());
-                auto high = std::min(7.4f, 29.f / std::clamp(n, 1, 8));
+                auto high = std::min(7.4f, space / static_cast<float>(std::clamp(n, 1, 8)));
                 for (auto i = 0; i < 8; i++) {
                     card.players[i]->On(i < n);
                     if (i >= n) { card.faces[i]->Off(); continue; }
                     float d = std::min(6.f, high - 0.6f), tall = 7 * high / 7.4f;
-                    card.faces[i]->Show(all[i].name, all[i].picture, card.x + 2.4f, 45 + i * high + (tall - d) / 2, d);
-                    card.players[i]->At(card.x + d + 3.8f, 45 + i * high, 28.4f - d, tall, std::max(3.6f, 6 * high / 7.4f), 3.6f);
+                    card.faces[i]->Show(all[i].name, all[i].picture, card.x + 2.4f, first + i * high + (tall - d) / 2, d);
+                    card.players[i]->At(card.x + d + 3.8f, first + i * high, 28.4f - d, tall, std::max(3.6f, 6 * high / 7.4f), 3.6f);
                     card.players[i]->Text(all[i].name);
                 }
             }
         }
     };
 
-    LeftScreen::LeftScreen(Group& on, std::function<void()> unlink) : it(std::make_unique<Things>(on, std::move(unlink))) {}
+    LeftScreen::LeftScreen(Group& on, IRoom& room) : it(std::make_unique<Things>(on, room)) {}
     LeftScreen::~LeftScreen() = default;
     void LeftScreen::Ask(bool on) { it->Ask(on); }
     void LeftScreen::Show(const View& v) { it->Show(v); }
@@ -576,12 +517,23 @@ namespace OneFifteen {
         Label title{g, {5, 5, 60, 7, 7}};
         Row<Line> rows;
 
-        explicit Things(Group& on) : g(on) {
+        Group& on;
+        IRoom& room;
+        std::unique_ptr<Organiser> organiser;
+
+        Things(Group& on, IRoom& room) : g(on), on(on), room(room) {
             title.Text("Maps");
             for (auto i = 0; i < Most; i++) rows.push_back(std::make_unique<Line>(g));
         }
 
         void Show(const View& v) {
+            auto runs = v.linked && !v.tooOld && v.Manage() && v.Match()->teams.size() > 1;
+            if (runs && !organiser) organiser = std::make_unique<Organiser>(on, room);
+            if (organiser) organiser->On(runs);
+            if (runs) {
+                g.On(false);
+                return organiser->Show(v);
+            }
             auto m = v.linked && !v.tooOld && v.Match() && v.Match()->teams.size() > 1 ? v.Match() : nullptr;
             Maps maps;
             if (m && std::any_of(m->maps.begin(), m->maps.end(), [](auto& x) { return x.order.has_value(); }))
@@ -640,7 +592,7 @@ namespace OneFifteen {
         }
     };
 
-    RightScreen::RightScreen(Group& on) : it(std::make_unique<Things>(on)) {}
+    RightScreen::RightScreen(Group& on, IRoom& room) : it(std::make_unique<Things>(on, room)) {}
     RightScreen::~RightScreen() = default;
     void RightScreen::Show(const View& v) { it->Show(v); }
 }

@@ -2,6 +2,7 @@
 // show the same. And the words and the choice of screen, checked without looking.
 //   screens                                              only the words
 //   screens <screens.json> <letters.json> <out folder>   every screen too
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <ctime>
@@ -21,6 +22,10 @@ static int bad = 0;
 static std::map<char32_t, float> letters;
 static std::filesystem::path covers;
 static std::vector<string> cut, wrong;
+/// Which of the things that can be pressed is pointed at, counted as they are drawn.
+static int touches = 0, pointed = 0;
+/// What can be pressed on the screen that was drawn last: what it says, and what it does.
+static std::vector<std::pair<string, std::function<void()>>> pressable;
 
 static string N(float v) {
     char s[32];
@@ -157,10 +162,24 @@ namespace OneFifteen {
 
     struct APush : Thing {
         string words;
-        bool main = false;
+        bool main = false, enabled = true;
+        std::function<void()> pressed;
         void Draw(string& to) override {
-            to += "<g transform=\"translate(" + N(x + w / 2) + " " + N(y + h / 2) + ") skewX(-10)\"><rect x=\"" + N(-w / 2) + "\" y=\"" + N(-h / 2) + "\" width=\"" + N(w) + "\" height=\"" + N(h) + "\" rx=\"1.5\" fill=\"" + (main ? "#0f62e6" : "#3c3c3c") +
-                "\"/><text y=\"1.66\" font-family=\"Teko\" font-weight=\"500\" font-size=\"5.2\" text-anchor=\"middle\" fill=\"#fff\">" + words + "</text></g>\n";
+            auto fs = Push::Size(words, w);
+            auto big = Words::Upper(Words::Clean(words, ::Has));
+            if (Label::Width(big, fs) > w - 4) wrong.push_back("a button's words are too long: " + words);
+            if (enabled) pressable.emplace_back(words, pressed);
+            to += string("<g opacity=\"") + (enabled ? "1" : "0.4") + "\" transform=\"translate(" + N(x + w / 2) + " " + N(y + h / 2) + ") skewX(-10)\"><rect x=\"" + N(-w / 2) + "\" y=\"" + N(-h / 2) + "\" width=\"" + N(w) + "\" height=\"" + N(h) + "\" rx=\"1.5\" fill=\"" + (main ? "#0f62e6" : "#3c3c3c") +
+                "\"/><text y=\"" + N(fs * 0.32f) + "\" font-family=\"Teko, Noto Sans CJK JP\" font-weight=\"500\" font-size=\"" + N(fs) + "\" text-anchor=\"middle\" fill=\"#fff\">" + Escape(big) + "</text></g>\n";
+        }
+    };
+
+    struct ATouch : Thing {
+        float round = 0;
+        std::function<void()> pressed;
+        void Draw(string& to) override {
+            pressable.emplace_back("(a row or tile)", pressed);
+            if (++touches == pointed) to += "<rect x=\"" + N(x) + "\" y=\"" + N(y) + "\" width=\"" + N(w) + "\" height=\"" + N(h) + "\" rx=\"" + N(round) + "\" fill=\"#fff\" opacity=\"0.14\"/>\n";
         }
     };
 
@@ -184,7 +203,13 @@ namespace OneFifteen {
         b.art = string("Game/art/") + name + ".png"; b.upsideDown = upsideDown;
     }
     void Cover::Show(const Core::Text& hash, bool dark) { auto& b = Thing::As<ABox>(*this); b.cover = true; b.hash = hash; b.dark = dark; }
-    void Photo::Show(const MaybeText& id) { auto& b = Thing::As<ABox>(*this); b.photo = true; b.hash = id.value_or(""); }
+    bool Photo::Show(const MaybeText& id) {
+        auto& b = Thing::As<ABox>(*this);
+        b.photo = true; b.hash = id.value_or("");
+        auto there = !b.hash.empty() && std::filesystem::is_regular_file(covers / "../pictures" / b.hash);
+        On(there);
+        return there;
+    }
 
     Label::Label(Group& g, Place p, Align side, OneFifteen::Color c) : Piece(In(g, ALabel())) {
         auto& l = Thing::As<ALabel>(*this);
@@ -212,30 +237,109 @@ namespace OneFifteen {
         return w * size;
     }
 
-    Push::Push(Group& g, const char* words, float x, float y, float w, float h, bool main, std::function<void()>) : Piece(In(g, APush())) {
+    Push::Push(Group& g, const Core::Text& words, float x, float y, float w, float h, bool main, std::function<void()> pressed) : Piece(In(g, APush())) {
         auto& p = Thing::As<APush>(*this);
-        for (auto c = words; *c; c++) p.words += static_cast<char>(std::toupper(*c));
-        p.main = main;
-        Put(x, y, w, h);
+        p.main = main; p.pressed = std::move(pressed);
+        Text(words);
+        At(x, y, w, h);
+    }
+    void Push::At(float x, float y, float w, float h) { Put(x, y, w, h); }
+    void Push::Text(const Core::Text& s) { Thing::As<APush>(*this).words = s; }
+    void Push::Enabled(bool on) { Thing::As<APush>(*this).enabled = on; }
+
+    Touch::Touch(Group& g, float round, std::function<void()> pressed) : Piece(In(g, ATouch())) {
+        auto& t = Thing::As<ATouch>(*this);
+        t.round = round; t.pressed = std::move(pressed);
     }
 }
+
+/// Writes down what was pressed.
+struct Pressed : IRoom {
+    string did;
+    void Back() override { did = "Back"; }
+    void GoIn() override { did = "GoIn"; }
+    void Take() override { did = "Take"; }
+    void Unlink() override { did = "Unlink"; }
+    void Home() override { did = "Home"; }
+    void Tournament(Text id) override { did = "Tournament " + id; }
+    void Match(Text id) override { did = "Match " + id; }
+    void Scroll(int first) override { did = "Scroll " + std::to_string(first); }
+    void Watch() override { did = "Watch"; }
+    void Sound() override { did = "Sound"; }
+    void Choose(Text map) override { did = "Choose " + map; }
+    void Press(Can what) override { did = "Press " + what.action + (what.mapId ? " " + *what.mapId : "") + (what.runId ? " " + *what.runId : ""); }
+    void Yes() override { did = "Yes"; }
+    void No() override { did = "No"; }
+    void ShowSites(bool on) override { did = on ? "ShowSites" : "HideSites"; }
+    void ScrollSites(int first) override { did = "ScrollSites " + std::to_string(first); }
+    void Use(Text host) override { did = "Use " + host; }
+    void AskRemove(Text host) override { did = "AskRemove " + host; }
+    void Remove() override { did = "Remove"; }
+    void StartTyping() override { did = "StartTyping"; }
+    void Type(Text what) override { did = "Type " + what; }
+    void Erase() override { did = "Erase"; }
+    void Typed() override { did = "Typed"; }
+    void Trust() override { did = "Trust"; }
+};
+static Pressed room;
 
 static string ReadFile(const std::filesystem::path& p) {
     std::ifstream f(p, std::ios::binary);
     if (!f) { std::printf("cannot read %s\n", p.c_str()); std::exit(1); }
     return {std::istreambuf_iterator<char>(f), {}};
 }
-static View ReadView(const rapidjson::Value& v) {
+static string Json(const rapidjson::Value& v) {
+    rapidjson::StringBuffer b;
+    rapidjson::Writer<rapidjson::StringBuffer> w(b);
+    v.Accept(w);
+    return b.GetString();
+}
+static At ReadAt(Read r) { return {r["page"].Text(), r["id"].Text()}; }
+static Can ReadCan(Read r) { return {r["action"].Text(), r["label"].Text(), r["mapId"].OptText(), r["runId"].OptText(), r["sure"].OptText()}; }
+/// `watch`: where what is watched stays while the view is shown.
+static View ReadView(const rapidjson::Value& v, std::optional<WatchNow>& watch) {
     Read r(&v);
     View to{.linked = r["linked"].Yes(), .connected = r["connected"].Yes(), .steppedOut = r["steppedOut"].Yes(),
         .tooOld = r["tooOld"].OptText(), .code = r["code"].OptText(), .askedBy = r["askedBy"].OptText(), .news = r["news"].OptText()};
-    if (auto s = v.FindMember("state"); s != v.MemberEnd() && s->value.IsObject()) {
-        rapidjson::StringBuffer b;
-        rapidjson::Writer<rapidjson::StringBuffer> w(b);
-        s->value.Accept(w);
-        to.state = ServerMessage::From("{\"type\":\"state\"," + string(b.GetString() + 1))->state;
+    // through the reader of what the server says, so that this is tried too
+    auto sent = [&](const char* key) { auto s = v.FindMember(key); return s != v.MemberEnd() && s->value.IsObject() ? Json(s->value) : string(); };
+    if (auto s = sent("state"); !s.empty()) to.state = ServerMessage::From("{\"type\":\"state\"," + s.substr(1))->state;
+    if (auto s = sent("page"); !s.empty()) to.page = ServerMessage::From("{\"type\":\"page\",\"at\":{\"page\":\"home\"},\"page\":" + s + "}")->page;
+    if (auto s = r["site"]) to.site = Site{s["name"].Text(), s["can"].Texts()};
+    if (auto h = r["host"].OptText()) to.host = *h;
+    to.sites = r["sites"].Texts();
+    to.removing = r["removing"].Text();
+    to.busy = r["busy"].Yes(); to.sound = r["sound"].Yes(); to.acting = r["acting"].Yes();
+    to.actError = r["actError"].OptText();
+    auto o = r["open"];
+    o["path"].Each([&](Read s) { to.open.path.push_back({ReadAt(s["at"]), s["first"].Int()}); });
+    to.open.watching = o["watching"].Yes(); to.open.sites = o["sites"].Yes(); to.open.firstSite = o["firstSite"].Int();
+    to.open.map = o["map"].OptText(); to.open.remove = o["remove"].OptText(); to.open.typed = o["typed"].OptText(); to.open.trust = o["trust"].OptText(); to.open.note = o["note"].OptText();
+    if (auto c = o["sure"]) to.open.sure = ReadCan(c);
+    watch.reset();
+    if (auto w = r["watch"]) {
+        watch.emplace();
+        watch->status = w["status"].Text();
+        watch->runId = w["runId"].Text();
+        // its map is one of the match's, as in the game
+        if (to.page && to.page->match) if (auto m = to.page->match->MapOf(w["map"]["id"].Text())) watch->map = *m;
+        w["players"].Each([&](Read p) {
+            watch->players.push_back({{p["id"].Text(), p["name"].Text()}, p["teamId"].Text(), p["playing"].Yes(), p["waiting"].Yes(), p["failed"].Yes(), p["accuracy"].Number(), p["misses"].Int(), p["combo"].Int(), p["score"].Int()});
+        });
+        to.watch = &*watch;
     }
     return to;
+}
+/// What each word on a button does, wherever it stands. "*": what was pressed has more to say, and `Press` is an organiser's own word.
+static bool Does(const string& word, const string& did) {
+    static const std::map<string, std::vector<string>> all{
+        {"Back", {"Back", "HideSites"}}, {"Matches", {"Home"}}, {"Watch", {"Watch"}}, {"Use this game", {"Take"}}, {"Go back in", {"GoIn"}}, {"Site", {"ShowSites"}}, {"Unlink", {"Unlink"}}, {"Not you?", {""}}, {"Keep", {""}},
+        {"Sound on", {"Sound"}}, {"Sound off", {"Sound"}}, {"Yes", {"Yes"}}, {"No", {"No"}}, {"Delete", {"Erase"}}, {"Add", {"Typed", "Trust", "StartTyping"}}, {"Remove", {"Remove", "AskRemove *"}},
+        {"Up", {"Scroll *", "ScrollSites *"}}, {"Down", {"Scroll *", "ScrollSites *"}}, {"(a row or tile)", {"Match *", "Tournament *", "Choose *", "Use *"}}};
+    if (word.size() == 1) return did == "Type " + word;
+    auto a = all.find(word);
+    if (a == all.end()) return did.starts_with("Press ");
+    return std::any_of(a->second.begin(), a->second.end(), [&](auto& d) { return d.ends_with('*') ? did.starts_with(d.substr(0, d.size() - 1)) && did.size() >= d.size() : did == d; });
 }
 static void Draw(const char* screens, const char* sizes, const std::filesystem::path& to) {
     rapidjson::Document d, l;
@@ -246,23 +350,31 @@ static void Draw(const char* screens, const char* sizes, const std::filesystem::
     // one set of screens for all of them, as in the game: what one leaves behind shows up in the next
     Group all(nullptr, 0, 0), mid(all, 142, 0), l1(all, 22), r1(all, 302), left(l1, 59, 10), right(r1, 2.5f, 10);
     Thing::As<AGroup>(left).scale = Thing::As<AGroup>(right).scale = 0.75f;
-    auto no = [] {};
-    CentreScreen centre(mid, no, no, no);
-    LeftScreen ls(left, no);
-    RightScreen rs(right);
-    auto n = 0;
+    CentreScreen centre(mid, room);
+    LeftScreen ls(left, room);
+    RightScreen rs(right, room);
+    auto n = 0, presses = 0;
+    std::optional<WatchNow> watch;
     for (auto& s : d.GetArray()) {
-        auto v = ReadView(s["view"]);
+        auto v = ReadView(s["view"], watch);
         centre.Show(v, time(nullptr) * 1000LL); ls.Show(v); rs.Show(v); ls.Ask(s["sure"].GetBool());
         string svg = "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"77 -3 290 86\" width=\"1740\" height=\"516\"><rect x=\"77\" y=\"-3\" width=\"290\" height=\"86\" fill=\"#000\"/>\n";
+        touches = 0; pointed = Read(&s)["pointed"].Int();
+        pressable.clear();
         Thing::As<AGroup>(all).Draw(svg);
+        for (auto& [word, press] : pressable) {
+            room.did.clear();
+            press();
+            presses++;
+            if (!Does(word, room.did)) wrong.push_back("\"" + word + "\" did \"" + room.did + "\"");
+        }
         char number[8];
         std::snprintf(number, sizeof number, "%02d-", ++n);
         std::ofstream(to / (string(number) + s["name"].GetString() + ".svg"), std::ios::binary) << svg << "</svg>";
         for (auto& c : wrong) { bad++; std::printf("%s: %s\n", s["name"].GetString(), c.c_str()); }
         cut.clear(); wrong.clear();
     }
-    std::printf("%d screens, %d wrong\n", n, bad);
+    std::printf("%d screens, %d things pressed, %d wrong\n", n, presses, bad);
 }
 
 // ------------------------------------------------------------ the words
@@ -335,6 +447,53 @@ static void Check() {
     active = false; next(); Is(v.Scene(), Scene::Other, "another game");
     v.tooOld = "x"; Is(v.Scene(), Scene::TooOld, "too old");
     Is(View{.code = "ABC123"}.Scene(), Scene::Code, "a code"); Is(View{.code = "ABC123", .askedBy = "x"}.Scene(), Scene::Asked, "asked"); Is(View().Scene(), Scene::Connecting, "nothing yet");
+    // looking around: another match on the same screens, nothing of the player's own in it
+    active = true; next();
+    auto mine = std::make_shared<State>();
+    mine->active = true; mine->you.id = "me"; mine->you.teamId = "A"; mine->you.name = "Me"; mine->event = Named{"e", "Cup"};
+    Tournament cup; cup.id = "e"; cup.name = "Cup";
+    Match theirs;
+    theirs.id = "n"; theirs.state = "PICKBAN"; theirs.teams = m.teams; theirs.turn = Turn{"", "", "7"};
+    theirs.maps.resize(1);
+    theirs.maps[0].id = "7"; theirs.maps[0].name = "Seventh"; theirs.maps[0].status = "picked"; theirs.maps[0].teamId = "A"; theirs.maps[0].order = 1;
+    Site can{"x", {"look", "watch", "manage"}};
+    auto off = [&](const char* at, std::optional<Page> page) {
+        View w{.linked = true, .connected = true, .state = mine};
+        w.site = can; w.sites = {Sites::Ours};
+        w.open.path = {{{at, "n"}}};
+        if (page) w.page = std::make_shared<Page>(*page);
+        return w;
+    };
+    auto of = [](const char* what) { Page p; p.page = what; return p; };
+    View here{.linked = true, .connected = true, .state = mine};
+    here.site = can;
+    Yes(here.CanLook(), "looking around"); here.busy = true; Yes(!here.CanLook(), "not with a run on"); here.busy = false;
+    here.site.reset(); Yes(!here.CanLook(), "an old server"); Yes(!here.HasSites(), "an old server, only ours"); here.sites = {Sites::Ours, "example.org"}; Yes(here.HasSites(), "an old server and another site");
+    Is(off("home", {}).Scene(), Scene::Opening, "on its way"); Is(off("home", of("home")).Scene(), Scene::Home, "home");
+    auto t1 = of("tournament");
+    Is(off("tournament", t1).Scene(), Scene::Gone, "one that is gone"); t1.tournament = cup; Is(off("tournament", t1).Scene(), Scene::Tournament, "a tournament");
+    Is(off("match", of("match")).Scene(), Scene::Gone, "a match that is gone");
+    auto p1 = of("match");
+    p1.match = theirs;
+    auto there = [&] { return off("match", p1); };
+    Is(there().Scene(), Scene::Between, "another match"); Is(there().You(), "", "nobody is you there"); Yes(!there().Manage(), "no buttons, nothing to run");
+    p1.manage.emplace(); Is(there().Scene(), Scene::Pool, "organisers have the maps");
+    { auto w = there(); auto sides = SidesOf(*w.Match()); Is(Words::Status(w, sides, now).Whole(), "Next: Seventh", "and the next one's name"); w.site.reset(); Yes(!w.Manage(), "not without the site saying so"); }
+    auto with = [&](const char* phase) { p1.run.emplace(); p1.run->mapId = "7"; p1.run->phase = phase; return there(); };
+    Is(with("loading").Scene(), Scene::Run, "their run"); Yes(!there().CanWatch(), "nothing to watch yet");
+    auto w = with("playing");
+    Yes(w.CanWatch(), "watching"); w.busy = true; Yes(!w.CanWatch(), "not with a run of ours on"); w.busy = false;
+    Yes(w.Same(w), "the same"); { auto o = w; o.open.map = "7"; Yes(!w.Same(o), "a map chosen is something new"); o = w; o.site->can.pop_back(); Yes(!w.Same(o), "so is another site"); WatchNow n; o = w; o.watch = &n; Yes(!o.Same(o), "watching never stands still"); }
+    w.open.watching = true; Is(w.Scene(), Scene::Watching, "watched"); w.open.typed = "x"; Is(w.Scene(), Scene::Typing, "typing"); w.open.trust = "x"; Is(w.Scene(), Scene::Trust, "the question");
+    Is(with("done").Scene(), Scene::Pool, "a run that is over");
+    Color tint;
+    auto card = [](const char* state, bool live = false, std::optional<int64_t> at = {}) { Card c; c.id = "c"; c.state = state; c.live = live; c.scheduledAt = at; return c; };
+    Is(Words::When(card("PICKBAN", true), now, tint), "Live", "live"); Is(Words::When(card("PICKBAN"), now, tint), "Now", "going on"); Is(Words::When(card("COMPLETE"), now, tint), "Over", "over");
+    Is(Words::When(card("SETUP"), now, tint), "Not started", "no time"); Is(Words::When(card("SETUP", false, On(3, 19, 30)), now, tint), "Jan 3, 7:30 PM", "its time");
+    cup.live = 2; cup.matches = 12; Is(Words::Matches(cup, tint), "2 live", "live ones"); cup.live = 0; cup.matches = 1; Is(Words::Matches(cup, tint), "1 match", "one"); cup.matches = 0; Is(Words::Matches(cup, tint), "No matches", "none");
+    Run some; some.players = {p("a", "ready"), p("b", "loaded", false, true), p("c", "loading")}; Is(Words::Ready(some), "1 of 2 ready", "how many");
+    Is(Words::Upper("Žofie œ é ß 音 я"), "ŽOFIE Œ É ß 音 Я", "capitals");
+
     Is(Color::Hex("#7a0019").Hex(), "#7a0019", "a colour"); Is(Color::Hex("nonsense").Hex(), "#878787", "no colour");
     Yes(Look::Alike(Color::Hex("#123bff"), Color::Hex("#1a40f0")), "two blues"); Yes(!Look::Alike(Color::Hex("#7a0019"), Color::Hex("#e8e8e8")), "maroon and white");
 }

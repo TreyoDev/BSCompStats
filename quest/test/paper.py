@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
 """Whether both mods show the same: draws every screen of gametest/screens.py with the Quest mod's screens and compares it with what the PC mod's
 draw. Run after "build.sh core" and ../pc/paper.sh:  test/paper.py [folder pc/paper.sh wrote to]"""
-import os, re, subprocess, sys
+import os, re, subprocess, sys, time
 
 here = os.path.dirname(os.path.abspath(__file__))
 build = os.path.join(here, '../../build')
 pc = sys.argv[1] if len(sys.argv) > 1 else build + '/paper'
 ours = build + '/quest/paper'
+began = time.time() - 1
 subprocess.run([build + '/quest/pc/screens', build + '/screens/screens.json', pc + '/letters.json', ours], check=True)
 
 number = re.compile(r'-?\d+(?:\.\d+)?')
@@ -16,7 +17,8 @@ def parts(folder, name):
     return number.sub('#', s).split('\n'), [[float(n) for n in number.findall(l)] for l in s.split('\n')]
 
 names = sorted(n for n in os.listdir(pc) if n.endswith('.svg'))
-bad = names != sorted(n for n in os.listdir(ours) if n.endswith('.svg'))
+# (what an earlier run left there does not count)
+bad = names != sorted(n for n in os.listdir(ours) if n.endswith('.svg') and os.path.getmtime(ours + '/' + n) >= began)
 if bad: print('not the same screens')
 for name in names:
     if not os.path.exists(ours + '/' + name): continue

@@ -52,11 +52,11 @@ namespace OneFifteen {
         return {std::move(t), Color::Hex(y.teamColor.value_or("")), true};
     }
 
-    Sides SidesOf(const Match& m) {
-        auto a = Color::Hex(m.teams[0].color), b = Color::Hex(m.teams[1].color);
-        if (Look::Alike(a, b)) b = Color::Hex(m.teams[1].color2);
+    Sides SidesOf(const std::vector<Team>& two) {
+        auto a = Color::Hex(two[0].color), b = Color::Hex(two[1].color);
+        if (Look::Alike(a, b)) b = Color::Hex(two[1].color2);
         if (Look::Alike(a, b)) b = Color::Hex(a.Light() > 0.6f ? "#4db8ff" : "#f5f5f5");
-        return {Side(m.teams[0], a, true), Side(m.teams[1], b, false)};
+        return {Side(two[0], a, true), Side(two[1], b, false)};
     }
     const Side* Of(const Sides& sides, const MaybeText& team) {
         for (auto& s : sides) if (team && s.team.id == *team) return &s;
@@ -65,19 +65,58 @@ namespace OneFifteen {
 
     // ------------------------------------------------------------ which screen
 
+    const Match* View::Match() const {
+        if (Away()) return page && page->match ? &*page->match : nullptr;
+        return state && state->match ? &*state->match : nullptr;
+    }
+    const Run* View::Run() const {
+        if (!Away()) return state && state->run ? &*state->run : nullptr;
+        return page && page->match && page->run && page->run->phase != "done" && page->run->phase != "stopped" ? &*page->run : nullptr;
+    }
+    Text View::Event() const {
+        if (Away()) return page && page->tournament ? page->tournament->name : Text();
+        return state && state->event ? state->event->name : Text();
+    }
+    bool View::Offers(const Text& map) const {
+        auto m = Manage();
+        return m && std::any_of(m->can.begin(), m->can.end(), [&](auto& c) { return c.mapId == map; });
+    }
+
     Scene View::Scene() const {
+        if (open.trust) return Scene::Trust;
+        if (open.typed) return Scene::Typing;
+        auto s = Story();
+        // an organiser needs the maps to press
+        return s == Scene::Between && Manage() ? Scene::Pool : s;
+    }
+
+    Scene View::Story() const {
         using enum OneFifteen::Scene;
         if (tooOld) return TooOld;
         if (!linked) return askedBy ? Asked : code ? Code : Connecting;
-        if (!state) return Connecting;
-        if (!state->active) return Other;
+        if (Away()) {
+            if (!page) return Opening;
+            if (page->page == "home") return Home;
+            if (page->page == "tournament" && page->tournament) return Tournament;
+            if (!page->match || page->match->teams.size() < 2) return Gone;
+            if (open.watching) return Watching;
+        } else {
+            if (!state) return Connecting;
+            if (!state->active) return Other;
+        }
         auto m = Match();
         if (!m || m->teams.size() < 2) return NoMatch;
-        if (Now()) return steppedOut ? Out : Run;
+        if (Now()) return steppedOut && !Away() ? Out : Run;
         if (m->state == "COMPLETE") return Over;
         if (Map(news)) return Between;
         if (m->state == "SETUP" || (m->turn && !Map(m->turn->waitingForMapId))) return Pool;
         return Last() || Next() ? Between : Pool;
+    }
+
+    bool View::Same(const View& v) const {
+        auto site_ = site.has_value() == v.site.has_value() && (!site || (site->name == v.site->name && site->can == v.site->can));
+        return !watch && !v.watch && site_ && linked == v.linked && connected == v.connected && steppedOut == v.steppedOut && tooOld == v.tooOld && code == v.code && askedBy == v.askedBy && news == v.news && state == v.state &&
+            host == v.host && sites == v.sites && removing == v.removing && busy == v.busy && open == v.open && page == v.page && sound == v.sound && acting == v.acting && actError == v.actError;
     }
 
     const MatchMap* View::Last() const {
@@ -143,15 +182,16 @@ namespace OneFifteen {
 
     Line Words::Status(const View& v, const Sides& sides, int64_t now) {
         auto& m = *v.Match();
-        switch (v.Scene()) {
+        switch (v.Story()) {
             case Scene::Out: return {nullptr, "Waiting for you"};
-            case Scene::Run: return {nullptr, Waiting(*v.state->run, v.state->you.id)};
+            case Scene::Run: return {nullptr, Waiting(*v.Run(), v.You())};
             case Scene::Over:
                 if (auto w = Of(sides, m.winnerId)) return {w, "won the match"};
                 return {nullptr, "Match over"};
             case Scene::Between: {
                 auto last = v.Last();
-                if (!last) return {nullptr, "Next"};
+                // where only the pool is on screen, the map has to be named
+                if (!last) return {nullptr, v.Scene() == Scene::Pool && v.Next() ? "Next: " + v.Next()->name : "Next"};
                 auto which = "map " + (last->order ? std::to_string(*last->order) : "");
                 if (auto won = Of(sides, last->winnerId)) return {won, "won " + which};
                 return {nullptr, "M" + which.substr(1) + " drawn"};
@@ -161,6 +201,25 @@ namespace OneFifteen {
                 if (auto t = m.turn ? Of(sides, m.turn->teamId) : nullptr) return {t, Step(*m.turn)};
                 return {};
         }
+    }
+
+    Text Words::When(const Card& c, int64_t now, Color& tint) {
+        tint = c.live ? Look::Good : c.state == "COMPLETE" ? Look::Muted : Look::Ink;
+        if (c.live) return "Live";
+        if (c.state == "COMPLETE") return "Over";
+        if (c.state != "SETUP") return "Now";
+        return c.scheduledAt ? Time(*c.scheduledAt, now) : "Not started";
+    }
+    Text Words::Matches(const Tournament& t, Color& tint) {
+        tint = t.live > 0 ? Look::Good : Look::Muted;
+        if (t.live > 0) return std::to_string(t.live) + " live";
+        return t.matches == 0 ? "No matches" : t.matches == 1 ? "1 match" : std::to_string(t.matches) + " matches";
+    }
+    Text Words::Ready(const Run& run) {
+        auto all = 0, ready = 0;
+        Color c;
+        for (auto& p : run.players) if (!p.waived.value_or(false)) { all++; ready += Player(p, c) == "Ready"; }
+        return std::to_string(ready) + " of " + std::to_string(all) + " ready";
     }
 
     Text Words::Waiting(const Run& run, const Text& you) {
@@ -225,6 +284,7 @@ namespace OneFifteen {
     static void Put(Text& to, char32_t c) {
         if (c < 0x80) to += static_cast<char>(c);
         else if (c < 0x800) { to += static_cast<char>(0xC0 | c >> 6); to += static_cast<char>(0x80 | (c & 0x3F)); }
+        else if (c >= 0x10000) { to += static_cast<char>(0xF0 | c >> 18); to += static_cast<char>(0x80 | (c >> 12 & 0x3F)); to += static_cast<char>(0x80 | (c >> 6 & 0x3F)); to += static_cast<char>(0x80 | (c & 0x3F)); }
         else { to += static_cast<char>(0xE0 | c >> 12); to += static_cast<char>(0x80 | (c >> 6 & 0x3F)); to += static_cast<char>(0x80 | (c & 0x3F)); }
     }
 
@@ -255,5 +315,16 @@ namespace OneFifteen {
             if ((c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z') || (c >= 0xC0 && !(c >= 0x2000 && c < 0x3040))) { Put(one, c); break; }
         }
         return one;
+    }
+    Text Words::Upper(const Text& s) {
+        Text t;
+        for (auto c : Letters(s)) {
+            auto odd = (c >= 0x100 && c <= 0x137 && c != 0x131) || (c >= 0x14A && c <= 0x177), even = (c >= 0x139 && c <= 0x148) || (c >= 0x179 && c <= 0x17E);
+            if ((c >= 'a' && c <= 'z') || (c >= 0xE0 && c <= 0xFE && c != 0xF7) || (c >= 0x3B1 && c <= 0x3C9 && c != 0x3C2) || (c >= 0x430 && c <= 0x44F)) c -= 32;
+            else if (c >= 0x450 && c <= 0x45F) c -= 80;
+            else if ((odd && c % 2 == 1) || (even && c % 2 == 0)) c--;
+            Put(t, c);
+        }
+        return t;
     }
 }

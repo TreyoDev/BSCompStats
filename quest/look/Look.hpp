@@ -2,11 +2,12 @@
 #include <functional>
 #include <memory>
 
-#include "../core/Messages.hpp"
+#include "../core/Around.hpp"
+#include "../core/Watch.hpp"
 
 namespace OneFifteen {
     // What the screens say and in which colour, worked out from the state alone, the same as pc/Game/Look.cs. Nothing of the game in here:
-    // test/paper.sh draws the screens without it, and compares them with the PC mod's.
+    // test/Paper.cpp draws the screens without it, and compares them with the PC mod's.
     using Core::MaybeText, Core::Text;
 
     struct Color {
@@ -38,7 +39,8 @@ namespace OneFifteen {
         static Side Alone(const Core::You& y);
     };
     using Sides = std::vector<Side>;
-    Sides SidesOf(const Core::Match& m);
+    Sides SidesOf(const std::vector<Core::Team>& two);
+    inline Sides SidesOf(const Core::Match& m) { return SidesOf(m.teams); }
     /// Null when it is neither of them.
     const Side* Of(const Sides& sides, const MaybeText& team);
 
@@ -49,7 +51,8 @@ namespace OneFifteen {
         Text Whole() const { return who ? who->team.name + " " + text : text; }
     };
 
-    enum class Scene { Code, Asked, Connecting, TooOld, Other, NoMatch, Out, Run, Pool, Between, Over };
+    /// What the centre screen shows. From Out on it is a match, the player's own or the one that is open.
+    enum class Scene { Code, Asked, Connecting, TooOld, Other, NoMatch, Typing, Trust, Opening, Gone, Home, Tournament, Watching, Out, Run, Pool, Between, Over };
 
     /// Everything the screens show. Made from the session, or by a test.
     struct View {
@@ -59,12 +62,49 @@ namespace OneFifteen {
         MaybeText news;
         std::shared_ptr<const Core::State> state;
 
-        bool operator==(const View&) const = default;
-        const Core::Match* Match() const { return state && state->match ? &*state->match : nullptr; }
+        // ---- since 3
+        /// The site in use, what it says of itself (none: an older server), and all there are.
+        Text host = Core::Sites::Ours;
+        std::optional<Core::Site> site;
+        std::vector<Text> sites;
+        /// The site that is being forgotten. Empty: none.
+        Text removing;
+        /// A run of ours is on: nothing else opens.
+        bool busy = false;
+        Core::Open open;
+        std::shared_ptr<const Core::Page> page;
+        /// The watcher's own. It goes on changing, so it is good for one showing and no longer.
+        const Core::WatchNow* watch = nullptr;
+        bool sound = false, acting = false;
+        MaybeText actError;
+
+        /// Whether it would all look the same. Never while something is watched.
+        bool Same(const View& v) const;
+        bool Has(std::string_view what) const { return site && site->Can(what); }
+        /// Older servers get the screens they know: nothing about sites, unless there is more than ours.
+        bool HasSites() const { return site || host != Core::Sites::Ours || sites.size() > 1; }
+        /// Something else than the player's own match is open.
+        bool Away() const { return !open.path.empty(); }
+        /// What an organiser may press in the match that is open.
+        const Core::Manage* Manage() const { return Away() && page && page->match && page->manage && Has("manage") ? &*page->manage : nullptr; }
+        bool Offers(const Text& map) const;
+        bool CanLook() const { return linked && !tooOld && Has("look") && !busy && !Away(); }
+        bool CanWatch() const { return Away() && page && page->match && Has("watch") && !busy && page->run && page->run->phase == "playing"; }
+
+        /// The match that is open as if it were the player's own, so that the same screens show it.
+        const Core::Match* Match() const;
+        const Core::Run* Run() const;
+        Text Event() const;
+        /// The player and their team, in their own match only.
+        Text You() const { return !Away() && state ? state->you.id : Text(); }
+        MaybeText Mine() const { return !Away() && state ? state->you.teamId : MaybeText(); }
+
         OneFifteen::Scene Scene() const;
+        /// What is going on.
+        OneFifteen::Scene Story() const;
         const Core::MatchMap* Map(const MaybeText& id) const { return Match() ? Match()->MapOf(id) : nullptr; }
         /// The map of the run that is on.
-        const Core::MatchMap* Now() const { return state && state->run ? Map(state->run->mapId) : nullptr; }
+        const Core::MatchMap* Now() const { return Run() ? Map(Run()->mapId) : nullptr; }
         const Core::MatchMap* Last() const;
         const Core::MatchMap* Next() const;
     };
@@ -89,6 +129,11 @@ namespace OneFifteen {
         Text Percent(double accuracy, const char* sign = "%");
         Line Status(const View& v, const Sides& sides, int64_t now);
         inline Text Step(const Core::Turn& t) { return t.action == "BAN" ? "to ban" : "to pick"; }
+        /// What stands before a match in a list.
+        Text When(const Core::Card& c, int64_t now, Color& tint);
+        Text Matches(const Core::Tournament& t, Color& tint);
+        /// How many of those who are waited for are ready.
+        Text Ready(const Core::Run& run);
         Text Waiting(const Core::Run& run, const Text& you);
         Text Player(const Core::RunPlayer& p, Color& c);
         /// What became of a map: "Maroon won". `alone`: "Won", where the name does not fit.
@@ -98,7 +143,22 @@ namespace OneFifteen {
         Text Clean(const Text& s, const std::function<bool(char16_t)>& has);
         /// What stands for someone without a picture: the first letter or number of their name. Nothing when it has none.
         Text Initial(const Text& name, const std::function<bool(char16_t)>& has);
+        /// In capitals, as the game's buttons show it.
+        Text Upper(const Text& s);
         /// The letters of UTF-8, one after the other. Whatever is not UTF-8 comes as U+FFFD.
         std::u32string Letters(std::string_view s);
     }
+
+    /// Everything that can be pressed in the room.
+    struct IRoom {
+        virtual ~IRoom() = default;
+        // texts and the like are copies: a press changes what the screens hold
+        virtual void Back() = 0;
+        virtual void GoIn() = 0; virtual void Take() = 0; virtual void Unlink() = 0;
+        virtual void Home() = 0; virtual void Tournament(Text id) = 0; virtual void Match(Text id) = 0; virtual void Scroll(int first) = 0;
+        virtual void Watch() = 0; virtual void Sound() = 0;
+        virtual void Choose(Text map) = 0; virtual void Press(Core::Can what) = 0; virtual void Yes() = 0; virtual void No() = 0;
+        virtual void ShowSites(bool on) = 0; virtual void ScrollSites(int first) = 0; virtual void Use(Text host) = 0; virtual void AskRemove(Text host) = 0; virtual void Remove() = 0;
+        virtual void StartTyping() = 0; virtual void Type(Text what) = 0; virtual void Erase() = 0; virtual void Typed() = 0; virtual void Trust() = 0;
+    };
 }

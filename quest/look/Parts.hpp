@@ -1,4 +1,6 @@
 #pragma once
+#include <algorithm>
+
 #include "Look.hpp"
 
 namespace OneFifteen {
@@ -61,7 +63,8 @@ namespace OneFifteen {
     class Photo : public Box {
     public:
         explicit Photo(Group& g) : Box(g) {}
-        void Show(const MaybeText& id);
+        /// Whether it is there.
+        bool Show(const MaybeText& id);
     };
 
     enum class Align { Left, Center, Right };
@@ -84,9 +87,20 @@ namespace OneFifteen {
         static float Width(const Core::Text& s, float size);
     };
 
-    /// The game's own button, slanted and in capitals: the only thing here that can be pressed.
+    /// The game's own button, slanted and in capitals. Words too long for it are made smaller.
     class Push : public Piece {
     public:
-        Push(Group& g, const char* words, float x, float y, float w, float h, bool main, std::function<void()> pressed);
+        Push(Group& g, const Core::Text& words, float x, float y, float w, float h, bool main, std::function<void()> pressed);
+        void At(float x, float y, float w, float h);
+        void Text(const Core::Text& s);
+        void Enabled(bool on);
+        static float Size(const Core::Text& words, float w) { return std::clamp((w - 5) / std::max(0.1f, Label::Width(Words::Upper(words), 1)), 3.5f, 5.2f); }
+    };
+
+    /// Lies over a tile or a row that can be pressed, and is seen only while it is pointed at.
+    class Touch : public Piece {
+    public:
+        Touch(Group& g, float round, std::function<void()> pressed);
+        void At(float x, float y, float w, float h) { Put(x, y, w, h); }
     };
 }
