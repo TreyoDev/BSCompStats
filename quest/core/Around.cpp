@@ -5,7 +5,7 @@
 #include "Log.hpp"
 
 namespace OneFifteen::Core {
-    Around::Around(Sites& s, std::function<void(const Text&)> w, std::function<void()> u) : sites(s), watch(std::move(w)), unwatch(std::move(u)) {
+    Around::Around(Sites& s, std::function<void(const Text&, const MatchMap*)> w, std::function<void()> u) : sites(s), watch(std::move(w)), unwatch(std::move(u)) {
         Take();
         sites.Moved = [this] { Take(); Moved(); Changed(); };
         sites.Removed = [this](const MaybeText& why) { now.note = why; Changed(); };
@@ -58,11 +58,28 @@ namespace OneFifteen::Core {
         auto& p = s.Page();
         return s.Can("watch") && !s.Busy() && now.Last() && now.Last()->at.page == "match" && p && p->match && p->run && p->run->phase == "playing";
     }
-    void Around::Watch() {
-        if (now.watching || !CanWatch()) return;
-        watch(sites.Session().Page()->match->id);
+    static const MatchMap* Played(const Page* p, const Text& map) {
+        if (p && p->match) for (auto& m : p->match->maps) if (m.id == map && !m.plays.empty() && m.matchMapId) return &m;
+        return nullptr;
+    }
+    bool Around::CanPlay(const Text& map) const {
+        auto& s = sites.Session();
+        return !s.Busy() && now.Last() && now.Last()->at.page == "match" && Played(s.Page().get(), map);
+    }
+    void Around::Watch(const MaybeText& past) {
+        if (now.watching || !(past ? CanPlay(*past) : CanWatch())) return;
+        // (another page may come while it begins)
+        auto page = sites.Session().Page();
+        // first: it may be over again before it has begun
         now.watching = true;
         now.sure.reset();
+        Changed();
+        watch(page->match->id, past ? Played(page.get(), *past) : nullptr);
+    }
+    void Around::Watched() {
+        if (!now.watching) return;
+        now.watching = false;
+        unwatch();
         Changed();
     }
 

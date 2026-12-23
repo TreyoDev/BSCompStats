@@ -29,6 +29,8 @@ namespace OneFifteen::Core {
 
         /// Null when any of it cannot be read.
         static std::unique_ptr<const Piece> Read(std::span<const uint8_t> bytes);
+        /// A whole play: all its batches, each behind its length. Empty when anything about it is wrong.
+        static std::vector<std::unique_ptr<const Piece>> All(std::span<const uint8_t> bytes);
         /// Only the header: enough to know what is missing when the rest is not whole.
         static std::unique_ptr<Piece> Head(std::span<const uint8_t> bytes);
         /// Roughly the memory it takes.
@@ -142,6 +144,8 @@ namespace OneFifteen::Core {
         inline constexpr float BlockSize = 0.44f, BlockDeep = 0.36f, HeadWide = 0.22f, HeadHigh = 0.27f, Blade = 1, BladeThick = 0.045f;
         /// Where the name is.
         inline constexpr float Name = 2.65f;
+        /// In the map itself: how far apart they stand, in metres.
+        inline constexpr float Apart = 3.6f;
         /// A trail goes through this many moments, this far apart.
         inline constexpr int Trail = 7;
         inline constexpr double TrailStep = 0.014;
@@ -156,5 +160,12 @@ namespace OneFifteen::Core {
         std::optional<Block> At(const Note& n, double t, float distance, float speed, float lift);
         /// Everything on one lane at a moment, into `out`, which is emptied first.
         void All(const Timeline& line, double t, float distance, float speed, std::vector<Block>& out);
+
+        /// In the map itself: where one stands, to the right of the middle.
+        float FullX(int i, int count);
+        /// How much higher everything is for a tall player, and lower for a small one.
+        float Lift(const Begin& b);
+        /// The same in the map itself: as far as it really is, from half the jump distance away. What is cut is gone at once; a missed one goes on past them.
+        std::optional<Block> Full(const Note& n, double t, float distance, float speed, float lift);
     }
 }

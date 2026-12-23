@@ -44,8 +44,8 @@ namespace OneFifteen::Core {
     /// a run of the player's own comes, and it has no say in that. It takes the Moved and Removed of `sites`, and Closing of each session.
     class Around {
     public:
-        /// `watch` begins watching a match, `unwatch` ends it at once, with everything it had.
-        Around(Sites& sites, std::function<void(const Text& matchId)> watch, std::function<void()> unwatch);
+        /// `watch` begins watching a match, or a map of it that is over (else null), `unwatch` ends it at once, with everything it had.
+        Around(Sites& sites, std::function<void(const Text& matchId, const MatchMap* past)> watch, std::function<void()> unwatch);
 
         const Open& Now() const { return now; }
         std::function<void()> Changed = [] {};
@@ -64,7 +64,12 @@ namespace OneFifteen::Core {
         /// To another part of the list: `first` is what stands at the top.
         void Scroll(int first);
         bool CanWatch() const;
-        void Watch();
+        /// Whether there is anything to see of a map that is over.
+        bool CanPlay(const Text& map) const;
+        /// `past`: a map of this match that is over, watched in the map itself. None: what goes on now.
+        void Watch(const MaybeText& past = {});
+        /// It came to its end, or was left: what was open before it is open again. Only for what is watched, whatever has been opened over it.
+        void Watched();
         /// Called when a page has come. What is watched may be gone, or not for this player any more: its stage does not stay either.
         void Tidy();
 
@@ -92,7 +97,7 @@ namespace OneFifteen::Core {
         void To(const At& at);
 
         Sites& sites;
-        std::function<void(const Text&)> watch;
+        std::function<void(const Text&, const MatchMap*)> watch;
         std::function<void()> unwatch;
         Open now;
     };

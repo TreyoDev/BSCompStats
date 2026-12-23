@@ -150,6 +150,21 @@ namespace OneFifteen::Core {
         return b;
     }
 
+    std::vector<std::unique_ptr<const Piece>> Piece::All(std::span<const uint8_t> b) {
+        std::vector<std::unique_ptr<const Piece>> all;
+        for (size_t at = 0; at < b.size();) {
+            if (b.size() - at < 4) return {};
+            auto n = Bits{b.data() + at}.Get<int32_t>(0);
+            at += 4;
+            if (n <= 0 || static_cast<size_t>(n) > b.size() - at) return {};
+            auto p = Read(b.subspan(at, static_cast<size_t>(n)));
+            if (!p || p->seq != all.size()) return {};
+            all.push_back(std::move(p));
+            at += static_cast<size_t>(n);
+        }
+        return all;
+    }
+
     size_t Piece::Size() const {
         return sizeof *this + poses.capacity() * sizeof(Pose) + notes.capacity() * sizeof(Note) + numbers.capacity() * sizeof(Core::Numbers) + walls.capacity() * sizeof(Wall)
             + heights.capacity() * sizeof(Height) + pauses.capacity() * sizeof(Pause) + 64;
@@ -294,6 +309,9 @@ namespace OneFifteen::Core {
     // ------------------------------------------------------------ the stage
 
     namespace Lane {
+        // where a block is at its own time: in front of the player. The rows as it starts and at its highest
+        static constexpr float Hit = 0.65f, Row[] = {0.25f, 0.85f, 1.45f}, Top[] = {0.85f, 1.4f, 1.9f};
+
         Seat At(int i, int count) {
             constexpr float Away = 2.85f, Apart = 0.66f;
             auto a = (static_cast<float>(i) - static_cast<float>(count - 1) / 2) * Apart / Away;
@@ -306,10 +324,7 @@ namespace OneFifteen::Core {
         }
 
         std::optional<Block> At(const Note& n, double t, float distance, float speed, float lift) {
-            // where a block is at its own time: in front of the player
-            constexpr float Hit = 0.65f;
             constexpr double Flash = 0.12, Fade = 0.3;
-            constexpr float Row[] = {0.25f, 0.85f, 1.45f}, Top[] = {0.85f, 1.4f, 1.9f};
             Block b;
             auto bomb = n.color < 0 || n.end == Note::Bomb, missed = n.end == Note::Miss;
             auto gone = t - n.time;
@@ -349,8 +364,31 @@ namespace OneFifteen::Core {
             if (!(distance >= 2 && distance <= 100)) distance = Distance;
             if (!(speed >= 2 && speed <= 60)) speed = Speed;
             auto& s = line.Start();
-            auto lift = !s || s->height <= 0 ? 0 : std::clamp((s->height - 1.8f) / 2, -0.2f, 0.6f);
+            auto lift = s ? Lift(*s) : 0;
             line.Notes(t - 1, t + std::min(distance / 2, Far) / speed, [&](const Note& n) { if (out.size() < MostBlocks) if (auto b = At(n, t, distance, speed, lift)) out.push_back(*b); });
+        }
+
+        float FullX(int i, int count) { return (static_cast<float>(i) - static_cast<float>(count - 1) / 2) * Apart; }
+        float Lift(const Begin& b) { return b.height <= 0 ? 0 : std::clamp((b.height - 1.8f) / 2, -0.2f, 0.6f); }
+
+        std::optional<Block> Full(const Note& n, double t, float distance, float speed, float lift) {
+            auto bomb = n.color < 0 || n.end == Note::Bomb;
+            if (t >= n.time && n.end != Note::Miss) return {};
+            auto ahead = n.noteTime - t, half = distance / 2.0 / speed;
+            if (ahead > half || ahead < -0.6) return {};
+            Block b;
+            auto layer = std::clamp<int>(n.layer, 0, 2);
+            auto u = static_cast<float>(ahead / half);
+            b.z = Hit + static_cast<float>(ahead * speed);
+            b.y = Top[layer] + lift - (Top[layer] + lift - Row[layer]) * u * u;
+            b.x = (static_cast<float>(std::clamp<int>(n.lane, -4, 7)) - 1.5f) * Line;
+            b.side = n.color == 1;
+            auto turn = Turn(n.direction);
+            b.what = bomb ? Block::Bomb : n.gameplay == 3 ? Block::Link : turn ? Block::Arrow : Block::Dot;
+            auto early = std::min(1.0f, (1 - u) / 0.4f);
+            b.turn = bomb ? 0 : turn.value_or(0) * early * (2 - early);
+            b.size = std::min(1.0f, (1 - u) / 0.08f + 0.05f);
+            return b;
         }
     }
 }

@@ -25,6 +25,10 @@ namespace OneFifteen::Core {
         bool played = false;
         std::map<Text, std::vector<Text>> lineups;
         std::vector<MapScore> scores;
+        /// It is over, and these players' plays of it can be watched. Empty: nobody's.
+        std::vector<Text> plays;
+        /// Its place in the match, to ask for those plays by.
+        MaybeText matchMapId;
     };
     struct Match : Named {
         Text state;

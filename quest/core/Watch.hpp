@@ -21,6 +21,11 @@ namespace OneFifteen::Core {
         std::optional<MatchMap> map;
         Text runId;
         std::vector<WatchPlayer> players;
+        /// A map that is over, and not what goes on now.
+        bool past = false;
+        /// On the way into the map itself: how far that is, or why it did not work. None: not asked for.
+        MaybeText going;
+        bool trouble = false;
     };
     /// What the stage shows of one player. In the order of WatchNow::players.
     struct Shown {
@@ -56,12 +61,19 @@ namespace OneFifteen::Core {
 
         /// Once a frame, on the game's thread: moves the picture's clock on to `now` (Clock::Local) and looks everything up. `speed`: the map's jump speed,
         /// 0 when it is not known.
-        void Frame(double now, float speed = 0);
+        /// `lanes`: whether anybody looks at the blocks and trails of the small lanes.
+        void Frame(double now, float speed = 0, bool lanes = true);
         /// The song time that is shown, and how fast it runs just now. None: no picture yet.
         const std::optional<double>& Time() const;
         double Rate() const;
         const WatchNow& Now() const;
         const std::vector<Core::Shown>& Shown() const;
+        /// The run that is on, for its map. None before the first.
+        std::optional<Core::Run> Which() const;
+        /// Calls `f` with what is here of one player, while nothing is added to it. Not when there is no such player.
+        void Line(const Text& player, const std::function<void(const Timeline&)>& f) const;
+        /// The numbers one player had at a moment.
+        static void Say(WatchPlayer& w, const Timeline& line, double t);
         /// What is held of all players' pictures, in bytes.
         size_t Held() const;
     };

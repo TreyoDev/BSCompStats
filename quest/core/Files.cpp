@@ -221,4 +221,52 @@ namespace OneFifteen::Core {
         picture->Now();
         picture = std::make_shared<Net::Stop>();
     }
+
+    // the server's word, and it becomes part of an address
+    static std::string Escaped(const std::string& id) {
+        if (id.empty() || id.size() > 64 || id.find_first_not_of('.') == std::string::npos) throw Net::Error("not an id");
+        std::string all;
+        for (auto c : id) {
+            if ((c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || std::string_view("-_.~").find(c) != std::string_view::npos) { all += c; continue; }
+            char hex[4];
+            std::snprintf(hex, sizeof hex, "%%%02X", static_cast<unsigned char>(c));
+            all += hex;
+        }
+        return all;
+    }
+
+    void Files::Play(const std::string& matchMap, const std::string& player, std::function<void(std::vector<std::unique_ptr<const Piece>>)> done) {
+        std::shared_ptr<Net::Stop> mine;
+        size_t which;
+        {
+            std::lock_guard lock(gate);
+            mine = play;
+            which = nextPlay++ % std::size(plays);
+        }
+        plays[which].Do([=, this] {
+            std::vector<std::unique_ptr<const Piece>> read;
+            if (!mine->Is()) try {
+                Net::Request r;
+                r.url = base + "/plays/" + Escaped(matchMap) + "/" + Escaped(player);
+                r.headers["Authorization"] = "Bearer " + key();
+                std::vector<uint8_t> all;
+                r.sink = [&](std::span<const uint8_t> b) {
+                    if (all.size() + b.size() > MostPlay) throw Net::Error("the play is too large");
+                    all.insert(all.end(), b.begin(), b.end());
+                };
+                auto a = Net::Fetch(r, *mine);
+                if (a.status != 200) throw Net::Error("the server said " + std::to_string(a.status));
+                read = Piece::All(all);
+                if (read.empty()) throw Net::Error("it cannot be read");
+            } catch (const std::exception& x) { if (!mine->Is()) Log::Warn(std::string("A play is not to be had: ") + x.what()); }
+            if (mine->Is()) read.clear();
+            done(std::move(read));
+        });
+    }
+
+    void Files::StopPlays() {
+        std::lock_guard lock(gate);
+        play->Now();
+        play = std::make_shared<Net::Stop>();
+    }
 }

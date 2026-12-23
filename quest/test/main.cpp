@@ -358,6 +358,51 @@ static void TestReading(const fs::path& dir) {
     }
 }
 
+/// A whole play of a map that is over, as the site makes it from a replay.
+static void TestPlays(const fs::path& dir) {
+    auto file = BytesOf(ReadFile(dir / "plays.bin"));
+    auto text = ReadFile(dir / "plays.json");
+    rapidjson::Document list;
+    list.Parse(text.data(), text.size());
+    auto all = Piece::All(file);
+    Yes("a whole play is read", !all.empty() && list.IsArray() && all.size() == list.Size() && all.front()->begin && all.back()->last && all.back()->end);
+    Net::Bytes again;
+    Timeline line;
+    for (size_t i = 0; i < all.size(); i++) {
+        Read want(&list[static_cast<rapidjson::SizeType>(i)]);
+        auto what = "plays: batch " + std::to_string(i) + ": ";
+        auto n = [&](const char* k) { return static_cast<double>(list[static_cast<rapidjson::SizeType>(i)][k].Size()); };
+        Yes(what + "whose", all[i]->runId == want["runId"].Text() && all[i]->seq == static_cast<uint32_t>(want["seq"].Int()));
+        Is((what + "from").c_str(), all[i]->from, want["from"].Number());
+        Is((what + "to").c_str(), all[i]->to, want["to"].Number());
+        Is((what + "poses").c_str(), static_cast<double>(all[i]->poses.size()), n("poses"));
+        Is((what + "notes").c_str(), static_cast<double>(all[i]->notes.size()), n("notes"));
+        line.Add(std::move(all[i]), 0);
+    }
+    Yes("and shown from beginning to end", line.Ended() && line.From() <= 0 && line.Start() && !line.NumbersAt(-10) && line.NumbersAt(line.To()));
+    auto refused = [](const string& what, const Net::Bytes& b) {
+        // exactly as large as it is: one byte too far is seen
+        auto exact = std::make_unique<uint8_t[]>(b.size());
+        std::copy(b.begin(), b.end(), exact.get());
+        Yes(what + ": refused", Piece::All({exact.get(), b.size()}).empty());
+    };
+    // (between two batches nothing is wrong with what is there: that all has come is the connection's to say)
+    std::set<size_t> ends;
+    for (size_t at = 0; at < file.size(); ends.insert(at)) at += 4 + (file[at] | file[at + 1] << 8 | file[at + 2] << 16);
+    for (size_t n = 0; n < file.size(); n++) if (!ends.contains(n)) refused("cut off at " + std::to_string(n), {file.begin(), file.begin() + static_cast<long>(n)});
+    for (auto n : {0x7f, 0x80, 0xff}) { auto b = file; b[3] = static_cast<uint8_t>(n); refused("an impossible length", b); }
+    { auto b = file; b[0] = b[1] = b[2] = b[3] = 0; refused("a batch of nothing", b); }
+    { auto b = file; b.insert(b.end(), file.begin(), file.end()); refused("twice", b); }
+    size_t one = 4 + (file[0] | file[1] << 8 | file[2] << 16);
+    refused("without its beginning", {file.begin() + static_cast<long>(one), file.end()});
+    std::minstd_rand random(3);
+    for (int i = 0; i < 20000; i++) {
+        auto b = file;
+        for (auto n = 1 + random() % 4; n--;) b[random() % b.size()] = static_cast<uint8_t>(random() >> 7);
+        for (auto& p : Piece::All(b)) Yes("nothing half", p != nullptr);
+    }
+}
+
 /// Any damage at all: an answer, never a crash, nothing read that is not there (run with the address sanitizer), and what is taken can be shown.
 static void TestDamage(const fs::path& dir, int times) {
     std::vector<Net::Bytes> files;
@@ -405,6 +450,7 @@ static void TestDamage(const fs::path& dir, int times) {
             line.PoseAt(t, places);
             line.NumbersAt(t);
             Lane::All(line, t, line.Start() ? line.Start()->jumpDistance : 0, static_cast<float>(upTo(100)), blocks);
+            line.Notes(t - 1, t + 1, [&](const Note& n) { if (auto b = Lane::Full(n, t, 18, 16, 0)) blocks.push_back(*b); });
             for (auto& x : blocks) Yes("blocks are somewhere", std::isfinite(x.x) && std::isfinite(x.y) && std::isfinite(x.z) && std::isfinite(x.turn) && std::isfinite(x.size));
         }
     }
@@ -478,6 +524,27 @@ static void TestShapes() {
     near("the newest is the longest", t[0], 0, 0, .4);
     near("the oldest has no width", t[Lane::Trail * 2 - 2], Lane::Trail - 1, 0, 1);
     for (auto v : TrailTriangles()) Yes("a corner of it", v >= 0 && v < static_cast<int>(t.size()));
+}
+
+/// In the map itself: the same numbers as on PC.
+static void TestFull() {
+    Is("they stand around the middle", Lane::FullX(0, 4), -5.4); Is("one alone in it", Lane::FullX(0, 1), 0); Is("two", Lane::FullX(1, 2), 1.8);
+    Is("nobody's height", Lane::Lift({.height = 0}), 0); Is("tall", Lane::Lift({.height = 2}), .1); Is("a child", Lane::Lift({.height = 1}), -.2); Is("a giant", Lane::Lift({.height = 9}), .6);
+    Note n{.time = 10, .noteTime = 10, .end = Note::Good, .color = 1, .lane = 2, .layer = 1, .direction = 2};
+    const float jump = 20, speed = 10;
+    Yes("not before it comes", !Lane::Full(n, 8.99, jump, speed, 0));
+    auto b = Lane::Full(n, 9.0, jump, speed, 0);
+    Yes("from half the jump distance", b && b->what == Block::Arrow && b->side == 1 && !b->faded);
+    Is("far", b->z, 10.65); Is("its line", b->x, .3); Is("its row", b->y, .85); Is("small at first", b->size, .05); Is("and upright", b->turn, 0);
+    b = Lane::Full(n, 9.95, jump, speed, .1f);
+    Is("near", b->z, 1.15); Is("turned", b->turn, -90); Is("whole", b->size, 1); Is("risen", b->y, 1.5 - .65 * .05 * .05);
+    Yes("cut: gone at once", !Lane::Full(n, 10, jump, speed, 0));
+    n.end = Note::Miss;
+    b = Lane::Full(n, 10.5, jump, speed, 0);
+    Yes("missed: on past them", b && b->z < -4); Yes("and gone", !Lane::Full(n, 10.7, jump, speed, 0));
+    n.direction = 8; Yes("any direction", Lane::Full(n, 9.5, jump, speed, 0)->what == Block::Dot);
+    n.gameplay = 3; Yes("a link", Lane::Full(n, 9.5, jump, speed, 0)->what == Block::Link);
+    n.color = -1; Yes("a bomb", Lane::Full(n, 9.5, jump, speed, 0)->what == Block::Bomb);
 }
 
 static void TestFits() {
@@ -928,6 +995,16 @@ int main(int argc, char** argv) {
         } catch (const std::exception& e) { std::printf("error %s\n", e.what()); }
         return 0;
     }
+    // and a play: certificates, server, place in the match, player, folder
+    if (argc > 6 && string(argv[1]) == "play") {
+        if (*argv[2]) Net::Trust({argv[2]});
+        Log::Warn = [](std::string_view s) { std::printf("%s\n", string(s).c_str()); };
+        Files files(argv[3], [] { return string("of15_test"); }, fs::path(argv[6]) / "temp");
+        std::atomic<int> open = 5;
+        for (int i = 0; i < 5; i++) files.Play(argv[4], argv[5], [&](auto all) { std::printf("play:%zu\n", all.size()); open--; });
+        while (open) usleep(1000);
+        return 0;
+    }
     if (argc > 5 && string(argv[1]) == "map") {
         if (*argv[2]) Net::Trust({argv[2]});
         Log::Warn = [](std::string_view s) { std::printf("%s\n", string(s).c_str()); };
@@ -949,10 +1026,12 @@ int main(int argc, char** argv) {
     TestFeedExamples(examples);
     TestPicture(examples);
     TestReading(examples);
+    TestPlays(examples);
     auto times = getenv("DAMAGE");
     TestDamage(examples, times ? std::atoi(times) : 20000);
     TestFits();
     TestTimeline();
+    TestFull();
     TestShapes();
     TestPictureClock();
     TestReplay(examples);

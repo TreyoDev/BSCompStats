@@ -169,7 +169,7 @@ namespace OneFifteen::Core {
 
         // ------------------------------------------------------------ the game's thread
 
-        void Frame(double local, float speed) {
+        void Frame(double local, float speed, bool lanes) {
             std::lock_guard lock(gate);
             if (auto id = run ? run->id : Text(); timeRun != id) {
                 timeRun = id;
@@ -192,7 +192,7 @@ namespace OneFifteen::Core {
             shown.resize(players.size());
             auto going = false;
             for (size_t i = 0; i < players.size(); i++) {
-                Show(players[i], now.players[i], shown[i], speed, i < Lane::Most);
+                Show(players[i], now.players[i], shown[i], speed, lanes && i < Lane::Most);
                 going |= now.players[i].playing && !now.players[i].waiting;
             }
             auto over = refused || time.Over() || (run && reach.empty() && run->phase == "done");
@@ -220,8 +220,7 @@ namespace OneFifteen::Core {
             auto shownAll = *at >= line.To();
             w.playing = !shownAll || p.Playing();
             w.waiting = shownAll && p.Playing();
-            auto n = line.NumbersAt(t).value_or(Core::Numbers{});
-            Say(w, n.score, n.maxSoFar, n.combo, n.misses, n.failed);
+            Watch::Say(w, line, t);
             s.any = line.PoseAt(t, s.places);
             s.still = t < *at - 0.05;
             if (auto& b = line.Start(); b && lane) {
@@ -258,11 +257,20 @@ namespace OneFifteen::Core {
         inner->wake.notify_all();
     }
 
-    void Watch::Frame(double now, float speed) { inner->Frame(now, speed); }
+    void Watch::Frame(double now, float speed, bool lanes) { inner->Frame(now, speed, lanes); }
     const std::optional<double>& Watch::Time() const { return inner->time.Time(); }
     double Watch::Rate() const { return inner->time.Rate(); }
     const WatchNow& Watch::Now() const { return inner->now; }
     const std::vector<Shown>& Watch::Shown() const { return inner->shown; }
+    std::optional<Run> Watch::Which() const { std::lock_guard lock(inner->gate); return inner->run; }
+    void Watch::Line(const Text& player, const std::function<void(const Timeline&)>& f) const {
+        std::lock_guard lock(inner->gate);
+        for (auto& p : inner->players) if (p.who.id == player) return f(p.line);
+    }
+    void Watch::Say(WatchPlayer& w, const Timeline& line, double t) {
+        auto n = line.NumbersAt(t).value_or(Core::Numbers{});
+        Inner::Say(w, n.score, n.maxSoFar, n.combo, n.misses, n.failed);
+    }
     size_t Watch::Held() const { std::lock_guard lock(inner->gate); return inner->held; }
 
     Text Watch::SoundFile(std::string_view info) {

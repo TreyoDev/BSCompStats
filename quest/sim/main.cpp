@@ -12,6 +12,7 @@
 
 #include "../core/Log.hpp"
 #include "../core/Around.hpp"
+#include "../core/Files.hpp"
 #include "../core/Watch.hpp"
 
 using namespace OneFifteen::Core;
@@ -64,7 +65,10 @@ static void Put(Write& w, const std::optional<Match>& m) {
         for (auto& [team, players] : x.lineups) w.Put(team.c_str(), players);
         w.Close().OpenList("scores");
         for (auto& c : x.scores) w.Open(nullptr).Put("playerId", c.playerId).Put("teamId", c.teamId).Put("accuracy", c.accuracy).Close();
-        w.CloseList().Close();
+        w.CloseList();
+        // (left out when they are nobody's)
+        if (!x.plays.empty()) w.Put("plays", x.plays);
+        w.Put("matchMapId", x.matchMapId).Close();
     }
     w.CloseList().Close();
 }
@@ -290,7 +294,10 @@ int main(int argc, char** argv) {
         return std::make_unique<Session>(game, Session::Setup{.dir = dir, .server = server, .mod = {"0.3.0", "quest", "1.40.8_7379"}, .waits = {50, 50, 100, 200}, .replayWaits = {200, 500, 1000}, .actMs = std::atof(env("SIM_ACT_MS", "8000").c_str())});
     }, argv[1]);
     std::unique_ptr<Watch> watch;
-    game.watching = [&] { return watch != nullptr; };
+    // a map that is over: the plays of it that are on their way
+    std::unique_ptr<Files> plays;
+    auto temp = std::filesystem::path(argv[2]) / "temp";
+    game.watching = [&] { return watch || plays; };
     auto take = [&] {
         auto& s = sites.Session();
         game.session = &s;
@@ -304,7 +311,14 @@ int main(int argc, char** argv) {
         if (s.Can("watch") && !s.Busy()) watch = std::make_unique<Watch>(s.Server(), s.KeyFor(s.Server()), id, std::vector{50, 50, 100, 200}, static_cast<size_t>(std::atof(env("SIM_ROOM", "41943040").c_str())));
         return watch != nullptr;
     };
-    Around around(sites, see, [&] { watch.reset(); Out(Write().Put("ev", "closing").Done()); });
+    auto begin = [&](const string& id, const MatchMap* past) {
+        Out(Write().Put("ev", "watching").Put("match", id).Put("what", past ? *past->matchMapId : "live").Done());
+        if (!past) { see(id); return; }
+        auto& s = sites.Session();
+        plays = std::make_unique<Files>(s.Server(), [key = s.KeyFor(s.Server())] { return key; }, temp);
+        for (auto& p : past->plays) plays->Play(*past->matchMapId, p, [p](auto all) { Out(Write().Put("ev", "play").Put("player", p).Put("batches", static_cast<int>(all.size())).Done()); });
+    };
+    Around around(sites, begin, [&] { watch.reset(); plays.reset(); Out(Write().Put("ev", "closing").Done()); });
     around.Moved = take;
     auto open = [&] {
         auto& o = around.Now();
@@ -322,7 +336,8 @@ int main(int argc, char** argv) {
         else if (what == "match") around.Match(on);
         else if (what == "back") around.Back();
         else if (what == "scroll") around.Scroll(std::atoi(on.c_str()));
-        else if (what == "watch") around.Watch();
+        else if (what == "watch") around.Watch(on.empty() ? MaybeText() : on);
+        else if (what == "watched") around.Watched();
         else if (what == "choose") around.Choose(on);
         else if (what == "press") { if (auto p = sites.Session().Page(); p && p->manage) for (auto& x : p->manage->can) if (x.action == on) { around.Press(x); break; } }
         else if (what == "yes") around.Yes();

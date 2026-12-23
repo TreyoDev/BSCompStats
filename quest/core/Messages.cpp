@@ -28,6 +28,8 @@ namespace OneFifteen::Core {
         m.duration = r["duration"].Number();
         m.order = r["order"].OptWhole();
         m.played = r["played"].Yes();
+        m.plays = r["plays"].Texts();
+        m.matchMapId = r["matchMapId"].OptText();
         r["lineups"].EachField([&](Text team, Read players) { m.lineups[team] = players.Texts(); });
         r["scores"].Each([&](Read s) { m.scores.push_back({s["playerId"].Text(), s["teamId"].Text(), s["accuracy"].Number()}); });
         return m;

@@ -423,6 +423,38 @@ check('asks before it goes', room('askremove x.test')['remove'] == 'x.test' and 
 room('match m1'); until('asked', lambda: m.of('look')[-1]['at']); p = page('match'); p['page']['run']['phase'] = 'playing'; n = count(s, 'page'); m.ws.say(**p); until('a page', lambda: count(s, 'page') > n); time.sleep(.05); check('watching', room('watch')['watching']); until('its line', lambda: m.watched)
 check('nothing else beside it', len(room('home')['path']) == 1); room('starttyping'); m.state('loading'); until('loaded', lambda: m.says('loaded')); o = room('home'); check('all closed, and stays so', o['path'] == [] and not o['watching'] and not o['sites'] and room('sites')['sites'] is False and room('starttyping')['typed'] is None, o); s.end()
 
+# maps that are over: only where there are plays, once, back at the match by themselves; and gone before a run of their own is loaded
+m = Site(); s = Sim(good, m); met(m); asked = []; hold_plays = threading.Event(); hold_plays.set()
+plays_bin = open(examples + '/plays.bin', 'rb').read(); batches = len(json.load(open(examples + '/plays.json')))
+def plays(method, path, h, body, c):
+    if not path.startswith('/mod/plays/'): return m.http()
+    check('the key with it', h.get('authorization') == 'Bearer ' + KEY); asked.append(path)
+    if not hold_plays.is_set():
+        c.sendall(b'HTTP/1.1 200 OK\r\nContent-Length: %d\r\n\r\n' % len(plays_bin) + plays_bin[:100])
+        try: check('broken off', c.recv(1) == b''); asked.append('broken off')
+        except OSError: asked.append('broken off')
+        return
+    return (404, b'{"error":"no"}') if path.endswith('/p3') else (200, plays_bin)
+good.handle = plays
+room('watch pm1'); check('no page, nothing to watch', not s.has('watching')); room('match m1'); until('asked', lambda: m.of('look')); n = count(s, 'page'); m.ws.say(**page('match.plays')); until('a page', lambda: count(s, 'page') > n)
+check('not one nobody has played', not room('watch pm2')['watching'] and not room('watch nothing')['watching'] and not s.has('watching'))
+check('one that is over', room('watch pm1')['watching']); w = last(s, 'watching'); check('by its place in the match', w['match'] == 'm1' and w['what'] == 'mm1', w)
+until('both plays', lambda: count(s, 'play') == 2); check('all of one, and one that is not to be had', {n['player']: n['batches'] for n in s.news if n['ev'] == 'play'} == {'p1': batches, 'p3': 0} and sorted(asked) == ['/mod/plays/mm1/p1', '/mod/plays/mm1/p3'], asked)
+room('watch pm1'); check('once', count(s, 'watching') == 1); n = count(s, 'closing')
+o = room('watched'); check('over: back at the match', not o['watching'] and o['path'][-1]['id'] == 'm1' and count(s, 'closing') == n + 1, o); o = room('watched'); check('and no further', o['path'][-1]['id'] == 'm1' and count(s, 'closing') == n + 1, o)
+hold_plays.clear(); asked.clear(); check('again', room('watch pm1')['watching']); until('on their way', lambda: len(asked) == 2); m.state('loading'); until('loads', lambda: s.has('load')); l = s.has('load')
+check('a run of their own ends it, before it loads', not l['watching'] and not l['looking'] and 'closing' in [x['ev'] for x in s.news[-12:s.news.index(l)]], l); until('and what was on its way', lambda: asked.count('broken off') == 2, 2)
+n = count(s, 'watching'); room('watch pm1'); check('nothing begins while that is on', count(s, 'watching') == n and not last(s, 'open')['watching'] and not m.watches); s.end()
+# a play by itself: too large, no play at all, and names that are no part of an address
+def a_play(who): return exe('core-test', 'play', tmp + '/ours.pem', 'wss://localhost:%d/mod/ws' % good.port, 'mm1', who, tmp + '/files').split('\n')
+def odd_plays(method, path, h, body, c):
+    asked.append(path)
+    if path.endswith('/large'): c.sendall(b'HTTP/1.1 200 OK\r\nContent-Length: 90000000\r\n\r\n'); [c.sendall(bytes(1 << 20)) for _ in range(90)]; return
+    return 200, plays_bin[:-9] if path.endswith('/cut') else plays_bin
+good.handle = odd_plays; asked.clear()
+a = a_play('p1'); check('five at once', a.count('play:%d' % batches) == 5, a); a = a_play('cut'); check('one that is cut off', a.count('play:0') == 5, a); a = a_play('large'); check('one that is too large', a.count('play:0') == 5 and any('too large' in x for x in a), a)
+n = len(asked); a = a_play('..'); check('no name', a.count('play:0') == 5 and len(asked) == n, a); a_play('a/../b?c'); check('stays one part of it', asked[-1] == '/mod/plays/mm1/a%2F..%2Fb%3Fc', asked[-1])
+
 # a run whose id or map would be a file elsewhere is left alone, and the next one is taken
 m = Site(); s = Sim(good, m); met(m)
 for bad in ({'id': '../x'}, {'id': ''}, {'id': 'a' * 65}, {'id': 'a\nb'}, {'id': 'é'}, {'hash': '../../' + 'a' * 34}, {'hash': 'a' * 39}, {'hash': 'g' * 40}, {'hash': 'a' * 40 + '\n'}): m.state('loading', **bad); time.sleep(.05)
