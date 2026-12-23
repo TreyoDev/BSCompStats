@@ -23,7 +23,11 @@ namespace OneFifteen {
     void Host::LateUpdate() { Safely("LateUpdate", [] { Game::Instance->LateUpdate(); }); }
     void Host::OnApplicationPause(bool paused) { Safely("OnApplicationPause", [=] { Game::Instance->Sleeps(paused); }); }
 
+#ifdef EMU_SERVER
+    static constexpr auto Server = EMU_SERVER;
+#else
     static constexpr auto Server = "wss://bs.treyo.dev/mod/ws";
+#endif
     using Who = System::Threading::Tasks::Task_1<GlobalNamespace::UserInfo*>;
     static SafePtr<Who> who;
 

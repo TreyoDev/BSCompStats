@@ -40,12 +40,20 @@ endif()
 set(inc ${CMAKE_SOURCE_DIR}/extern/includes)
 file(GLOB game CONFIGURE_DEPENDS game/*.cpp)
 # the hook library's own way to write over a function comes as source, for every mod to build in
+# "build.sh emu" only: something to press the buttons with where there is no headset, and a server of our own
+set(EMU_SERVER "" CACHE STRING "")
+if(EMU_SERVER)
+    list(APPEND game emu/Emu.cpp)
+endif()
 add_library(onefifteen SHARED ${game} ${inc}/beatsaber-hook/shared/inline-hook/And64InlineHook.cpp)
 # the drawings are the PC mod's
 get_filename_component(art ${CMAKE_SOURCE_DIR}/../pc/Game/art ABSOLUTE)
 file(GLOB drawings ${art}/*.png)
 set_source_files_properties(game/Parts.cpp PROPERTIES OBJECT_DEPENDS "${drawings}")
 target_compile_definitions(onefifteen PRIVATE MOD_ID="onefifteen" MOD_VERSION="${MOD_VERSION}" ART_DIR="${art}" UNITY_2021 HAS_CODEGEN NEED_UNSAFE_CSHARP FMT_HEADER_ONLY)
+if(EMU_SERVER)
+    target_compile_definitions(onefifteen PRIVATE EMU_SERVER="${EMU_SERVER}")
+endif()
 target_compile_options(onefifteen PRIVATE -Wall -Wno-unused-variable -Wno-invalid-offsetof -Wno-extra-qualification -fdeclspec -frtti -fexceptions -fvisibility=hidden
     # the log names source files: without the folders of whoever built it
     -ffile-prefix-map=${CMAKE_SOURCE_DIR}/=)

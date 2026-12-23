@@ -1,4 +1,7 @@
 #include "../core/Log.hpp"
+#ifdef EMU_SERVER
+#include "../emu/Emu.hpp"
+#endif
 #include "Game.hpp"
 #include "Log.hpp"
 #include "Room.hpp"
@@ -23,5 +26,8 @@ EXPORT void late_load() noexcept {
     custom_types::Register::AutoRegister();
     OneFifteen::InstallHooks();
     OneFifteen::AddRoomButton();
+#ifdef EMU_SERVER
+    OneFifteen::Emu::Begin();
+#endif
     OneFifteen::Log.info("One Fifteen {} loaded", MOD_VERSION);
 }

@@ -33,13 +33,15 @@ limit cmake --build "$out/pc" --target core-test core-sim screens -- --quiet
 "$out/pc/core-test"
 "$out/pc/screens"
 [ "${1:-}" = core ] && exit
+# "build.sh emu": the mod for the emulator, in a folder of its own. It talks to EMU_SERVER and never to the real site.
+server=""; [ "${1:-}" = emu ] && { server="${EMU_SERVER:-wss://onefifteen.test:39118/mod/ws}"; out="$out/emu"; mkdir -p "$out"; }
 
 ndk="${ANDROID_NDK_HOME:-$HOME/Android/Sdk/ndk/27.1.12297006}"
 [ -d "$ndk" ] || { echo "No NDK at $ndk. Get r27b from https://developer.android.com/ndk/downloads and set ANDROID_NDK_HOME."; exit 1; }
 
 version="$(python3 -c 'import json; print(json.load(open("qpm.json"))["info"]["version"])')"
 cmake -Wno-dev -G Ninja -S . -B "$out/android" -DCMAKE_BUILD_TYPE=RelWithDebInfo -DMOD_VERSION="$version" -DMBEDTLS="$mbedtls" \
-  -DCMAKE_TOOLCHAIN_FILE="$ndk/build/cmake/android.toolchain.cmake" -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=24 -DANDROID_STL=c++_static >/dev/null
+  -DCMAKE_TOOLCHAIN_FILE="$ndk/build/cmake/android.toolchain.cmake" -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=24 -DANDROID_STL=c++_static -DEMU_SERVER="$server" >/dev/null
 limit cmake --build "$out/android"
 "$ndk"/toolchains/llvm/prebuilt/*/bin/llvm-strip --strip-debug -o "$out/libonefifteen.so" "$out/android/libonefifteen.so"
 
