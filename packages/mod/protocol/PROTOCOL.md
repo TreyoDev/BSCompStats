@@ -65,6 +65,8 @@ is. `link.expired`: ask for a new code. `unlink` is the player's own "Not you?".
 - A held song (entered, not begun) ends the same way when its run is gone altogether, because its match was deleted or the game
   unlinked: the server puts its id in `stopped`. A game that is held and gets a new `state` without its run, or `unlinked`, goes
   back to the room by itself too. A song that has begun plays on.
+- `waived: true` on one of the run's `players`: an organiser started without them, nobody waits for them any more. Optional: older servers
+  leave it out, and then only `waitingFor` tells.
 - `startAt` is set once and never changes. A game never skips ahead to catch up with it.
 - `live` about four times a second while playing. Not saved, not repeated. Sent beside the live picture, not instead of it: it is
   there at once, even while the picture is still catching up. `misses` counts bad cuts too.

@@ -42,7 +42,8 @@ s=copy.deepcopy(s); s['rev']=4; s['run'].update(phase='entering',enter=True,wait
 for p,st in zip(s['run']['players'],['ready','entering','ready','ready']): p.update(state=st,online=True,percent=None,error=None)
 w('server.state.entering',s)
 s=copy.deepcopy(s); s['rev']=5; s['run'].update(phase='playing',startAt=1767999600000,waitingFor=None)
-for p in s['run']['players']: p.update(state='ready')
+for p in s['run']['players']: p.update(state='ready',waived=False)
+s['run']['players'][1].update(state='loading',online=False,waived=True)
 w('server.state.starting',s)
 s=copy.deepcopy(s); s['rev']=6; s['run']=None; s['stopped']=[R]
 w('server.state.stopped',s)

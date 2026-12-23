@@ -186,6 +186,8 @@ const run = z.object({
       online: z.boolean(),
       percent: z.number().nullable(),
       error: z.string().nullable(),
+      /** An organiser started without them: nobody waits for this player any more. Not sent by older servers. */
+      waived: z.boolean().optional(),
     }),
   ),
   /** What everyone is waiting for, ready to show: "Waiting for Will to load the map". Null when nothing. */
