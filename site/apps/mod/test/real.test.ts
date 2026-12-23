@@ -10,7 +10,7 @@ import { until } from './fake-game.js';
 import { attempts, device, erin, filesDir, inState, kadence, kaiden, linkedGame, mapA, mapB, matchId, ok, organiser, poke, run, server, stateOf, trey } from './harness.js';
 
 /**
- * Two real games (onefifteen-mod/gametest/mkgame.sh m1 and m2, address below) and two pretend ones in one match. The real ones reach the
+ * Two real games (m1 and m2 of the test rig, which is not in this repo, address below) and two pretend ones in one match. The real ones reach the
  * server through a line this test cuts, slows and freezes. Not in the usual list: scripts/test-mod.sh real, about five minutes.
  */
 const PORT = 39115;

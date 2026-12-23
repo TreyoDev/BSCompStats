@@ -7,7 +7,7 @@ using OneFifteen.Core;
 
 /// <summary>
 /// The mod without the game: the real Session, Connection and Store, with a pretend game under it. The server's own tests
-/// (bscompstats/scripts/test-mod.sh with SIM set) run it as a separate program. A line on stdin is a command; a line on stdout is news.
+/// (site/scripts/test-mod.sh with SIM set) run it as a separate program. A line on stdin is a command; a line on stdout is news.
 ///   mono sim.exe ws://host/mod/ws folder
 /// </summary>
 static class Sim

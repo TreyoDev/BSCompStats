@@ -3,7 +3,7 @@ import { loadMap, startRun } from '@bscs/mod';
 import { pause, until, type FakeGame } from './fake-game.js';
 import { erin, four, inState, loadedBy, mapA, ok, organiser, run, stateOf } from './harness.js';
 
-/** Only a real mod's code can leave a held song by hand: SIM="mono ../onefifteen-mod/build/sim/sim.exe" scripts/test-mod.sh leaving */
+/** Only a real mod's code can leave a held song by hand: SIM="mono ../build/sim/sim.exe" scripts/test-mod.sh leaving */
 const press = (g: FakeGame, what: 'stepout' | 'stepin') => (g as unknown as { tell(line: string): void }).tell(what);
 
 describe.skipIf(!process.env.SIM)('leaving a held song', () => {

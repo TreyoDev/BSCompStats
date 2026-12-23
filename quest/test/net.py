@@ -240,7 +240,7 @@ def whole(m, song):
         b = m.batches[i]; f, t = struct.unpack('<ii', b[16:24])
         check('no hole in the times', to is None or f == to, (i, f, to)); to = t
     check('all of the song', abs(to / 10000 - song) < .4, to)
-    if os.path.exists(tsx := os.path.join(here, '../../../bscompstats/packages/mod/dist/play.js')):
+    if os.path.exists(tsx := os.path.join(here, '../../site/packages/mod/dist/play.js')):
         os.makedirs(tmp + '/batches', exist_ok=True)
         for i, b in m.batches.items(): open('%s/batches/%05d' % (tmp, i), 'wb').write(b)
         n = subprocess.run(['node', '--input-type=module', '-e', '''import {readPlayBatch} from %s; import fs from "fs"; const d=%s; let n=0,c=0; for (const f of fs.readdirSync(d).sort()) { const b=readPlayBatch(new Uint8Array(fs.readFileSync(d+"/"+f))); if (!b) throw new Error("unreadable "+f); n+=b.poses.length; c+=b.notes.length } console.log(n,c)''' % (json.dumps('file://' + os.path.abspath(tsx)), json.dumps(tmp + '/batches'))], capture_output=True, text=True)
@@ -350,7 +350,7 @@ class Site:
     def drop(self): self.ws.c.shutdown(socket.SHUT_RDWR)
     of = lambda self, t: [m for m in self.said if m['type'] == t]
     says = lambda self, state: any(m['state'] == state for m in self.of('progress'))
-examples = os.environ.get('EXAMPLES') or os.path.join(here, '../../../bscompstats/packages/mod/protocol/examples')
+examples = os.environ.get('EXAMPLES') or os.path.join(here, '../../site/packages/mod/protocol/examples')
 def page(name, **at):
     p = json.load(open('%s/server.page.%s.json' % (examples, name))); p['at'].update(at); return p
 def count(s, ev): return sum(n['ev'] == ev for n in s.news)

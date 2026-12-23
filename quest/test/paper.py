@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Whether both mods show the same: draws every screen of gametest/screens.py with the Quest mod's screens and compares it with what the PC mod's
+"""Whether both mods show the same: draws every screen of pc/paper/screens.py with the Quest mod's screens and compares it with what the PC mod's
 draw. Run after "build.sh core" and ../pc/paper.sh:  test/paper.py [folder pc/paper.sh wrote to]"""
 import os, re, subprocess, sys, time
 

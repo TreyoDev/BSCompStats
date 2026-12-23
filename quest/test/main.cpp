@@ -1133,7 +1133,7 @@ int main(int argc, char** argv) {
         while (!over) usleep(1000);
         return 0;
     }
-    fs::path examples = argc > 1 ? argv[1] : "../../bscompstats/packages/mod/protocol/examples";
+    fs::path examples = argc > 1 ? argv[1] : "../site/packages/mod/protocol/examples";
     TestClock();
     if (!fs::exists(examples)) { std::puts("core: ok, but the protocol's examples are not here"); return 0; }
     TestServerExamples(examples);

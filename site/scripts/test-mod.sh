@@ -2,7 +2,7 @@
 # The One Fifteen server against fake games: throwaway Postgres + Redis, migrations, the fixture tournament, then
 # apps/mod/test. Every test file gets its own copy of the database, so they run side by side.
 #   scripts/test-mod.sh [who|playing|drops|leaving|crash|mistakes|live|replays|pictures|chaos|browse|manage|watch3|plays ...]     who_2, who_3... are the same file again, at the same time
-# With a real mod's code instead of the pretend game: SIM="mono ../onefifteen-mod/build/sim/sim.exe" scripts/test-mod.sh
+# With a real mod's code instead of the pretend game: SIM="mono ../build/sim/sim.exe" scripts/test-mod.sh
 # Two at once: give the second TEST_PG_PORT, TEST_REDIS_PORT and COMPOSE_PROJECT_NAME of its own.
 # With real games: REAL=1 scripts/test-mod.sh real (see the test for what it needs)
 set -euo pipefail

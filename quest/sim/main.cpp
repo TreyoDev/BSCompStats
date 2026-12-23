@@ -1,5 +1,5 @@
 // The mod without the game: the real session, connection and disk, with a pretend game under it. The server's own tests
-// (bscompstats/scripts/test-mod.sh with SIM set) run it as a separate program, like pc/sim. A line on stdin is a command; a line on
+// (site/scripts/test-mod.sh with SIM set) run it as a separate program, like pc/sim. A line on stdin is a command; a line on
 // stdout is news.
 //   core-sim ws://host/mod/ws folder
 #include <unistd.h>

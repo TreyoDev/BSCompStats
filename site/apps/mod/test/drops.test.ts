@@ -39,6 +39,8 @@ describe('lost connections', () => {
     await until('the song is over', () => g.songs[0]!.ended);
     expect(g.songs[0]!.ended! - g.songs[0]!.began!).toBeLessThan(1600);
     expect((await stateOf(id, erin)).state).toBe('playing');
+    // (a real mod writes it a moment after the song)
+    await until('the result on the disk', () => g.disk.unsent.length > 0, 3000);
     expect(g.disk.unsent).toHaveLength(1);
     const late = g.disk.unsent[0]!;
     g.autoReconnect = true;

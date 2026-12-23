@@ -1,5 +1,5 @@
 /**
- * One real game (m1 of onefifteen-mod/gametest) and three simulated ones on the live site, in a match with a real pool, with a copy of the
+ * One real game (m1 of the test rig, which is not in this repo) and three simulated ones on the live site, in a match with a real pool, with a copy of the
  * overlay; pictures of both at every step. live-ui.ts <setup.json> <pools.json> <ctl.sh> <shot.py> <out>   POOL=7|11, STOP_AFTER seconds
  */
 import { execFile, execFileSync, spawn, spawnSync } from 'node:child_process';

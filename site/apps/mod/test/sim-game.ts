@@ -8,7 +8,7 @@ import type { FakeGame, Song } from './fake-game.js';
 
 /**
  * A real mod's own code, without the game around it, in place of FakeGame: a program that takes commands on stdin and tells
- * news on stdout (onefifteen-mod/pc/sim/Sim.cs says which). SIM is the command that runs it, without its two arguments.
+ * news on stdout (pc/sim/Sim.cs says which). SIM is the command that runs it, without its two arguments.
  */
 const SETTINGS = ['songMs', 'loadMs', 'enterMs', 'stuck', 'score', 'maxScore', 'failNoFail'] as const;
 

@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Makes the pictures the screens use. Needs rsvg-convert, and Dela Gothic One for the wordmark (FONT=...).
+# Makes the pictures the screens use. Needs rsvg-convert, and Dela Gothic One for the wordmark (FONT=<file>, from Google Fonts).
 set -euo pipefail
 cd "$(dirname "$0")"
-FONT="${FONT:-../../../design/src/dela-gothic-one.ttf}"
+FONT="${FONT:?where dela-gothic-one.ttf is}"
 draw() { rsvg-convert -w "$2" -h "$3" -o "$1.png"; }
 draw logo 256 256 <<'S'
 <svg viewBox="2 2 44 44" xmlns="http://www.w3.org/2000/svg"><g transform="translate(-1.2 -2)"><path d="M10 5H38a7 7 0 0 1 7 7V15L3 33V12a7 7 0 0 1 7-7Z" fill="#e8202f"/><path d="M12.500 11.500H35.500L24 23Z" fill="#fff" stroke="#fff" stroke-width="2" stroke-linejoin="round"/></g><path d="M45.500 21V38a7 7 0 0 1-7 7H11a7 7 0 0 1-7-6.200Z" fill="#0f62e6"/></svg>

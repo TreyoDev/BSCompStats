@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# paper.sh [out folder]   Checks the screens' words, and draws every screen of gametest/screens.py with the game's own font, without the game: left, centre and
-# right side by side, flat. For seeing what a change does. Whether the game really shows it so, only gametest/film.sh tells.
+# paper.sh [out folder]   Checks the screens' words, and draws every screen of paper/screens.py with the game's own font, without the game: left, centre and
+# right side by side, flat. For seeing what a change does. Whether the game really shows it so, only the game tells.
 set -euo pipefail
 cd "$(dirname "$0")"; out="$(realpath -m "${1:-../build/paper}")"; mkdir -p "$out"
-GAME="${GAME:-$HOME/msu-gametest/inst/base}"; M="$GAME/Beat Saber_Data/Managed"; FONT="${FONT:-../design/src/teko-medium.ttf}"
-python3 ../gametest/screens.py ../build/screens
+GAME="${GAME:-$HOME/msu-gametest/inst/base}"; M="$GAME/Beat Saber_Data/Managed"; FONT="${FONT:-paper/teko-medium.ttf}"
+python3 paper/screens.py ../build/screens
 python3 - "$FONT" "$out/letters.json" <<'P'
 import json, sys
 from fontTools.ttLib import TTFont
