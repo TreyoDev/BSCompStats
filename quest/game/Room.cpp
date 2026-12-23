@@ -72,9 +72,10 @@ namespace OneFifteen {
             auto on = get_transform().unsafePtr();
             auto& s = Game::Instance->session;
             constexpr float wide = 78 * SideScale, down = (80 - 80 * SideScale) / 2;
-            if (which == Centre) room.centre = std::make_unique<Room::On<CentreScreen>>(on, 0, 0, 1, [&s] { s.StepIn(); }, [&s] { s.Take(); });
+            if (which == Centre) room.centre = std::make_unique<Room::On<CentreScreen>>(on, 0, 0, 1, [&s] { s.StepIn(); }, [&s] { s.Take(); }, [] { if (room.flow) room.flow->BackButtonWasPressed(nullptr); });
             else if (which == Left) room.left = std::make_unique<Room::On<LeftScreen>>(on, 120 - SideGap - wide, down, SideScale, [&s] { s.Unlink(); });
             else room.right = std::make_unique<Room::On<RightScreen>>(on, SideGap, down, SideScale);
+            if (which == Centre && room.flow) room.flow->set_showBackButton(false);
         });
         ShowRoom(true);
     }
@@ -92,7 +93,8 @@ namespace OneFifteen {
     void RoomFlow::DidActivate(bool firstActivation, bool addedToHierarchy, bool) {
         Safely("Opening the room", [&] {
             if (firstActivation) {
-                // the back button hangs on the title: with no title at all the game takes both away
+                // The game's back button hangs far above the room. It is there only until ours is, so there always is a way out.
+                // It hangs on the title: with no title at all the game takes both away.
                 SetTitle(" ", HMUI::ViewController::AnimationType::In);
                 set_showBackButton(true);
                 auto sheet = [](auto which) {

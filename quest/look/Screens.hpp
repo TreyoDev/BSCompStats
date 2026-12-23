@@ -10,7 +10,7 @@ namespace OneFifteen {
         std::unique_ptr<Things> it;
 
     public:
-        CentreScreen(Group& on, std::function<void()> goIn, std::function<void()> takeOver);
+        CentreScreen(Group& on, std::function<void()> goIn, std::function<void()> takeOver, std::function<void()> back);
         ~CentreScreen();
         void Show(const View& v, int64_t now);
     };

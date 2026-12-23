@@ -247,7 +247,7 @@ static void Draw(const char* screens, const char* sizes, const std::filesystem::
     Group all(nullptr, 0, 0), mid(all, 142, 0), l1(all, 22), r1(all, 302), left(l1, 59, 10), right(r1, 2.5f, 10);
     Thing::As<AGroup>(left).scale = Thing::As<AGroup>(right).scale = 0.75f;
     auto no = [] {};
-    CentreScreen centre(mid, no, no);
+    CentreScreen centre(mid, no, no, no);
     LeftScreen ls(left, no);
     RightScreen rs(right);
     auto n = 0;

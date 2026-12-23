@@ -198,7 +198,7 @@ namespace OneFifteen
             Group all = new Group(0, 0, 1), mid = new Group(all, 142, 0), l = new Group(all, 22), r = new Group(all, 302);
             Action no = () => { };
             // one set of screens for all of them, as in the game: what one leaves behind shows up in the next
-            var centre = new CentreScreen(mid, no, no);
+            var centre = new CentreScreen(mid, no, no, no);
             var lg = new Group(59, 10, 0.75f); l.Inside.Add(lg);
             var rg = new Group(2.5f, 10, 0.75f); r.Inside.Add(rg);
             var left = new LeftScreen(lg, no);

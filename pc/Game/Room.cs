@@ -68,13 +68,14 @@ namespace OneFifteen
             var host = Host.Instance;
             if (firstActivation)
             {
-                // the back button hangs on the title: with no title at all the game takes both away
+                // The game's back button hangs far above the room. It is there only until ours is, so there always is a way out.
+                // It hangs on the title: with no title at all the game takes both away.
                 SetTitle(" ");
                 showBackButton = true;
-                Action goIn = () => host.Session.StepIn(), take = () => host.Session.Take(), unlink = () => host.Session.Unlink();
+                Action goIn = () => host.Session.StepIn(), take = () => host.Session.Take(), unlink = () => host.Session.Unlink(), back = () => BackButtonWasPressed(null);
                 float wide = 78 * SideScale, down = (80 - 80 * SideScale) / 2;
                 ProvideInitialViewControllers(
-                    Sheet.Of(r => centre = new CentreScreen(new Group(r, 0, 0), goIn, take), this),
+                    Sheet.Of(r => { centre = new CentreScreen(new Group(r, 0, 0), goIn, take, back); showBackButton = false; }, this),
                     Sheet.Of(r => left = new LeftScreen(new Group(r, 120 - SideGap - wide, down, SideScale), unlink), this),
                     Sheet.Of(r => right = new RightScreen(new Group(r, SideGap, down, SideScale)), this));
             }

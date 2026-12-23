@@ -25,15 +25,18 @@ namespace OneFifteen
             number = new Label(g, Align.Center);
         }
 
-        public void Show(Side s, float x, float y, float w, float h)
+        /// <summary>The font's 1 has all its weight on the right: moved so that its stroke stands in the middle, over the arrow's tip.</summary>
+        public static float Lean(int n, float size) => n == 1 ? size * -0.018f : 0;
+
+        public void Show(Side s, float x, float y, float w)
         {
-            float low = h * 0.055f, round = Mathf.Min(w, h) * 0.17f, thin = Mathf.Max(0.2f, h * 0.018f), f = h - low;
+            // the face is square, as a block is; its foot stands out below it
+            float f = w, low = w * 0.058f, h = f + low, round = w * 0.17f, thin = Mathf.Max(0.2f, h * 0.018f);
             foot.At(x, y + low, w, f); foot.Round = round; foot.Color = s.Foot;
             edge.At(x, y, w, f); edge.Round = round; edge.Color = s.Edge;
             face.At(x + thin, y + thin, w - 2 * thin, f - 2 * thin); face.Round = round - thin; face.Color = s.Fill;
-            var k = numbered ? 1 : 1.5f;
-            float wide = w * 0.5f * k, high = f * 0.2f * k;
-            // as on the game's own blocks: at an edge, pointing in
+            // as on the game's own blocks, measured there: this wide and high, at an edge, pointing in
+            float wide = w * (numbered ? 0.67f : 0.72f), high = wide * 0.32f;
             var top = s.First ? y + f * 0.13f : y + f * 0.87f - high;
             for (var i = 0; i < 4; i++)
             {
@@ -41,7 +44,7 @@ namespace OneFifteen
                 arrows[i].At(x + (w - wide) / 2, top, wide, high);
             }
             number.On = numbered;
-            number.At(x, s.First ? y + f * 0.36f : y + f * 0.04f, w, f * 0.6f, h * 0.66f, h * 0.3f);
+            number.At(x + Lean(s.Team.wins, h * 0.66f), s.First ? y + f * 0.36f : y + f * 0.04f, w, f * 0.6f, h * 0.66f, h * 0.3f);
             number.Text = s.Team.wins.ToString();
             number.Color = s.On;
         }
@@ -80,7 +83,7 @@ namespace OneFifteen
             g.At(x, y);
             edge.At(0, 0, s, s); edge.Round = s * 0.18f; edge.Color = by?.Edge ?? Look.Edge;
             face.At(0.3f, 0.3f, s - 0.6f, s - 0.6f); face.Round = s * 0.18f - 0.3f; face.Color = by?.Fill ?? Look.Raised;
-            number.At(0, 0, s, s, s * 0.92f, s * 0.5f);
+            number.At(TeamNote.Lean(m.order.Value, s * 0.92f), 0, s, s, s * 0.92f, s * 0.5f);
             number.Text = m.order.ToString();
             number.Color = by?.On ?? Look.Ink;
         }
@@ -199,13 +202,13 @@ namespace OneFifteen
             bool la = sides[0].Team.picture != null, lb = sides[1].Team.picture != null;
             if (big)
             {
-                a.Show(sides[0], 55, 5, 24, 27); b.Show(sides[1], 81, 5, 24, 27);
-                nameA.At(17, la ? 19 : 12, 34, 12, 11, 5); nameB.At(109, lb ? 19 : 12, 46, 12, 11, 5);
+                a.Show(sides[0], 55, 5, 24); b.Show(sides[1], 81, 5, 24);
+                nameA.At(20, la ? 19 : 12, 31, 12, 11, 5); nameB.At(109, lb ? 19 : 12, 33, 12, 11, 5);
                 logoA.At(38, 5, 13, 13); logoB.At(109, 5, 13, 13);
             }
             else
             {
-                a.Show(sides[0], 66, 4, 13, 15); b.Show(sides[1], 81, 4, 13, 15);
+                a.Show(sides[0], 65, 4, 14); b.Show(sides[1], 81, 4, 14);
                 float wa = la ? 31 : 43, xb = lb ? 109 : 97;
                 nameA.At(20, 7.2f, wa, 8, 8.5f, 5); nameB.At(xb, 7.2f, (lost ? 125 : 140) - xb, 8, 8.5f, 5);
                 yoursA.At(20, 15, wa, 4, 4.2f); yoursB.At(xb, 15, 140 - xb, 4, 4.2f);
@@ -399,7 +402,7 @@ namespace OneFifteen
     public sealed class CentreScreen
     {
         readonly Group g, code;
-        readonly Art wordmark;
+        readonly Art logo, wordmark;
         readonly Head head, over;
         readonly Label status, label, digits, where, you, team, below;
         readonly TeamNote note;
@@ -409,12 +412,13 @@ namespace OneFifteen
         readonly Between between;
         readonly Push take;
 
-        public CentreScreen(Group on, Action goIn, Action takeOver)
+        public CentreScreen(Group on, Action goIn, Action takeOver, Action back)
         {
             g = on;
             new Box(g, 0, 0, 160, 80, Look.Panel, 4);
-            new Art(g, "logo", 5, 5, 11, 11);
-            wordmark = new Art(g, "wordmark", 19, 7.6f, 36.7f, 5.8f);
+            new Push(g, "Back", 5, 5, 14, 11, false, back);
+            logo = new Art(g, "logo", 0, 0, 0, 0);
+            wordmark = new Art(g, "wordmark", 37, 7.6f, 36.7f, 5.8f);
             head = new Head(g, false); over = new Head(g, true);
             status = new Label(g, Align.Center);
 
@@ -447,6 +451,9 @@ namespace OneFifteen
             var sides = v.Match != null && v.Match.teams.Count > 1 ? Side.Of(v.Match) : null;
             lost.On = !v.connected && scene != Scene.Connecting && scene != Scene.TooOld;
             wordmark.On = !match;
+            // in a match the names need the room beside the button, and what is lost stands where the logo is
+            logo.At(match ? 144 : 23, 5, 11, 11);
+            logo.On = !match || !lost.On;
             head.On = match && scene != Scene.Over;
             over.On = scene == Scene.Over;
             if (match) (scene == Scene.Over ? over : head).Show(sides, v.state.you?.teamId, lost.On);
@@ -503,7 +510,7 @@ namespace OneFifteen
             float size = 6.5f, gap = has ? 3 : 0, a = Label.Width(y.name, size), b = has ? Label.Width(y.teamName, size) : 0, lead = has ? 10.5f : 0;
             if (a + b + gap + lead > 146) { var k = (146 - gap - lead) / (a + b); size *= k; a *= k; b *= k; }
             var x = 80 - (a + b + gap + lead) / 2;
-            note.Show(Side.Alone(y), has ? x : -100, 49, 7.5f, 7.5f);
+            note.Show(Side.Alone(y), has ? x : -100, 49, 7.5f);
             you.At(x + lead, 49, a + 2, 7.5f, size, 3.6f); you.Text = y.name;
             team.On = has; team.At(x + lead + a + gap, 49, b + 2, 7.5f, size, 3.6f); team.Text = y.teamName ?? "";
             if (has) team.Color = Side.Alone(y).Name;
@@ -584,7 +591,7 @@ namespace OneFifteen
             for (var c = 0; c < 2; c++)
             {
                 var x = 5 + c * 34.5f;
-                notes[c].Show(sides[c], x + 3, 34, 7, 7);
+                notes[c].Show(sides[c], x + 3, 34, 7);
                 teams[c].Text = sides[c].Team.name; teams[c].Color = sides[c].Name;
                 var all = sides[c].Team.players;
                 var high = Mathf.Min(7.4f, 29f / Math.Max(1, Math.Min(8, all.Count)));
