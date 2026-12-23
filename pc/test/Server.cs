@@ -101,6 +101,8 @@ sealed class Server
         lock (gate) try { ws.Write(f.ToArray(), 0, f.Count); } catch (Exception) { }
     }
 
+    /// <summary>The way it ends when there is something to say with it.</summary>
+    public void Close(int code) { lock (gate) try { ws.Write(new byte[] { 0x88, 2, (byte)(code >> 8), (byte)code }, 0, 4); } catch (Exception) { } }
     public void Cut() { lock (gate) try { ws?.Close(); } catch (Exception) { } }
     public bool Said(string type, string state = null) { lock (Batches) return Heard.Any(m => (string)m["type"] == type && (state == null || (string)m["state"] == state)); }
     public JObject Last(string type) { lock (Batches) return Heard.LastOrDefault(m => (string)m["type"] == type); }

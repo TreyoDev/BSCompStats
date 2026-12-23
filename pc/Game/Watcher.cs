@@ -136,14 +136,12 @@ namespace OneFifteen
         void Tell(Watch.Show s, double t)
         {
             var c = s.Clock;
-            var pictures = false;
             for (var i = 0; i < s.Players.Length; i++)
             {
                 var p = s.Players[i];
                 var o = Now.players[i];
                 o.playing = p.Who.state == "playing";
                 var any = p.Line.Reach(out _, out var to, out _, out _);
-                pictures |= any;
                 if (any && !double.IsNaN(t))
                 {
                     // they may have finished by now, but not in what is shown
@@ -160,8 +158,7 @@ namespace OneFifteen
                     if (n != null) Put(o, n.score, n.maxSoFar, n.combo, n.misses, n.failed);
                 }
             }
-            Now.status = !watch.Open && s.Run != null ? "Reconnecting" : s.Run == null || pictures && double.IsNaN(t) ? "Waiting" : !pictures ? (s.Players.Any(p => p.Live != null) ? "" : "Waiting")
-                : c.Over ? "Over" : c.Rate == 0 || t < 0 ? "Waiting" : "";
+            Now.status = watch.Status(t);
         }
 
         static void Put(WatchPlayer o, int score, int most, int combo, int misses, bool failed)

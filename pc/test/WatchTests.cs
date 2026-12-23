@@ -477,6 +477,18 @@ static class WatchTests
         // another run takes its place
         server.Say(WatchingOf("p1").Replace(RunId, "run_2"));
         Is(Until(() => w.Now.Run?.id == "run_2") && w.Now.Players.Length == 1 && double.IsNaN(w.Frame()) && w.Held == 0, "a new run begins with nothing");
+        // what is said of it, as on Quest
+        Is(w.Status(w.Frame()) == "Waiting", "nothing of it yet");
+        server.Say(WatchingOf("p1").Replace(RunId, "run_2").Replace("\"phase\":\"playing\"", "\"phase\":\"done\""));
+        Is(Until(() => w.Status(w.Frame()) == "Over"), "over without a picture, as with an old mod");
+        server.Say(WatchingOf("p1").Replace(RunId, "run_3"));
+        Is(Until(() => w.Status(w.Frame()) == "Waiting"), "the next");
+        server.Forget();
+        server.Cut();
+        Is(Until(() => w.Status(w.Frame()) == "Reconnecting") && Until(() => server.Said("watch") && w.Status(w.Frame()) == "Waiting"), "gone and back");
+        server.Forget();
+        server.Close(4003);
+        Is(Until(() => w.Status(w.Frame()) == "Over") && !Until(() => server.Said("watch"), null, 400), "the key was taken back: over, and not \"Reconnecting\" for ever");
         w.Stop();
         w.Stop();
         Is(w.Now.Players.Length == 0 && w.Held == 0 && double.IsNaN(w.Frame()) && !w.Open, "stopped: nothing is left");

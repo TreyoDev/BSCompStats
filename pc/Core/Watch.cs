@@ -54,6 +54,17 @@ namespace OneFifteen.Core
 
         public Show Now => show;
         public bool Open => open;
+        /// <summary>The site took back the key: nothing more will come.</summary>
+        public volatile bool Refused;
+        /// <summary>What is said of the whole: nothing while it goes on. The same words in the same order as on Quest.</summary>
+        public string Status(double t)
+        {
+            var s = show;
+            var any = s.Players.Any(p => p.Line.Reach(out _, out _, out _, out _));
+            if (Refused || (any ? s.Clock.Over : s.Run?.phase == "done")) return "Over";
+            if (!open && s.Run != null) return "Reconnecting";
+            return any ? (double.IsNaN(t) || s.Clock.Rate == 0 || t < 0 ? "Waiting" : "") : s.Players.Any(p => p.Live != null) ? "" : "Waiting";
+        }
         public long Held => show.Players.Sum(p => p.Line.Bytes);
 
         public void Start()
@@ -99,7 +110,7 @@ namespace OneFifteen.Core
                 {
                     try
                     {
-                        if (await Talk(socket, line.Token).ConfigureAwait(false)) { Log.Info("Watching ended: the site took back the key"); return; }
+                        if (await Talk(socket, line.Token).ConfigureAwait(false)) { Log.Info("Watching ended: the site took back the key"); open = false; Refused = true; return; }
                     }
                     catch (Exception e) { if (!stopped && failures == 0) Log.Info("Watching: not connected: " + e.GetBaseException().Message); }
                     was = open;
