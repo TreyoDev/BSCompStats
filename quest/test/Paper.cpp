@@ -1,0 +1,333 @@
+// The same parts as game/Parts.cpp, drawing SVG, as pc/paper/Paper.cs does for the PC mod: test/paper.py compares the two, so that both mods
+// show the same. And the words and the choice of screen, checked without looking.
+//   screens                                              only the words
+//   screens <screens.json> <letters.json> <out folder>   every screen too
+#include <cmath>
+#include <cstdio>
+#include <ctime>
+#include <filesystem>
+#include <fstream>
+#include <iterator>
+
+#include "../look/Screens.hpp"
+
+using namespace OneFifteen;
+using namespace OneFifteen::Core;
+using std::string;
+static int bad = 0;
+
+// ------------------------------------------------------------ drawing
+
+static std::map<char32_t, float> letters;
+static std::filesystem::path covers;
+static std::vector<string> cut, wrong;
+
+static string N(float v) {
+    char s[32];
+    std::snprintf(s, sizeof s, "%.3f", v);
+    string t = s;
+    while (t.back() == '0') t.pop_back();
+    if (t.back() == '.') t.pop_back();
+    return t == "-0" ? "0" : t;
+}
+static string Escape(const string& s) {
+    string t;
+    for (auto c : s) t += c == '&' ? "&amp;" : c == '<' ? "&lt;" : string(1, c);
+    return t;
+}
+static bool Has(char16_t c) { return letters.contains(c) || (c >= 0x3000 && c < 0xA000); }
+static std::vector<string> Signs(const string& s) {
+    std::vector<string> all;
+    for (auto c : s)
+        if ((c & 0xC0) == 0x80 && !all.empty()) all.back() += c;
+        else all.emplace_back(1, c);
+    return all;
+}
+
+namespace OneFifteen {
+    struct Thing {
+        bool on = true;
+        float x = 0, y = 0, w = 0, h = 0;
+        std::vector<Thing*> inside;
+        virtual ~Thing() = default;
+        virtual void Draw(string& to) = 0;
+        template <class T> static T& As(const Piece& p) { return static_cast<T&>(*p.it); }
+    };
+
+    struct AGroup : Thing {
+        float scale = 1;
+        void Draw(string& to) override {
+            to += "<g transform=\"translate(" + N(x) + " " + N(y) + ") scale(" + N(scale) + ")\">";
+            for (auto p : inside) if (p->on) p->Draw(to);
+            to += "</g>\n";
+        }
+    };
+    template <class T> static std::unique_ptr<Thing> In(Group& g, T t) {
+        auto p = std::make_unique<T>(std::move(t));
+        Thing::As<AGroup>(g).inside.push_back(p.get());
+        return p;
+    }
+
+    struct ABox : Thing {
+        Color color;
+        float round = 0;
+        Corners corners = Corners::All;
+        string art, hash;
+        bool upsideDown = false, dark = false, cover = false;
+
+        string Path() const {
+            auto R = [&](Corners a, Corners b) { return Has(corners, a) && Has(corners, b) ? std::min(round, std::min(w, h) / 2) : 0; };
+            auto a = R(Corners::Top, Corners::Left), b = R(Corners::Top, Corners::Right), c = R(Corners::Bottom, Corners::Right), d = R(Corners::Bottom, Corners::Left);
+            auto A = [](float r, float dx, float dy) { return "a" + N(r) + " " + N(r) + " 0 0 1 " + N(dx) + " " + N(dy); };
+            return "M" + N(x + a) + " " + N(y) + "H" + N(x + w - b) + A(b, b, b) + "V" + N(y + h - c) + A(c, -c, c) + "H" + N(x + d) + A(d, -d, -d) + "V" + N(y + a) + A(a, a, -a) + "Z";
+        }
+        void Draw(string& to) override {
+            static int filters = 0, clips = 0;
+            if (!art.empty()) {
+                auto id = "t" + std::to_string(++filters);
+                to += "<filter id=\"" + id + "\" color-interpolation-filters=\"sRGB\" x=\"0\" y=\"0\" width=\"1\" height=\"1\"><feColorMatrix values=\"" + N(color.r) + " 0 0 0 0 0 " + N(color.g) + " 0 0 0 0 0 " + N(color.b) + " 0 0 0 0 0 1 0\"/></filter>";
+                to += "<image preserveAspectRatio=\"none\" href=\"" + art + "\" filter=\"url(#" + id + ")\" width=\"" + N(w) + "\" height=\"" + N(h) + "\" transform=\"translate(" + N(x) + " " + N(upsideDown ? y + h : y) + ") scale(1 " + (upsideDown ? "-1" : "1") + ")\"/>\n";
+                return;
+            }
+            to += "<path d=\"" + Path() + "\" fill=\"" + color.Hex() + "\" opacity=\"" + N(color.a) + "\"/>\n";
+            if (!cover || !std::filesystem::is_regular_file(covers / hash)) return;
+            auto id = "c" + std::to_string(++clips);
+            to += "<clipPath id=\"" + id + "\"><path d=\"" + Path() + "\"/></clipPath><g clip-path=\"url(#" + id + ")\"><path d=\"" + Path() + "\" fill=\"#000\"/><image preserveAspectRatio=\"xMidYMid slice\" opacity=\"" + (dark ? "0.28" : "1") + "\" href=\"" + hash + "\" x=\"" + N(x) + "\" y=\"" + N(y) + "\" width=\"" + N(w) + "\" height=\"" + N(h) + "\"/></g>\n";
+        }
+    };
+
+    struct ALabel : Thing {
+        Align side = Align::Left;
+        float size = 4, min = 0, space = 0;
+        int lines = 1;
+        Color color, nameColor;
+        string name, text;
+
+        std::vector<string> Rows(const string& s, float fs) const {
+            if (lines == 1) return {s};
+            std::vector<string> rows;
+            string row;
+            for (size_t at = 0; at <= s.size();) {
+                auto end = std::min(s.find(' ', at), s.size());
+                auto word = s.substr(at, end - at), more = row.empty() ? word : row + " " + word;
+                at = end + 1;
+                if (row.empty() || Label::Width(more, fs) <= w) { row = more; continue; }
+                rows.push_back(row);
+                row = word;
+            }
+            rows.push_back(row);
+            return rows;
+        }
+        void Draw(string& to) override {
+            auto all = name + text;
+            if (all.find_first_not_of(' ') == string::npos) return;
+            auto fs = size;
+            std::vector<string> rows;
+            while (true) {
+                rows = Rows(all, fs);
+                auto fits = static_cast<int>(rows.size()) <= lines;
+                for (auto& r : rows) fits &= Label::Width(r, fs) + space / 100 * fs * Signs(r).size() <= w + 0.01f;
+                if (fits) break;
+                if (min > 0 && fs > min) { fs = std::max(min, fs - 0.05f); continue; }
+                auto more = static_cast<int>(rows.size()) > lines;
+                if (more) rows.resize(lines);
+                auto end = Signs(rows.back() + (more ? " " : ""));
+                auto whole = [&] { string s; for (auto& c : end) s += c; return s + "…"; };
+                while (!end.empty() && Label::Width(whole(), fs) > w) end.pop_back();
+                rows.back() = whole();
+                cut.push_back(all + " (" + N(fs) + ")");
+                break;
+            }
+            if (fs < 3.5f) wrong.push_back("too small: " + all + " " + N(fs));
+            for (size_t i = 0; i < rows.size(); i++) {
+                auto at = lines > 1 ? y + size * (0.92f + 0.64f) / 2 + i * fs * 0.92f - (size - fs) * 0.96f : y + h / 2 + fs * 0.32f;
+                auto t = Escape(rows[i]);
+                if (i == 0 && !name.empty() && rows[0].starts_with(name)) t = "<tspan fill=\"" + nameColor.Hex() + "\">" + Escape(name) + "</tspan>" + Escape(rows[0].substr(name.size()));
+                to += "<text xml:space=\"preserve\" x=\"" + N(side == Align::Left ? x : side == Align::Right ? x + w : x + w / 2) + "\" y=\"" + N(at) + "\" font-family=\"Teko, Noto Sans CJK JP\" font-weight=\"500\" font-size=\"" + N(fs) + "\" letter-spacing=\"" + N(space / 100 * fs) + "\" text-anchor=\"" +
+                    (side == Align::Left ? "start" : side == Align::Right ? "end" : "middle") + "\" fill=\"" + color.Hex() + "\">" + t + "</text>\n";
+            }
+        }
+    };
+
+    struct APush : Thing {
+        string words;
+        bool main = false;
+        void Draw(string& to) override {
+            to += "<g transform=\"translate(" + N(x + w / 2) + " " + N(y + h / 2) + ") skewX(-10)\"><rect x=\"" + N(-w / 2) + "\" y=\"" + N(-h / 2) + "\" width=\"" + N(w) + "\" height=\"" + N(h) + "\" rx=\"1.5\" fill=\"" + (main ? "#0f62e6" : "#3c3c3c") +
+                "\"/><text y=\"1.66\" font-family=\"Teko\" font-weight=\"500\" font-size=\"5.2\" text-anchor=\"middle\" fill=\"#fff\">" + words + "</text></g>\n";
+        }
+    };
+
+    Piece::Piece(std::unique_ptr<Thing> it) : it(std::move(it)) {}
+    Piece::~Piece() = default;
+    void Piece::On(bool on) { it->on = on; }
+    void Piece::Put(float x, float y, float w, float h) { it->x = x; it->y = y; it->w = w; it->h = h; }
+
+    Group::Group(void*, float x, float y, float scale) : Piece(std::make_unique<AGroup>()) { Put(x, y, 0, 0); Thing::As<AGroup>(*this).scale = scale; }
+    Group::Group(Group& parent, float x, float y) : Piece(In(parent, AGroup())) { Put(x, y, 0, 0); }
+
+    Box::Box(Group& g, float x, float y, float w, float h, OneFifteen::Color c, float round, Corners corners) : Piece(In(g, ABox())) {
+        auto& b = Thing::As<ABox>(*this);
+        b.color = c; b.round = round; b.corners = corners;
+        Put(x, y, w, h);
+    }
+    void Box::Color(OneFifteen::Color c) { Thing::As<ABox>(*this).color = c; }
+    void Box::Round(float round) { Thing::As<ABox>(*this).round = round; }
+    Art::Art(Group& g, const char* name, float x, float y, float w, float h, OneFifteen::Color c, bool upsideDown) : Box(g, x, y, w, h, c) {
+        auto& b = Thing::As<ABox>(*this);
+        b.art = string("Game/art/") + name + ".png"; b.upsideDown = upsideDown;
+    }
+    void Cover::Show(const Core::Text& hash, bool dark) { auto& b = Thing::As<ABox>(*this); b.cover = true; b.hash = hash; b.dark = dark; }
+
+    Label::Label(Group& g, Place p, Align side, OneFifteen::Color c) : Piece(In(g, ALabel())) {
+        auto& l = Thing::As<ALabel>(*this);
+        l.side = side; l.color = c;
+        At(p.x, p.y, p.w, p.h, p.size, p.min, p.lines);
+    }
+    void Label::At(float x, float y, float w, float h, float size, float min, int lines) {
+        Put(x, y, w, h);
+        auto& l = Thing::As<ALabel>(*this);
+        l.size = size; l.min = min; l.lines = lines;
+    }
+    void Label::Text(const Core::Text& s) { Line({nullptr, s}); }
+    void Label::Line(const OneFifteen::Line& line) {
+        auto& l = Thing::As<ALabel>(*this);
+        l.name = line.who ? Words::Clean(line.who->team.name, ::Has) + " " : "";
+        if (line.who) l.nameColor = line.who->name;
+        l.text = Words::Clean(line.text, ::Has);
+    }
+    void Label::Color(OneFifteen::Color c) { Thing::As<ALabel>(*this).color = c; }
+    void Label::Space(float space) { Thing::As<ALabel>(*this).space = space; }
+    float Label::Width(const Core::Text& s, float size) {
+        float w = 0;
+        for (auto c : Words::Letters(Words::Clean(s, ::Has))) { auto l = letters.find(c); w += l == letters.end() ? 1 : l->second; }
+        return w * size;
+    }
+
+    Push::Push(Group& g, const char* words, float x, float y, float w, float h, bool main, std::function<void()>) : Piece(In(g, APush())) {
+        auto& p = Thing::As<APush>(*this);
+        for (auto c = words; *c; c++) p.words += static_cast<char>(std::toupper(*c));
+        p.main = main;
+        Put(x, y, w, h);
+    }
+}
+
+static string ReadFile(const std::filesystem::path& p) {
+    std::ifstream f(p, std::ios::binary);
+    if (!f) { std::printf("cannot read %s\n", p.c_str()); std::exit(1); }
+    return {std::istreambuf_iterator<char>(f), {}};
+}
+static View ReadView(const rapidjson::Value& v) {
+    Read r(&v);
+    View to{.linked = r["linked"].Yes(), .connected = r["connected"].Yes(), .steppedOut = r["steppedOut"].Yes(),
+        .tooOld = r["tooOld"].OptText(), .code = r["code"].OptText(), .askedBy = r["askedBy"].OptText(), .news = r["news"].OptText()};
+    if (auto s = v.FindMember("state"); s != v.MemberEnd() && s->value.IsObject()) {
+        rapidjson::StringBuffer b;
+        rapidjson::Writer<rapidjson::StringBuffer> w(b);
+        s->value.Accept(w);
+        to.state = ServerMessage::From("{\"type\":\"state\"," + string(b.GetString() + 1))->state;
+    }
+    return to;
+}
+static void Draw(const char* screens, const char* sizes, const std::filesystem::path& to) {
+    rapidjson::Document d, l;
+    if (d.Parse(ReadFile(screens).c_str()).HasParseError() || !d.IsArray() || l.Parse(ReadFile(sizes).c_str()).HasParseError()) { std::puts("not JSON"); std::exit(1); }
+    for (auto& m : l.GetObject()) letters[Words::Letters(m.name.GetString())[0]] = m.value.GetFloat();
+    covers = std::filesystem::path(screens).parent_path() / "covers";
+    std::filesystem::create_directories(to);
+    // one set of screens for all of them, as in the game: what one leaves behind shows up in the next
+    Group all(nullptr, 0, 0), mid(all, 142, 0), l1(all, 22), r1(all, 302), left(l1, 59, 10), right(r1, 2.5f, 10);
+    Thing::As<AGroup>(left).scale = Thing::As<AGroup>(right).scale = 0.75f;
+    auto no = [] {};
+    CentreScreen centre(mid, no, no);
+    LeftScreen ls(left, no);
+    RightScreen rs(right);
+    auto n = 0;
+    for (auto& s : d.GetArray()) {
+        auto v = ReadView(s["view"]);
+        centre.Show(v, time(nullptr) * 1000LL); ls.Show(v); rs.Show(v); ls.Ask(s["sure"].GetBool());
+        string svg = "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"77 -3 290 86\" width=\"1740\" height=\"516\"><rect x=\"77\" y=\"-3\" width=\"290\" height=\"86\" fill=\"#000\"/>\n";
+        Thing::As<AGroup>(all).Draw(svg);
+        char number[8];
+        std::snprintf(number, sizeof number, "%02d-", ++n);
+        std::ofstream(to / (string(number) + s["name"].GetString() + ".svg"), std::ios::binary) << svg << "</svg>";
+        for (auto& c : wrong) { bad++; std::printf("%s: %s\n", s["name"].GetString(), c.c_str()); }
+        cut.clear(); wrong.clear();
+    }
+    std::printf("%d screens, %d wrong\n", n, bad);
+}
+
+// ------------------------------------------------------------ the words
+
+static void Is(const string& got, const string& want, const char* what) { if (got == want) return; bad++; std::printf("WRONG %s: %s, not %s\n", what, got.c_str(), want.c_str()); }
+static void Is(Scene got, Scene want, const char* what) { if (got == want) return; bad++; std::printf("WRONG screen %s: %d, not %d\n", what, static_cast<int>(got), static_cast<int>(want)); }
+static void Yes(bool ok, const char* what) { if (!ok) { bad++; std::printf("WRONG %s\n", what); } }
+static int64_t At(int day, int hour, int minute) { tm t{}; t.tm_year = 126; t.tm_mday = day; t.tm_hour = hour; t.tm_min = minute; t.tm_isdst = -1; return mktime(&t) * 1000LL; }
+
+static void Check() {
+    auto has = [](char16_t c) { return c < 0x250 || c == u'音'; };
+    Is(Words::Clean("𝕱𝖆𝖓𝖈𝖞 🎉 𝟙𝟝", has), "Fancy 15", "fancy letters");
+    Is(Words::Clean("🎉", has), "?", "nothing left");
+    Is(Words::Clean("Žofie 音\u200B\n", has), "Žofie 音", "other letters");
+    Is(Words::Clean("\xF0\x9F\x8E", has), "?", "half a sign");
+    Is(Words::Clean("", has), "", "no name");
+
+    using P = RunPlayer;
+    auto p = [](const char* id, const char* state, bool online = true, std::optional<bool> waived = {}) { P p; p.id = p.name = id; p.teamId = "A"; p.state = state; p.online = online; p.waived = waived; return p; };
+    Match m;
+    m.id = "m"; m.state = "PICKBAN";
+    m.teams.resize(2);
+    m.teams[0].id = "A"; m.teams[0].name = "Maroon"; m.teams[0].color = "#7a0019";
+    m.teams[1].id = "B"; m.teams[1].name = "White"; m.teams[1].color = "#e8e8e8";
+    m.maps.resize(2);
+    m.maps[0].id = "1"; m.maps[1].id = "2"; m.maps[0].teamId = "A"; m.maps[1].teamId = "B"; m.maps[0].order = 1; m.maps[1].order = 2;
+    for (auto& x : m.maps) x.status = "picked";
+    std::optional<Run> run;
+    auto active = true;
+    View v{.linked = true, .connected = true};
+    auto now = At(1, 0, 0);
+    // a state never changes: each step is a new one
+    auto next = [&] { auto s = std::make_shared<State>(); s->active = active; s->you.id = "me"; s->you.name = "Me"; s->match = m; s->run = run; v.state = s; };
+    auto says = [&](const char* want, const char* what) { next(); auto sides = SidesOf(*v.Match()); Is(Words::Status(v, sides, now).Whole(), want, what); };
+    auto runs = [&](const char* phase, bool waiting, std::vector<P> all, const char* want, const char* what) {
+        run.emplace(); run->mapId = "1"; run->phase = phase; run->players = std::move(all);
+        if (waiting) run->waitingFor = "x";
+        says(want, what);
+    };
+    runs("loading", true, {p("me", "loaded"), p("Trey", "loading")}, "Waiting for Trey", "one late"); Is(v.Scene(), Scene::Run, "a run");
+    runs("loading", true, {p("Trey", "loading"), p("me", "loading")}, "Waiting for you and Trey", "two late");
+    runs("loading", true, {p("a", "failed"), p("b", "loading"), p("c", "loaded", false)}, "Waiting for 3 players", "three late");
+    runs("loading", true, {p("a", "loaded"), p("b", "ready")}, "Everyone ready", "all loaded");
+    runs("entering", true, {p("a", "loaded"), p("b", "ready")}, "Waiting for a", "going in");
+    runs("entering", false, {p("a", "loaded"), p("b", "ready")}, "Starting", "started without one, older server");
+    runs("entering", true, {p("a", "loaded", false, true), p("b", "ready", true, false)}, "Starting", "started without one");
+    runs("entering", true, {p("a", "loaded", false, true), p("b", "entering", true, false)}, "Waiting for b", "started without one, another late");
+    runs("playing", false, {p("a", "playing")}, "Playing now", "playing");
+    v.steppedOut = true; says("Waiting for you", "stepped out"); Is(v.Scene(), Scene::Out, "stepped out"); v.steppedOut = false;
+    run.reset();
+
+    m.turn = Turn{"B", "BAN", {}}; says("White to ban", "a turn"); Is(v.Scene(), Scene::Pool, "a turn");
+    m.turn = Turn{"B", "BAN", "1"}; says("Next", "none played yet"); Is(v.Scene(), Scene::Between, "a map is next"); Is(v.Next()->id, "1", "next");
+    News news;
+    Yes(!news.Hear(v.state), "the first state is no news"); Yes(!news.Hear(v.state), "nor is the same one");
+    m.maps[0].winnerId = "A"; m.maps[0].played = true;
+    next(); v.news = news.Hear(v.state); Is(v.news.value_or(""), "1", "a map won"); says("Maroon won map 1", "a map won"); Is(v.Next()->id, "2", "the one after it");
+    m.turn = Turn{"A", "PICK", {}}; next(); Is(v.Scene(), Scene::Between, "won, shown before the next turn"); v.news.reset(); Is(v.Scene(), Scene::Pool, "and then the turn");
+    m.maps[0].winnerId.reset(); m.turn.reset(); says("Map 1 drawn", "a draw");
+    m.state = "COMPLETE"; says("Match over", "no winner"); m.winnerId = "B"; says("White won the match", "the end");
+    m.state = "SETUP"; m.maps.clear(); says("Not started", "not started"); Is(v.Scene(), Scene::Pool, "not started");
+    m.scheduledAt = At(1, 19, 30); says("Starts 7:30 PM", "today");
+    m.scheduledAt = At(3, 19, 30); says("Starts Jan 3, 7:30 PM", "another day");
+    active = false; next(); Is(v.Scene(), Scene::Other, "another game");
+    v.tooOld = "x"; Is(v.Scene(), Scene::TooOld, "too old");
+    Is(View{.code = "ABC123"}.Scene(), Scene::Code, "a code"); Is(View{.code = "ABC123", .askedBy = "x"}.Scene(), Scene::Asked, "asked"); Is(View().Scene(), Scene::Connecting, "nothing yet");
+    Is(Color::Hex("#7a0019").Hex(), "#7a0019", "a colour"); Is(Color::Hex("nonsense").Hex(), "#878787", "no colour");
+    Yes(Look::Alike(Color::Hex("#123bff"), Color::Hex("#1a40f0")), "two blues"); Yes(!Look::Alike(Color::Hex("#7a0019"), Color::Hex("#e8e8e8")), "maroon and white");
+}
+
+int main(int argc, char** argv) {
+    Check();
+    if (argc > 3) Draw(argv[1], argv[2], argv[3]);
+    if (bad == 0) std::puts("screens: ok");
+    return bad == 0 ? 0 : 1;
+}

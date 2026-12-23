@@ -34,7 +34,7 @@ namespace OneFifteen::Core {
         const Team* TeamOf(const MaybeText& id) const;
         const MatchMap* MapOf(const MaybeText& id) const;
     };
-    struct RunPlayer : Named { Text teamId, state; MaybeText error; bool online = false; std::optional<int64_t> percent; };
+    struct RunPlayer : Named { Text teamId, state; MaybeText error; bool online = false; std::optional<int64_t> percent; /* started without them; older servers do not say */ std::optional<bool> waived; };
     struct Run {
         Text id, mapId, hash, difficulty, mode, phase;
         MaybeText waitingFor;

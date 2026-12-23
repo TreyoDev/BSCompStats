@@ -16,7 +16,7 @@
 using namespace OneFifteen::Core;
 using std::string;
 
-static std::map<string, string> settings = {{"songMs", "400"}, {"loadMs", "10"}, {"enterMs", "10"}, {"stuck", "false"}, {"score", "800000"}, {"maxScore", "900000"}, {"failNoFail", "false"}};
+static std::map<string, string> settings = {{"songMs", "400"}, {"loadMs", "10"}, {"enterMs", "10"}, {"leaveMs", "0"}, {"stuck", "false"}, {"silent", "false"}, {"score", "800000"}, {"maxScore", "900000"}, {"failNoFail", "false"}};
 static int Int(const char* k) { return std::atoi(settings[k].c_str()); }
 
 struct Timer { double at; std::function<void()> what; };
@@ -80,6 +80,7 @@ static void Put(Write& w, const State& s) {
         for (auto& p : r->players) {
             w.Open(nullptr).Put("id", p.id).Put("name", p.name).Put("teamId", p.teamId).Put("state", p.state).Put("online", p.online);
             OrNull(w, "percent", p.percent); OrNull(w, "error", p.error);
+            w.Put("waived", p.waived);
             w.Close();
         }
         w.CloseList();
@@ -125,6 +126,7 @@ struct Pretend : IGame {
         After(ms, [=, this] {
             if (mine != number) return;
             if (settings["stuck"] == "true") return Arrive(mine, 20);
+            if (settings["silent"] == "true") return session->NoSound();
             session->Ready();
         });
     }
@@ -151,7 +153,7 @@ struct Pretend : IGame {
             After(Int("songMs"), [=, this] { if (mine == number) End("clear"); });
         }});
     }
-    void Leave() override { After(0, [this, mine = number] { if (mine == number) End("quit"); }); }
+    void Leave() override { After(Int("leaveMs"), [this, mine = number] { if (mine == number) End("quit"); }); }
 
     /// A frame of the song: a player who waves, and hits a note five times a second.
     void Frame() {

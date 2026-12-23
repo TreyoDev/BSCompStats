@@ -79,6 +79,7 @@ namespace OneFifteen {
         if (!started) AskWho();
         session.Tick();
         maps.Tick();
+        if (!session.InSong()) RoomFrame();
         if (auto s = song) s->Tick();
     }
 

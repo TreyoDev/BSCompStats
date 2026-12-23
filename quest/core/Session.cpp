@@ -33,6 +33,7 @@ namespace OneFifteen::Core {
     void Session::SetAccount(Account a) { std::lock_guard lock(gate); account = std::move(a); }
     std::optional<Account> Session::GameAccount() const { std::lock_guard lock(gate); return account; }
     void Session::SetForHello(const Text& runId) { std::lock_guard lock(gate); runForHello = runId; }
+    void Session::SetLeft(const Text& runId) { std::lock_guard lock(gate); leftRun = runId; }
 
     // on the connection's thread
     Text Session::HelloNow() {
@@ -41,7 +42,7 @@ namespace OneFifteen::Core {
         std::lock_guard lock(gate);
         auto first = fresh;
         fresh = false;
-        return Hello(mod, account, first, runForHello, unsent);
+        return Hello(mod, account, first, runForHello == leftRun ? Text() : runForHello, unsent);
     }
 
     // ------------------------------------------------------------ every frame
@@ -73,11 +74,22 @@ namespace OneFifteen::Core {
     void Session::Out() {
         if (stopping) return;
         stopping = true;
+        // said now: the way back to the menu takes a while, and nobody may be started without them meanwhile
+        if (song != Song::Playing) {
+            SetLeft(songRun.id);
+            Tell(songRun.id, "left");
+        }
         game.Leave();
     }
 
     void Session::StepOut() {
         if (song != Song::Held) return;
+        steppedOut = songRun.id;
+        Out();
+    }
+
+    void Session::NoSound() {
+        if (song != Song::Entering) return;
         steppedOut = songRun.id;
         Out();
     }
@@ -95,8 +107,12 @@ namespace OneFifteen::Core {
     }
 
     void Session::Hear(const ServerMessage& m) {
-        if (m.type == "state") state = m.state;
-        else if (m.type == "welcome") {
+        if (m.type == "state") {
+            state = m.state;
+            if (!leftRun.empty() && state->run && state->run->id == leftRun)
+                for (auto& p : state->run->players)
+                    if (p.id == state->you.id && p.state != "entering" && p.state != "ready") { SetLeft(""); break; }
+        } else if (m.type == "welcome") {
             if (!m.linked && !Linked()) AskForCode();
             // the key works: only now is the code done with. A key the server made anew meanwhile is asked for again
             if (m.linked) linkId.clear();
@@ -147,10 +163,15 @@ namespace OneFifteen::Core {
         auto run = state && state->run ? &*state->run : nullptr;
 
         if (InSong()) {
-            if (song == Song::Entering || song == Song::Over) return;
+            if (song == Song::Over || (song == Song::Entering && !stopping)) return;
             if (state && state->Stopped(songRun.id)) {
                 stoppedByOrganiser = true;
                 return Out();
+            }
+            if (stopping) {
+                // on the way out: a start that comes now is not taken up
+                if (song != Song::Playing) Tell(songRun.id, "left");
+                return;
             }
             // in a song nothing else the server says matters, except when it begins
             auto ours = run && run->id == songRun.id && run->mine;
@@ -226,6 +247,7 @@ namespace OneFifteen::Core {
     void Session::Ready() {
         if (song != Song::Entering) return;
         song = Song::Held;
+        SetLeft("");
         Act();
         Changed();
     }

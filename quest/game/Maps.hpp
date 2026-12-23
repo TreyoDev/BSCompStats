@@ -9,7 +9,8 @@
 #include "GlobalNamespace/BeatmapKey.hpp"
 #include "GlobalNamespace/IReadonlyBeatmapData.hpp"
 #include "System/Threading/Tasks/Task_1.hpp"
-#include "UnityEngine/Sprite.hpp"
+#include "UnityEngine/AudioClip.hpp"
+#include "UnityEngine/Texture2D.hpp"
 #include "beatsaber-hook/shared/utils/typedefs.h"
 #include "songcore/shared/SongLoader/CustomBeatmapLevel.hpp"
 
@@ -34,10 +35,10 @@ namespace OneFifteen {
         /// Every frame.
         void Tick();
         /// A map's cover, or null for now: the room is shown again when it has come.
-        UnityEngine::Sprite* Cover(const std::string& hash);
+        UnityEngine::Texture2D* Cover(const std::string& hash);
 
     private:
-        enum class Step { Look, Fetch, Refresh, Refreshing, Notes };
+        enum class Step { Look, Sound, Fetch, Refresh, Refreshing, Notes };
         struct Job {
             Core::Run run;
             std::function<void(int)> percent;
@@ -49,6 +50,12 @@ namespace OneFifteen {
         };
         void Work();
         void Look();
+        /// The map, from any folder, unless its sound is known not to play.
+        SongCore::SongLoader::CustomBeatmapLevel* Find(const std::string& hash);
+        SongCore::SongLoader::CustomBeatmapLevel* Ours(const std::string& hash);
+        void Listen(SongCore::SongLoader::CustomBeatmapLevel* level);
+        void Heard();
+        void Get(bool mute);
         void Read(SongCore::SongLoader::CustomBeatmapLevel* level);
         void Done(Core::MaybeText error = {});
 
@@ -58,8 +65,18 @@ namespace OneFifteen {
         int number = 0;
         std::unique_ptr<LoadedMap> loaded, next;
         SafePtr<System::Threading::Tasks::Task_1<GlobalNamespace::IReadonlyBeatmapData*>> notes;
+        /// A map's sound, opened as the song will open it. It is given back once it is there, wanted or not.
+        struct Sound {
+            SafePtr<SongCore::SongLoader::CustomBeatmapLevel> level;
+            SafePtr<System::Threading::Tasks::Task_1<UnityW<UnityEngine::AudioClip>>> clip;
+            double until = 0;
+        };
+        std::unique_ptr<Sound> sound;
+        std::vector<std::unique_ptr<Sound>> old;
+        /// Folders here whose sound could not be played, and their maps' hashes.
+        std::map<std::string, std::string> silent;
         std::map<std::string, double> fetched, askAgain;
-        std::map<std::string, SafePtrUnity<UnityEngine::Sprite>> covers;
+        std::map<std::string, SafePtrUnity<UnityEngine::Texture2D>> covers;
         std::map<std::string, std::string> pictures;
         std::set<std::string> asked;
     };

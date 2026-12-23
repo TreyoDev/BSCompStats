@@ -6,6 +6,7 @@
 #include <cstdio>
 #include <type_traits>
 
+#include "../look/Look.hpp"
 #include "Game.hpp"
 #include "GlobalNamespace/BeatmapCharacteristicSO.hpp"
 #include "GlobalNamespace/BeatmapObjectManager.hpp"
@@ -109,9 +110,11 @@ namespace OneFifteen {
             On<NoteController*, ByRef<NoteCutInfo>>(me, [](Song& s, NoteController* n, ByRef<NoteCutInfo> i) { s.Cut(n, i.heldRef); })));
         recording = Safely("This song will not be recorded", [&] { Listen(c); });
         Safely("No sign for this song", [&] {
-            auto screen = BSML::FloatingScreen::CreateFloatingScreen({160, 20}, false, {0, 2.4f, 7}, UnityEngine::Quaternion::get_identity());
+            auto screen = BSML::FloatingScreen::CreateFloatingScreen({320, 60}, false, {0, 2.4f, 7}, UnityEngine::Quaternion::get_identity());
             sign = screen->get_gameObject().unsafePtr();
-            auto text = BSML::Lite::CreateText(screen->get_transform(), "", TMPro::FontStyles::Normal, 9, {0, 0}, {160, 20});
+            auto text = BSML::Lite::CreateText(screen->get_transform(), "", TMPro::FontStyles::Normal, 22, {0, 0}, {320, 60});
+            // names are in it: none of them may be read as markup
+            text->set_parseCtrlCharacters(false);
             text->set_alignment(TMPro::TextAlignmentOptions::Center);
             words = text;
         });
@@ -141,10 +144,9 @@ namespace OneFifteen {
             return;
         }
         if (!words) return;
-        auto state = game.session.State();
+        auto& state = game.session.State();
         auto say = !std::isinf(beginAt) ? std::string("Get ready")
-            : (!game.session.Connected() ? std::string("Connection lost. Reconnecting…") : Safe(state && state->run ? state->run->waitingFor.value_or("Waiting for the others") : "Waiting for the others"))
-                + "\n<size=55%><color=#aaaaaa>Hold the menu button to leave</color></size>";
+            : Unmarked(!game.session.Connected() ? "Reconnecting" : !state || !state->run ? "Waiting" : Words::Waiting(*state->run, state->you.id)) + "\n<size=50%><color=#aaaaaa>Hold menu to leave</color></size>";
         if (said == say) return;
         said = say;
         words->set_text(say);
@@ -156,6 +158,11 @@ namespace OneFifteen {
             return false;
         }
         if (!ready) {
+            // the game looks at this only once we let it go on, and then goes back to the menu by itself
+            if (audio->get_songFailedToLoad()) {
+                game.session.NoSound();
+                return false;
+            }
             ready = true;
             game.session.Ready();
         }

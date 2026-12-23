@@ -1,6 +1,8 @@
 #include "Maps.hpp"
 
 #include "Game.hpp"
+#include "GlobalNamespace/AudioClipAsyncLoader.hpp"
+#include "GlobalNamespace/AudioClipAsyncLoaderExtensions.hpp"
 #include "GlobalNamespace/BeatmapBasicData.hpp"
 #include "GlobalNamespace/BeatmapCharacteristicSO.hpp"
 #include "GlobalNamespace/BeatmapDataLoader.hpp"
@@ -12,10 +14,8 @@
 #include "Room.hpp"
 #include "System/Collections/Generic/Dictionary_2.hpp"
 #include "System/ValueTuple_2.hpp"
-#include "UnityEngine/HideFlags.hpp"
-#include "UnityEngine/Texture2D.hpp"
+#include "UnityEngine/AudioDataLoadState.hpp"
 #include "bsml/shared/Helpers/getters.hpp"
-#include "bsml/shared/Helpers/utilities.hpp"
 #include "songcore/shared/SongCore.hpp"
 
 namespace OneFifteen {
@@ -30,6 +30,7 @@ namespace OneFifteen {
         loaded.reset();
         next.reset();
         notes.clear();
+        if (sound) old.push_back(std::move(sound));
         job = Job{.run = run, .percent = std::move(percent), .done = std::move(done), .number = ++number};
     }
 
@@ -44,26 +45,27 @@ namespace OneFifteen {
     void Maps::Tick() {
         if (job && !Safely("Loading a map", [&] { Work(); }) && job) Done("The map's files could not be read.");
 
+        std::erase_if(old, [](auto& s) {
+            if (!s->clip->get_IsCompleted()) return false;
+            Safely("Giving a sound back", [&] { AudioClipAsyncLoaderExtensions::UnloadSong(Part<AudioClipAsyncLoader*>(BSML::Helpers::GetDiContainer()), s->level->beatmapLevelData); });
+            return true;
+        });
+
         // a picture is made on the game's thread: not while a song is on, and one a frame
         if (pictures.empty() || game.session.InSong() || game.InOtherSong()) return;
         auto [hash, bytes] = *pictures.begin();
         pictures.erase(pictures.begin());
         Safely("Showing a cover", [&] {
-            auto data = ArrayW<uint8_t>(static_cast<il2cpp_array_size_t>(bytes.size()));
-            std::copy(bytes.begin(), bytes.end(), data.begin());
-            auto sprite = BSML::Utilities::LoadSpriteRaw(data);
-            if (!sprite) return;
-            // else it goes with the next change of scenes
-            sprite->set_hideFlags(UnityEngine::HideFlags::DontUnloadUnusedAsset);
-            sprite->get_texture()->set_hideFlags(UnityEngine::HideFlags::DontUnloadUnusedAsset);
-            covers[hash] = sprite;
+            auto picture = MakePicture({reinterpret_cast<const uint8_t*>(bytes.data()), bytes.size()}, "Cover " + hash);
+            if (picture) covers[hash] = picture;
         });
-        ShowRoom();
+        ShowRoom(true);
     }
 
     void Maps::Work() {
         switch (job->step) {
             case Step::Look: return Look();
+            case Step::Sound: return Heard();
             case Step::Fetch:
                 // the player went into a song of their own: it is fetched again after it
                 if (game.InOtherSong()) {
@@ -95,17 +97,75 @@ namespace OneFifteen {
     void Maps::Look() {
         if (!Songs::AreSongsLoaded() || Songs::AreSongsRefreshing()) return;
         auto& hash = job->run.hash;
-        if (auto level = Songs::GetLevelByHash(hash)) return Read(level);
+        if (auto level = Find(hash)) return Listen(level);
+        Get(false);
+    }
 
+    SongCore::SongLoader::CustomBeatmapLevel* Maps::Ours(const std::string& hash) {
+        return Songs::GetLevelByPath(Songs::GetPreferredCustomLevelPath() / ("One Fifteen " + hash));
+    }
+
+    SongCore::SongLoader::CustomBeatmapLevel* Maps::Find(const std::string& hash) {
+        auto any = Songs::GetLevelByHash(hash);
+        if (any && !silent.contains(std::string(any->customLevelPath))) return any;
+        // its folder may hold what another version left there: only under the run's own hash
+        auto ours = Ours(hash);
+        if (!ours || silent.contains(std::string(ours->customLevelPath))) return nullptr;
+        auto id = static_cast<std::string>(ours->levelID), want = "custom_level_" + hash;
+        return id.size() >= want.size() && std::equal(want.begin(), want.end(), id.begin(), [](unsigned char a, unsigned char b) { return std::tolower(a) == std::tolower(b); }) ? ours : nullptr;
+    }
+
+    /// Opens the sound as the song will and asks what the game asks once the song would begin, when it is too late to say so.
+    /// Anything else that is wrong is Read's to say.
+    void Maps::Listen(SongCore::SongLoader::CustomBeatmapLevel* level) {
+        if (!game.CanEnter()) return Done(Busy);
+        auto loader = Part<AudioClipAsyncLoader*>(BSML::Helpers::GetDiContainer());
+        if (!loader || !level->beatmapLevelData) return Read(level);
+        auto clip = AudioClipAsyncLoaderExtensions::LoadSong(loader, level->beatmapLevelData);
+        if (!clip) return Read(level);
+        sound = std::make_unique<Sound>(Sound{.level = level, .clip = clip});
+        job->step = Step::Sound;
+    }
+
+    void Maps::Heard() {
+        if (!sound->clip->get_IsCompleted()) return;
+        auto plays = false;
+        UnityW<UnityEngine::AudioClip> clip;
+        if (sound->clip->get_IsCompletedSuccessfully()) clip = sound->clip->get_Result();
+        if (clip) {
+            auto now = Core::Clock::Local();
+            if (sound->until == 0) {
+                sound->until = now + 15000;
+                clip->LoadAudioData();
+            }
+            auto state = clip->get_loadState();
+            if (state == UnityEngine::AudioDataLoadState::Loading && now < sound->until) return;
+            plays = state != UnityEngine::AudioDataLoadState::Failed && clip->get_samples() != 0 && clip->get_length() != 0;
+        }
+        auto level = sound->level;
+        old.push_back(std::move(sound));
+        if (plays) return Read(level.ptr());
+        // the hash does not cover the sound. A copy of the player's own is left as it is: ours goes beside it
+        std::string folder(level->customLevelPath);
+        Log.warn("The sound in {} cannot be played", folder);
+        silent[folder] = job->run.hash;
+        Get(true);
+    }
+
+    void Maps::Get(bool mute) {
+        auto& hash = job->run.hash;
         // a map that turned out to be another version is not fetched over and over
         auto now = Core::Clock::Local();
         auto at = fetched.find(hash);
         auto just = at != fetched.end() && now - at->second < 60000;
-        if (job->again && just) return Done("The downloaded map is not the version this match uses.");
+        if (job->again && just) {
+            auto known = std::any_of(silent.begin(), silent.end(), [&](auto& s) { return s.second == hash; });
+            return Done(known ? "The map's sound cannot be played." : "The downloaded map is not the version this match uses.");
+        }
         auto folder = Songs::GetPreferredCustomLevelPath() / ("One Fifteen " + hash);
         std::error_code e;
         auto there = std::filesystem::exists(folder / "Info.dat", e) || std::filesystem::exists(folder / "info.dat", e);
-        if (just || (there && !job->again)) {
+        if (just || (there && !job->again && !mute)) {
             job->step = Step::Refresh;
             return;
         }
@@ -119,6 +179,7 @@ namespace OneFifteen {
                     if (!still()) return;
                     if (!failed.empty()) return Done(failed);
                     fetched[hash] = Core::Clock::Local();
+                    if (auto replaced = Ours(hash)) silent.erase(std::string(replaced->customLevelPath));
                     job->step = Step::Refresh;
                 });
             });
@@ -148,7 +209,7 @@ namespace OneFifteen {
         job->step = Step::Notes;
     }
 
-    UnityEngine::Sprite* Maps::Cover(const std::string& hash) {
+    UnityEngine::Texture2D* Maps::Cover(const std::string& hash) {
         if (auto c = covers.find(hash); c != covers.end() && c->second) return c->second.ptr();
         if (auto a = askAgain.find(hash); asked.count(hash) || (a != askAgain.end() && Core::Clock::Local() < a->second)) return nullptr;
         asked.insert(hash);

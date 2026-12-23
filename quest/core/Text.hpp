@@ -71,6 +71,7 @@ namespace OneFifteen::Core {
         }
         std::optional<int64_t> OptWhole() const { return v && v->IsNumber() ? std::optional(Whole()) : std::nullopt; }
         int Int() const { auto n = Whole(); return n > INT32_MAX ? INT32_MAX : n < INT32_MIN ? INT32_MIN : static_cast<int>(n); }
+        std::optional<bool> OptYes() const { return v && v->IsBool() ? std::optional(v->GetBool()) : std::nullopt; }
         bool Yes() const { return v && v->IsBool() && v->GetBool(); }
         template <class F> void Each(F f) const { if (v && v->IsArray()) for (auto& i : v->GetArray()) f(Read(&i)); }
         template <class F> void EachField(F f) const { if (v && v->IsObject()) for (auto& m : v->GetObject()) f(std::string(m.name.GetString(), m.name.GetStringLength()), Read(&m.value)); }

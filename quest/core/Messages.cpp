@@ -60,7 +60,7 @@ namespace OneFifteen::Core {
         n.noFail = r["noFail"].Yes();
         n.startAt = r["startAt"].OptWhole();
         r["players"].Each([&](Read p) {
-            n.players.push_back({ReadNamed(p), p["teamId"].Text(), p["state"].Text(), p["error"].OptText(), p["online"].Yes(), p["percent"].OptWhole()});
+            n.players.push_back({ReadNamed(p), p["teamId"].Text(), p["state"].Text(), p["error"].OptText(), p["online"].Yes(), p["percent"].OptWhole(), p["waived"].OptYes()});
         });
         return n;
     }

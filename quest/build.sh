@@ -29,8 +29,9 @@ if [ ! -d extern/libs ] || [ qpm.json -nt extern ]; then
 fi
 
 cmake -Wno-dev -G Ninja -S . -B "$out/pc" -DCMAKE_BUILD_TYPE="${CORE_BUILD:-Debug}" -DMBEDTLS="$mbedtls" >/dev/null
-limit cmake --build "$out/pc" --target core-test core-sim -- --quiet
+limit cmake --build "$out/pc" --target core-test core-sim screens -- --quiet
 "$out/pc/core-test"
+"$out/pc/screens"
 [ "${1:-}" = core ] && exit
 
 ndk="${ANDROID_NDK_HOME:-$HOME/Android/Sdk/ndk/27.1.12297006}"

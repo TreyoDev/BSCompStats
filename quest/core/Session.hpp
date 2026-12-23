@@ -54,10 +54,12 @@ namespace OneFifteen::Core {
         void Unlink() { connection.Say(Write("unlink").Done()); }
         /// The player wants out of the held song. Once it has begun there is no way out but the end, or an organiser.
         void StepOut();
+        /// The game is in place but has no sound to play: out again, and not in by itself.
+        void NoSound();
         void StepIn();
 
         // ---- for the screens
-        const Core::State* State() const { return state.get(); }
+        const std::shared_ptr<const Core::State>& State() const { return state; }
         bool Connected() const { return connection.Open(); }
         bool Linked() const { return !store.Key().empty(); }
         /// Shown while this game is not linked. Empty: none yet.
@@ -102,6 +104,7 @@ namespace OneFifteen::Core {
         void Act();
         void StartLoading(const Run& run);
         void SetForHello(const Text& runId);
+        void SetLeft(const Text& runId);
         void Out();
 
         IGame& game;
@@ -117,6 +120,8 @@ namespace OneFifteen::Core {
         mutable std::mutex gate;
         std::optional<Account> account;
         Text runForHello;
+        /// The run whose held song was left, until the server is known to have heard it. It may still count this game as ready there.
+        Text leftRun;
         bool fresh = true;
 
         std::shared_ptr<const Core::State> state;

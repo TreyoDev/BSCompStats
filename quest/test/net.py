@@ -165,9 +165,9 @@ KEY = 'of15_' + 'k' * 43; R = 'run_1'
 class Match:
     def __init__(self):
         self.ws = None; self.said = []; self.batches = {}; self.start = None; self.enter = False; self.run = True; self.hellos = []; self.acks = True; self.stopped = []
-        self.ask = True; self.conns = 0; self.replay = 'wanted'; self.calls = []; self.file = None; self.drop_after = None; self.most_ahead = 0; self.silent = False; self.ignore = 0; self.confirm = True
+        self.ask = True; self.conns = 0; self.replay = 'wanted'; self.calls = []; self.file = None; self.drop_after = None; self.most_ahead = 0; self.silent = False; self.ignore = 0; self.confirm = True; self.players = []
     def state(self):
-        run = {'id': R, 'mapId': 'pm', 'hash': H, 'difficulty': 'ExpertPlus', 'mode': 'Standard', 'attempt': 1, 'phase': 'loading', 'mine': True, 'enter': self.enter, 'startAt': self.start, 'noFail': True, 'players': [], 'waitingFor': None}
+        run = {'id': R, 'mapId': 'pm', 'hash': H, 'difficulty': 'ExpertPlus', 'mode': 'Standard', 'attempt': 1, 'phase': 'loading', 'mine': True, 'enter': self.enter, 'startAt': self.start, 'noFail': True, 'players': self.players, 'waitingFor': None}
         self.ws.say(type='state', rev=1, you={'id': 'p', 'name': 'P'}, active=True, event=None, match=None, run=run if self.run else None, stopped=self.stopped)
     def next(self): return len(self.batches)
     def socket(self, ws):
@@ -205,6 +205,8 @@ class Match:
         if self.calls.count('PUT') == 1: return 503, b'<html>not JSON'
         self.file = body; self.replay = 'kept'
         return 200, json.dumps({'status': 'kept', 'sha256': h['x-sha256']}).encode()
+    def drop(self): self.ws.c.shutdown(socket.SHUT_RDWR)
+    def mine(self, state): self.players = [{'id': 'p', 'name': 'P', 'teamId': 'A', 'state': state, 'online': True}]; self.state()
     says = lambda self, state: any(m['type'] == 'progress' and m['state'] == state for m in self.said)
 class Sim:
     def __init__(self, server, match, folder=None, **settings):
@@ -278,6 +280,34 @@ n = Match(); n.run = False; t = Sim(good, n, s.dir); after(n, t); check('the sam
 # stopped by an organiser; a held song is stepped out of when its run is gone
 m = Match(); s = Sim(good, m, songMs=60000); play(m, s); time.sleep(.5); m.run = False; m.stopped = [R]; m.state(); until('left', lambda: s.has('ended'))
 r = until('the result', lambda: next((x for x in m.said if x['type'] == 'result'), None)); check('says why', r['end'] == 'stopped'); s.end()
+
+# out of a held song: said before the menu is back, and a start that comes then is not taken up
+def hold(m, s):
+    until('loaded', lambda: m.says('loaded')); m.enter = True; m.state(); until('ready', lambda: m.says('ready')); m.said.clear()
+def again(m, s, what, run):
+    n = len(m.hellos); m.drop(); until('back', lambda: len(m.hellos) > n); check(what, m.hellos[-1].get('runId') == run, m.hellos[-1])
+m = Match(); s = Sim(good, m, leaveMs=1500); hold(m, s); s.tell('stepout'); until('left is said', lambda: m.says('left'), 1)
+check('before the menu is back', not s.has('ended')); m.start = int(time.time() * 1000) + 100; m.state(); time.sleep(.4)
+m.said.clear(); again(m, s, 'nor in hello', None); until('left, said again after a drop', lambda: m.says('left'), 1)
+check('nothing began', not s.has('ended') and not m.says('ready') and not m.says('playing')); m.start = None; m.enter = False; m.state()
+until('loads it again', lambda: m.says('loaded')); check('it never began', s.has('began')['at'] is None); s.end()
+
+# the same while the line is gone, or dead without anybody knowing: the server still counts them as ready
+for how in ('gone', 'dead'):
+    m = Match(); s = Sim(good, m); hold(m, s)
+    if how == 'gone': s.tell('away'); time.sleep(.2)
+    else: m.silent = True
+    s.tell('stepout'); until('out', lambda: s.has('ended')); time.sleep(.2); m.silent = False; m.players = [{'id': 'p', 'name': 'P', 'teamId': 'A', 'state': 'ready', 'online': False}]
+    if how == 'gone': n = len(m.hellos); s.tell('back'); until('back', lambda: len(m.hellos) > n); check('hello does not name the run', 'runId' not in m.hellos[-1])
+    else: again(m, s, 'hello does not name the run', None)
+    until('says where it stands', lambda: m.says('loaded')); again(m, s, how + ': nor while the server still has them as ready', None)
+    m.mine('loaded'); time.sleep(.2); again(m, s, how + ': it does once the server knows', R)
+    check(how + ': not back in by itself', sum(n['ev'] == 'entered' for n in s.news) == 1)
+    m.said.clear(); s.tell('stepin'); until('back in by hand', lambda: m.says('ready')); s.end()
+
+# in place, but the sound cannot be played
+m = Match(); s = Sim(good, m, silent='true'); until('loaded', lambda: m.says('loaded')); m.enter = True; m.state()
+until('out again', lambda: m.says('left')); time.sleep(.3); check('never ready, and not in by itself', not m.says('ready') and sum(n['ev'] == 'entered' for n in s.news) == 1); s.end()
 
 # a server that says nothing any more is left after ten seconds, for another try
 m = Match(); s = Sim(good, m); until('connected', lambda: m.hellos); m.silent = True; t = time.time(); until('left', lambda: m.conns > 1, 20); check('after 10 seconds', 8 < time.time() - t < 13); s.end()
