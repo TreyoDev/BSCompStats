@@ -9,9 +9,9 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 # a stack of its own, so scripts/test-mod.sh can run at the same time
-export COMPOSE_PROJECT_NAME=bscs-test-site TEST_PG_PORT=55433 TEST_REDIS_PORT=56380
-export DATABASE_URL="postgresql://bscs_test:bscs_test@127.0.0.1:55433/bscs_test?schema=public"
-export REDIS_URL="redis://127.0.0.1:56380"
+export COMPOSE_PROJECT_NAME=bscs-test-site TEST_PG_PORT="${SITE_PG_PORT:-25433}" TEST_REDIS_PORT="${SITE_REDIS_PORT:-26380}"   # below what the system gives out by itself
+export DATABASE_URL="postgresql://bscs_test:bscs_test@127.0.0.1:${TEST_PG_PORT}/bscs_test?schema=public"
+export REDIS_URL="redis://127.0.0.1:${TEST_REDIS_PORT}"
 export PORT="${PORT:-3110}"
 export APP_URL="http://127.0.0.1:${PORT}"
 export AUTH_SECRET="integration-tests-only-not-a-secret"
