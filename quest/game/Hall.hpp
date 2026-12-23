@@ -1,0 +1,40 @@
+#pragma once
+#include <functional>
+#include <memory>
+#include <optional>
+
+#include "../core/HallNow.hpp"
+#include "../look/Look.hpp"
+#include "GlobalNamespace/IReadonlyBeatmapData.hpp"
+#include "UnityEngine/Color.hpp"
+
+namespace OneFifteen {
+    /// The players in the map itself, full size and side by side, drawn with the game's own blocks, sabers, trails and sparks. Those are only looked up:
+    /// nothing of the game's is made or changed. Nothing in here can be cut, counts, or is known to anybody else. The same as pc/Game/Hall.cs.
+    class Hall {
+    public:
+        using Line = std::function<void(const Text& player, const std::function<void(const Core::Timeline&)>&)>;
+
+        /// `colors`: the map's own, left and right. Throws when the game has not what it takes.
+        Hall(const std::vector<Core::RunPlayer>& players, const Sides* sides, const UnityEngine::Color (&colors)[2], GlobalNamespace::IReadonlyBeatmapData* map, float speed, float distance);
+        /// All of it, now.
+        ~Hall();
+        Hall(const Hall&) = delete;
+
+        int Count() const;
+        /// One alone, or everybody (-1).
+        int only = -1;
+        /// Whose head is not drawn, as the viewer stands in it. -1: nobody's.
+        int inside = -1;
+
+        void Say(int i, const Text& numbers);
+        /// The names look to the viewer, who only ever turns around upright.
+        void Face(float turn);
+        /// Every frame. `now`: the song's time; none when there is nothing to show yet. Each stands still where their own play ends.
+        void Draw(const std::optional<double>& now, const Line& line);
+
+    private:
+        struct Things;
+        std::unique_ptr<Things> it;
+    };
+}
