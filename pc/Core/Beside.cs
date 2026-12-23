@@ -11,18 +11,19 @@ namespace OneFifteen.Core
         /// <summary>What counts: No Fail halves the whole score once it was needed.</summary>
         public static int Score(WatchPlayer p) => p.failed ? p.score / 2 : p.score;
 
-        /// <summary>1 is the best, and the same score is the same place. 0: nothing of theirs yet, or nobody to be compared with.</summary>
+        /// <summary>1 is the best, and the same score is the same place. 0: nothing of theirs yet, nobody to be compared with, or nobody has hit anything.</summary>
         public static int Rank(IReadOnlyList<WatchPlayer> all, int i)
         {
             if (all[i].waiting) return 0;
-            int rank = 1, others = 0;
+            int rank = 1, others = 0, most = Score(all[i]);
             for (var k = 0; k < all.Count; k++)
             {
                 if (k == i || all[k].waiting) continue;
                 others++;
+                most = Math.Max(most, Score(all[k]));
                 if (Score(all[k]) > Score(all[i])) rank++;
             }
-            return others == 0 ? 0 : rank;
+            return others == 0 || most == 0 ? 0 : rank;
         }
 
         public static string Place(int rank) => rank <= 0 ? "" : rank == 1 ? "1st" : rank == 2 ? "2nd" : rank == 3 ? "3rd" : rank + "th";
@@ -52,6 +53,30 @@ namespace OneFifteen.Core
     {
         /// <summary>Cuts are known once the swing is over, and blocks have to be known while they still come.</summary>
         public const double Behind = 2;
+
+        /// <summary>Lets go of the others when the headset does not keep up: for two seconds in a row less than 85 of 100 frames came. Not in the first seconds, where the game itself is uneven.</summary>
+        public sealed class Guard
+        {
+            const double Begins = 6000, Window = 1000, Least = 0.85;
+            readonly double rate;
+            double all, now;
+            int frames, slow;
+            /// <param name="rate">Of the headset, in a second. 0: not known, and then nothing is ever let go of.</param>
+            public Guard(double rate) { this.rate = rate; }
+            /// <summary>Every frame, how long it took. True: enough.</summary>
+            public bool Slow(double ms)
+            {
+                all += ms;
+                if (rate <= 0 || all < Begins) return false;
+                now += ms;
+                frames++;
+                if (now < Window) return false;
+                slow = frames * 1000 / now < rate * Least ? slow + 1 : 0;
+                now = 0;
+                frames = 0;
+                return slow >= 2;
+            }
+        }
 
         /// <summary>The player's own numbers so far, for the moment the others are at. Room for them is made before the song.</summary>
         public sealed class Past

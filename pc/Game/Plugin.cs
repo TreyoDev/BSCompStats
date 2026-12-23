@@ -94,7 +94,7 @@ namespace OneFifteen
                 Plugin.Log.Info("Headset: " + (head.isValid ? head.name + " by " + head.manufacturer : "none") + ", through " + XRSettings.loadedDeviceName + ", " + XRDevice.refreshRate + " Hz, " + XRSettings.eyeTextureWidth + " x " + XRSettings.eyeTextureHeight
                     + "; controllers: " + InputDevices.GetDeviceAtXRNode(XRNode.LeftHand).name + ", " + InputDevices.GetDeviceAtXRNode(XRNode.RightHand).name);
                 Plugin.Log.Info("Computer: " + SystemInfo.operatingSystem + "; " + SystemInfo.processorType + ", " + SystemInfo.processorCount + " threads; " + SystemInfo.systemMemorySize + " MB; "
-                    + SystemInfo.graphicsDeviceName + ", " + SystemInfo.graphicsMemorySize + " MB, driver " + SystemInfo.graphicsDeviceVersion);
+                    + SystemInfo.graphicsDeviceName + ", " + SystemInfo.graphicsMemorySize + " MB, " + SystemInfo.graphicsDeviceVersion);
                 Plugin.Log.Info("Mods: " + string.Join(", ", PluginManager.EnabledPlugins.Select(p => p.Name + " " + p.HVersion)));
                 Plugin.Log.Info("Songs: " + (SongCore.Loader.AreSongsLoaded ? SongCore.Loader.CustomLevels.Count + " of the player's own" : "still loading"));
             }

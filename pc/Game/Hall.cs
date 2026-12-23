@@ -204,7 +204,7 @@ namespace OneFifteen
         /// <summary>The others stand this much further on than the player: level with them only their blocks would be seen without turning around.</summary>
         const float Ahead = 2.5f;
         // over the blocks (and where many have a clock), and far away when somebody plays: the eyes stay where they are
-        Vector3 SignAt => own < 0 ? new Vector3(0, 3.2f, 3) : new Vector3(0, 4.9f, 9);
+        Vector3 SignAt => own < 0 ? new Vector3(0, 3.2f, 3) : new Vector3(0, 5.2f, 9);
 
         FloatingScreen Board(Vector2 size, Vector3 at)
         {

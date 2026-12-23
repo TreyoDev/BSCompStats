@@ -41,6 +41,9 @@ namespace OneFifteen
         DiContainer game;
         FloatingScreen sign;
         Neighbours neighbours;
+        Beside.Guard guard;
+        /// <summary>For the log: whether the others were there in this song.</summary>
+        string with = "";
         // made before the song: in it only two numbers a frame go in
         Smooth smooth;
         TextMeshProUGUI words;
@@ -147,8 +150,10 @@ namespace OneFifteen
                 var s = session;
                 var key = s.Store.Key;
                 var level = map.Level.GetDifficultyBeatmapData(map.Key.beatmapCharacteristic, map.Key.difficulty);
+                guard = new Beside.Guard(XRDevice.refreshRate);
                 neighbours = Neighbours.Make(s.State?.run ?? run, s.State?.match, s.State?.you?.id, s.Server, () => key, game.Resolve<ColorScheme>(), game.Resolve<IReadonlyBeatmapData>(),
                     level?.noteJumpMovementSpeed ?? 0, game.Resolve<IVariableMovementDataProvider>().jumpDistance);
+                if (neighbours != null) with = " with the others beside";
                 Plugin.Log.Info(neighbours == null ? "Nobody else to show beside this player" : "The others are shown beside this player");
             }
             catch (Exception e) { Plugin.Log.Error("The others are not shown: " + e); Alone(); }
@@ -228,7 +233,8 @@ namespace OneFifteen
             Alone();
             if (!begun) return;
             var frames = smooth;
-            System.Threading.Tasks.Task.Run(() => Plugin.Log.Info("The song's frames: " + frames.Tell()));
+            var beside = with;
+            System.Threading.Tasks.Task.Run(() => Plugin.Log.Info("The song's frames" + beside + ": " + frames.Tell()));
             try { LastOf(); } catch (Exception e) { Plugin.Log.Error(e); }
             recorder = null;
             var cleared = r.levelEndStateType == LevelCompletionResults.LevelEndStateType.Cleared;
@@ -296,6 +302,12 @@ namespace OneFifteen
             if (!begun || over || audio == null) return;
             var t = audio.songTime;
             smooth.Add(Time.unscaledDeltaTime * 1000, t);
+            if (neighbours != null && guard.Slow(Time.unscaledDeltaTime * 1000))
+            {
+                with = " with the others beside until " + (int)t + " s";
+                Alone();
+                Plugin.Log.Warn("The headset did not keep up: the others are not shown any more in this song");
+            }
             var still = audio.state == AudioTimeSyncController.State.Paused;
             if (still != paused)
             {

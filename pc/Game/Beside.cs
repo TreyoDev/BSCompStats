@@ -89,7 +89,7 @@ namespace OneFifteen
             for (var i = 0; i < then.Length; i++)
             {
                 var o = then[i];
-                if (i == me) { o.waiting = double.IsNaN(t) || !past.At(t, o); continue; }
+                if (i == me) { o.waiting = double.IsNaN(t); if (!o.waiting && !past.At(t, o)) { o.score = o.misses = 0; o.failed = false; o.accuracy = 0; } continue; }
                 var line = hall.Who(i).Line;
                 o.waiting = !line.Reach(out _, out var to, out _, out _) || double.IsNaN(t);
                 if (o.waiting) continue;
