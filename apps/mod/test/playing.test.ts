@@ -67,5 +67,8 @@ describe('playing', () => {
     await poke();
     await until('done', async () => (await run(id)).phase === 'done');
     for (const g of all) expect(g.songs).toHaveLength(1);
+    // all four scored the same: the games are told it is over, though nobody has closed its scores
+    await inState(all[0], 'the tie', (s) => s.run === null && s.match!.maps[0]!.played && s.match!.maps[0]!.winnerId === null);
+    expect(all[0].state!.match!.maps[1]!.played).toBe(false);
   });
 });

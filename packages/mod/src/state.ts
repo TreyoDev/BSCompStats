@@ -157,7 +157,8 @@ export async function buildState(playerId: string, presence: Presence, cache: Ma
       status: planned?.isTiebreaker || pm.id === ctx.designatedTiebreakerId ? ('tiebreaker' as const) : action ? (action.type === 'PICK' ? ('picked' as const) : ('banned' as const)) : ('open' as const),
       teamId: action?.teamId ?? null,
       order: planned?.order ?? null,
-      played: mm?.scoresClosedAt != null,
+      // scores are closed by hand, often much later: a tie has no winner to show for it, so it counts from when it is known
+      played: mm != null && (mm.scoresClosedAt != null || (result?.decided === true && !mm.modRuns.some((r) => OPEN_PHASES.includes(r.phase as RunPhase)))),
       winnerId: result?.winnerId ?? null,
       lineups: Object.fromEntries(shown.map((l) => [l.teamId, l.slots.map((s) => s.playerId)])),
       scores: Object.entries(result?.teams ?? {}).flatMap(([teamId, t]) => t.runs.map((r) => ({ playerId: r.playerId, teamId, accuracy: r.accuracy }))),
