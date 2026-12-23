@@ -176,21 +176,32 @@ namespace OneFifteen::Core {
         if (map) map->Now();
     }
 
-    void Files::Cover(const std::string& hash, std::function<void(std::string)> done) {
-        covers.Do([=, this] {
+    void Files::Picture(const std::string& path, std::function<void(std::string)> done) {
+        std::shared_ptr<Net::Stop> mine;
+        {
+            std::lock_guard lock(gate);
+            mine = this->picture;
+        }
+        pictures.Do([=, this] {
             std::string picture;
-            try {
+            if (!mine->Is()) try {
                 Net::Request r;
-                r.url = base + "/covers/" + hash;
+                r.url = base + "/" + path;
                 r.headers["Authorization"] = "Bearer " + key();
                 r.sink = [&](std::span<const uint8_t> b) {
                     if (picture.size() + b.size() > 8 << 20) throw Net::Error("the picture is too large");
                     picture.append(reinterpret_cast<const char*>(b.data()), b.size());
                 };
-                auto a = Net::Fetch(r, stop);
+                auto a = Net::Fetch(r, *mine);
                 if (a.status != 200) picture.clear();
-            } catch (const std::exception& x) { picture.clear(); Log::Info("Cover " + hash + ": " + x.what()); }
+            } catch (const std::exception& x) { picture.clear(); Log::Info(path + ": " + x.what()); }
             done(std::move(picture));
         });
+    }
+
+    void Files::StopPictures() {
+        std::lock_guard lock(gate);
+        picture->Now();
+        picture = std::make_shared<Net::Stop>();
     }
 }

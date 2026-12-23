@@ -6,8 +6,8 @@ namespace OneFifteen::Core {
     static Named ReadNamed(Read r) { return {r["id"].Text(), r["name"].Text()}; }
 
     static Team ReadTeam(Read r) {
-        Team t{ReadNamed(r), r["color"].Text(), r["color2"].Text(), r["logo"].OptText(), r["wins"].Int(), {}};
-        r["players"].Each([&](Read p) { t.players.push_back({ReadNamed(p), p["avatar"].OptText()}); });
+        Team t{ReadNamed(r), r["color"].Text(), r["color2"].Text(), r["logo"].OptText(), r["picture"].OptText(), r["wins"].Int(), {}};
+        r["players"].Each([&](Read p) { t.players.push_back({ReadNamed(p), p["avatar"].OptText(), p["picture"].OptText()}); });
         return t;
     }
 

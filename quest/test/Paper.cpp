@@ -73,7 +73,7 @@ namespace OneFifteen {
         float round = 0;
         Corners corners = Corners::All;
         string art, hash;
-        bool upsideDown = false, dark = false, cover = false;
+        bool upsideDown = false, dark = false, cover = false, photo = false;
 
         string Path() const {
             auto R = [&](Corners a, Corners b) { return Has(corners, a) && Has(corners, b) ? std::min(round, std::min(w, h) / 2) : 0; };
@@ -82,7 +82,13 @@ namespace OneFifteen {
             return "M" + N(x + a) + " " + N(y) + "H" + N(x + w - b) + A(b, b, b) + "V" + N(y + h - c) + A(c, -c, c) + "H" + N(x + d) + A(d, -d, -d) + "V" + N(y + a) + A(a, a, -a) + "Z";
         }
         void Draw(string& to) override {
-            static int filters = 0, clips = 0;
+            static int filters = 0, clips = 0, photos = 0;
+            if (photo) {
+                if (hash.empty() || !std::filesystem::is_regular_file(covers / "../pictures" / hash)) return;
+                auto id = "p" + std::to_string(++photos);
+                to += "<clipPath id=\"" + id + "\"><path d=\"" + Path() + "\"/></clipPath><image clip-path=\"url(#" + id + ")\" href=\"" + hash + "\" x=\"" + N(x) + "\" y=\"" + N(y) + "\" width=\"" + N(w) + "\" height=\"" + N(h) + "\"/>\n";
+                return;
+            }
             if (!art.empty()) {
                 auto id = "t" + std::to_string(++filters);
                 to += "<filter id=\"" + id + "\" color-interpolation-filters=\"sRGB\" x=\"0\" y=\"0\" width=\"1\" height=\"1\"><feColorMatrix values=\"" + N(color.r) + " 0 0 0 0 0 " + N(color.g) + " 0 0 0 0 0 " + N(color.b) + " 0 0 0 0 0 1 0\"/></filter>";
@@ -178,6 +184,7 @@ namespace OneFifteen {
         b.art = string("Game/art/") + name + ".png"; b.upsideDown = upsideDown;
     }
     void Cover::Show(const Core::Text& hash, bool dark) { auto& b = Thing::As<ABox>(*this); b.cover = true; b.hash = hash; b.dark = dark; }
+    void Photo::Show(const MaybeText& id) { auto& b = Thing::As<ABox>(*this); b.photo = true; b.hash = id.value_or(""); }
 
     Label::Label(Group& g, Place p, Align side, OneFifteen::Color c) : Piece(In(g, ALabel())) {
         auto& l = Thing::As<ALabel>(*this);
@@ -198,6 +205,7 @@ namespace OneFifteen {
     }
     void Label::Color(OneFifteen::Color c) { Thing::As<ALabel>(*this).color = c; }
     void Label::Space(float space) { Thing::As<ALabel>(*this).space = space; }
+    Text Label::Initial(const Core::Text& name) { return Words::Initial(name, ::Has); }
     float Label::Width(const Core::Text& s, float size) {
         float w = 0;
         for (auto c : Words::Letters(Words::Clean(s, ::Has))) { auto l = letters.find(c); w += l == letters.end() ? 1 : l->second; }
@@ -271,6 +279,11 @@ static void Check() {
     Is(Words::Clean("Žofie 音\u200B\n", has), "Žofie 音", "other letters");
     Is(Words::Clean("\xF0\x9F\x8E", has), "?", "half a sign");
     Is(Words::Clean("", has), "", "no name");
+    Is(Words::Initial("trey", has), "T", "an initial");
+    Is(Words::Initial("<b> 7up", has), "B", "an initial after signs");
+    Is(Words::Initial("_- 音", has), "音", "another letter");
+    Is(Words::Initial("𝕱𝖆𝖓", has), "F", "a fancy initial");
+    Is(Words::Initial("🎉", has), "", "no initial");
 
     using P = RunPlayer;
     auto p = [](const char* id, const char* state, bool online = true, std::optional<bool> waived = {}) { P p; p.id = p.name = id; p.teamId = "A"; p.state = state; p.online = online; p.waived = waived; return p; };

@@ -250,5 +250,16 @@ namespace OneFifteen
             var clean = t.ToString().Trim();
             return clean == "" && s.Trim() != "" ? "?" : clean;
         }
+
+        /// <summary>What stands for someone without a picture: the first letter or number of their name. Nothing when it has none.</summary>
+        public static string Initial(string name, Func<char, bool> has)
+        {
+            foreach (var c in Clean(name, has))
+            {
+                if (c >= 'a' && c <= 'z') return ((char)(c - 32)).ToString();
+                if (c >= '0' && c <= '9' || c >= 'A' && c <= 'Z' || c >= 0xC0 && !(c >= 0x2000 && c < 0x3040)) return c.ToString();
+            }
+            return "";
+        }
     }
 }

@@ -96,6 +96,8 @@ namespace OneFifteen {
         /// Other people's words made fit to show: what the game has no letter for is left out, so that no empty box stands there. Fancy
         /// letters made of mathematical signs, which names are fond of, become the plain ones they stand for.
         Text Clean(const Text& s, const std::function<bool(char16_t)>& has);
+        /// What stands for someone without a picture: the first letter or number of their name. Nothing when it has none.
+        Text Initial(const Text& name, const std::function<bool(char16_t)>& has);
         /// The letters of UTF-8, one after the other. Whatever is not UTF-8 comes as U+FFFD.
         std::u32string Letters(std::string_view s);
     }

@@ -57,6 +57,13 @@ namespace OneFifteen {
         void Show(const Text& hash, bool dark = false);
     };
 
+    /// A team's logo or a player's picture. Nothing until it is there.
+    class Photo : public Box {
+    public:
+        explicit Photo(Group& g) : Box(g) {}
+        void Show(const MaybeText& id);
+    };
+
     enum class Align { Left, Center, Right };
 
     /// Text in the game's letters. Capitals stand in the middle of the height given. Too long: smaller down to `min`, then cut with dots.
@@ -72,6 +79,7 @@ namespace OneFifteen {
         void Line(const OneFifteen::Line& l);
         void Color(OneFifteen::Color c);
         void Space(float space);
+        static Core::Text Initial(const Core::Text& name);
         /// How wide something is at a size, near enough to place things beside it.
         static float Width(const Core::Text& s, float size);
     };

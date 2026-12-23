@@ -24,7 +24,7 @@ namespace OneFifteen {
         int maxScore = 0;
     };
 
-    /// Gets maps and covers, and gets a map into memory. Everything slow is off the game's thread. SongCore works out the hash of what is
+    /// Gets maps and pictures, and gets a map into memory. Everything slow is off the game's thread. SongCore works out the hash of what is
     /// in a folder: only a map it knows under the run's own hash is ever used.
     class Maps {
     public:
@@ -35,7 +35,9 @@ namespace OneFifteen {
         /// Every frame.
         void Tick();
         /// A map's cover, or null for now: the room is shown again when it has come.
-        UnityEngine::Texture2D* Cover(const std::string& hash);
+        UnityEngine::Texture2D* Cover(const std::string& hash) { return Picture("covers/" + hash); }
+        /// The same for a team's logo or a player's picture.
+        UnityEngine::Texture2D* Photo(const std::string& id) { return Picture("pictures/" + id); }
 
     private:
         enum class Step { Look, Sound, Fetch, Refresh, Refreshing, Notes };
@@ -48,6 +50,7 @@ namespace OneFifteen {
             std::shared_future<void> refresh;
             int number = 0;
         };
+        UnityEngine::Texture2D* Picture(const std::string& path);
         void Work();
         void Look();
         /// The map, from any folder, unless its sound is known not to play.
@@ -76,8 +79,10 @@ namespace OneFifteen {
         /// Folders here whose sound could not be played, and their maps' hashes.
         std::map<std::string, std::string> silent;
         std::map<std::string, double> fetched, askAgain;
-        std::map<std::string, SafePtrUnity<UnityEngine::Texture2D>> covers;
-        std::map<std::string, std::string> pictures;
+        /// Covers, logos and players' pictures by their path on the server, and the files of those still to be made.
+        std::map<std::string, SafePtrUnity<UnityEngine::Texture2D>> pictures;
+        std::map<std::string, std::string> came;
         std::set<std::string> asked;
+        bool songOn = false;
     };
 }

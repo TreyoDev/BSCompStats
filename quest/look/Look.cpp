@@ -246,4 +246,12 @@ namespace OneFifteen {
         if (from == Text::npos) return any ? "?" : "";
         return t.substr(from, t.find_last_not_of(' ') - from + 1);
     }
+    Text Words::Initial(const Text& name, const std::function<bool(char16_t)>& has) {
+        Text one;
+        for (auto c : Letters(Clean(name, has))) {
+            if (c >= 'a' && c <= 'z') c -= 32;
+            if ((c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z') || (c >= 0xC0 && !(c >= 0x2000 && c < 0x3040))) { Put(one, c); break; }
+        }
+        return one;
+    }
 }

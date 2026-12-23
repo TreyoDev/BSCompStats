@@ -127,6 +127,18 @@ namespace OneFifteen
         }
     }
 
+    /// <summary>A team's logo or a player's picture. Nothing until it is there.</summary>
+    public sealed class Photo : Box
+    {
+        public Photo(Group g) : base(g) { }
+        public void Show(string id)
+        {
+            var t = id == null ? null : Host.Instance.Maps.Photo(id);
+            On = t != null;
+            if (t != null) Show(t, new Rect(0, 0, 1, 1));
+        }
+    }
+
     /// <summary>Draws itself bent with the game's screens, as the game's own images do: the bend goes to the shader in the third texture coordinate.</summary>
     sealed class Shape : MaskableGraphic
     {
@@ -260,6 +272,8 @@ namespace OneFifteen
 
         static TMP_FontAsset Font => BeatSaberUI.MainTextFont;
         static bool Has(char c) => Font.HasCharacter(c, true, true);
+
+        public static string Initial(string name) => Words.Initial(name, Has);
 
         /// <summary>How wide something is at a size, near enough to place things beside it.</summary>
         public static float Width(string s, float size)

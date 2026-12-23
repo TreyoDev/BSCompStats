@@ -247,6 +247,12 @@ namespace OneFifteen {
         Color(t ? OneFifteen::Color{light, light, light} : Look::Raised);
     }
 
+    void Photo::Show(const MaybeText& id) {
+        auto t = id ? Game::Instance->maps.Photo(*id) : nullptr;
+        On(t);
+        if (t) Picture(*it, t, {0, 0, 1, 1});
+    }
+
     // ------------------------------------------------------------ text
 
     namespace Font {
@@ -335,6 +341,7 @@ namespace OneFifteen {
         it->text->set_color(Ours(c));
     }
     void Label::Space(float space) { it->text->set_characterSpacing(space); }
+    Text Label::Initial(const Core::Text& name) { return Words::Initial(name, Font::Has); }
     float Label::Width(const Core::Text& s, float size) {
         float w = 0;
         for (auto c : Words::Letters(Words::Clean(s, Font::Has))) w += std::max(0.f, Font::Width(static_cast<char16_t>(c)));

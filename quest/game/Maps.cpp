@@ -51,13 +51,16 @@ namespace OneFifteen {
             return true;
         });
 
-        // a picture is made on the game's thread: not while a song is on, and one a frame
-        if (pictures.empty() || game.session.InSong() || game.InOtherSong()) return;
-        auto [hash, bytes] = *pictures.begin();
-        pictures.erase(pictures.begin());
-        Safely("Showing a cover", [&] {
-            auto picture = MakePicture({reinterpret_cast<const uint8_t*>(bytes.data()), bytes.size()}, "Cover " + hash);
-            if (picture) covers[hash] = picture;
+        // nothing is fetched while a song is on, and no picture made: that is done on the game's thread, one a frame
+        auto on = game.session.InSong() || game.InOtherSong();
+        if (on && !songOn) files.StopPictures();
+        songOn = on;
+        if (came.empty() || on) return;
+        auto [path, bytes] = *came.begin();
+        came.erase(came.begin());
+        Safely("Showing a picture", [&] {
+            auto picture = MakePicture({reinterpret_cast<const uint8_t*>(bytes.data()), bytes.size()}, "One Fifteen " + path);
+            if (picture) pictures[path] = picture;
         });
         ShowRoom(true);
     }
@@ -209,15 +212,16 @@ namespace OneFifteen {
         job->step = Step::Notes;
     }
 
-    UnityEngine::Texture2D* Maps::Cover(const std::string& hash) {
-        if (auto c = covers.find(hash); c != covers.end() && c->second) return c->second.ptr();
-        if (auto a = askAgain.find(hash); asked.count(hash) || (a != askAgain.end() && Core::Clock::Local() < a->second)) return nullptr;
-        asked.insert(hash);
-        files.Cover(hash, [this, hash](std::string picture) {
-            game.OnMain([this, hash, picture = std::move(picture)] {
-                asked.erase(hash);
-                askAgain[hash] = Core::Clock::Local() + 20000;
-                if (!picture.empty()) pictures[hash] = picture;
+    UnityEngine::Texture2D* Maps::Picture(const std::string& path) {
+        if (auto p = pictures.find(path); p != pictures.end() && p->second) return p->second.ptr();
+        if (auto a = askAgain.find(path); songOn || asked.count(path) || (a != askAgain.end() && Core::Clock::Local() < a->second)) return nullptr;
+        asked.insert(path);
+        files.Picture(path, [this, path](std::string picture) {
+            game.OnMain([this, path, picture = std::move(picture)] {
+                asked.erase(path);
+                // broken off by a song: again as soon as it is over
+                if (!songOn) askAgain[path] = Core::Clock::Local() + 20000;
+                if (!picture.empty()) came[path] = picture;
             });
         });
         return nullptr;

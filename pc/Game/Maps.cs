@@ -24,12 +24,13 @@ namespace OneFifteen
         public int MaxScore;
     }
 
-    /// <summary>Gets maps and covers, and gets a map into memory. Everything slow is off the game's thread.</summary>
+    /// <summary>Gets maps and pictures, and gets a map into memory. Everything slow is off the game's thread.</summary>
     public sealed class Maps
     {
         readonly string files;
         readonly Func<string> key;
-        readonly Dictionary<string, Texture2D> covers = new Dictionary<string, Texture2D>();
+        // covers, logos and players' pictures, by their path on the server
+        readonly Dictionary<string, Texture2D> pictures = new Dictionary<string, Texture2D>();
         readonly HashSet<string> asked = new HashSet<string>();
         readonly Queue<string> wanted = new Queue<string>();
         readonly Dictionary<string, int> missed = new Dictionary<string, int>();
@@ -219,68 +220,81 @@ namespace OneFifteen
         }
 
         /// <summary>A map's cover, or null for now: CoverCame is called when there is one more.</summary>
-        public Texture2D Cover(string hash)
+        public Texture2D Cover(string hash) => Picture("covers/" + hash);
+        /// <summary>The same for a team's logo or a player's picture.</summary>
+        public Texture2D Photo(string id) => Picture("pictures/" + id);
+        Texture2D Picture(string path)
         {
-            if (covers.TryGetValue(hash, out var t)) return t;
-            if (asked.Add(hash))
+            if (pictures.TryGetValue(path, out var t)) return t;
+            if (asked.Add(path))
             {
-                wanted.Enqueue(hash);
-                if (!fetching) Host.Instance.StartCoroutine(FetchCovers());
+                wanted.Enqueue(path);
+                if (!fetching) Host.Instance.StartCoroutine(FetchPictures());
             }
             return null;
         }
         public event Action CoverCame;
+        static bool SongOn => Host.Instance.Session.InSong || Host.Instance.InOtherSong;
 
         /// <summary>One after the other, so that a whole pool of them never comes in one frame.</summary>
-        IEnumerator FetchCovers()
+        IEnumerator FetchPictures()
         {
             fetching = true;
             while (wanted.Count > 0)
             {
-                var hash = wanted.Dequeue();
+                // nothing is fetched, read or made while a song is on
+                while (SongOn) yield return null;
+                var path = wanted.Dequeue();
+                var size = path.StartsWith("covers/") ? CoverSize : PhotoSize;
+                var broken = false;
                 Task<byte[]> work = null;
-                using (var r = Get("/covers/" + hash, new DownloadHandlerBuffer()))
+                using (var r = Get("/" + path, new DownloadHandlerBuffer()))
                 {
                     r.timeout = 30;
-                    yield return r.SendWebRequest();
-                    if (r.result == UnityWebRequest.Result.Success) { var file = r.downloadHandler.data; work = Task.Run(() => Pixels(file)); }
+                    var going = r.SendWebRequest();
+                    while (!going.isDone)
+                    {
+                        if (!broken && SongOn) { broken = true; r.Abort(); }
+                        yield return null;
+                    }
+                    if (!broken && r.result == UnityWebRequest.Result.Success) { var file = r.downloadHandler.data; work = Task.Run(() => Pixels(file, size)); }
                 }
+                if (broken) { wanted.Enqueue(path); continue; }
                 while (work != null && !work.IsCompleted) yield return null;
-                // a picture is made on the game's thread: not while a song is on
-                while (Host.Instance.Session.InSong || Host.Instance.InOtherSong) yield return null;
+                while (SongOn) yield return null;
                 if (work == null || work.IsFaulted)
                 {
-                    if (work != null) Plugin.Log.Warn("Cover " + hash + ": " + work.Exception.GetBaseException().Message);
-                    Host.Instance.StartCoroutine(Again(hash));
+                    if (work != null) Plugin.Log.Warn(path + ": " + work.Exception.GetBaseException().Message);
+                    Host.Instance.StartCoroutine(Again(path));
                     continue;
                 }
-                var t = new Texture2D(CoverSize, CoverSize, TextureFormat.BGRA32, true) { name = "Cover " + hash, wrapMode = TextureWrapMode.Clamp, hideFlags = HideFlags.DontUnloadUnusedAsset };
+                var t = new Texture2D(size, size, TextureFormat.BGRA32, true) { name = "One Fifteen " + path, wrapMode = TextureWrapMode.Clamp, hideFlags = HideFlags.DontUnloadUnusedAsset };
                 t.SetPixelData(work.Result, 0);
                 t.Apply(true, true);
-                covers[hash] = t;
+                pictures[path] = t;
                 CoverCame?.Invoke();
                 yield return null;
             }
             fetching = false;
         }
 
-        IEnumerator Again(string hash)
+        IEnumerator Again(string path)
         {
-            missed.TryGetValue(hash, out var n);
-            missed[hash] = ++n;
+            missed.TryGetValue(path, out var n);
+            missed[path] = ++n;
             yield return new WaitForSecondsRealtime(Mathf.Min(300, 20 * n));
-            asked.Remove(hash);
-            Cover(hash);
+            asked.Remove(path);
+            Picture(path);
         }
 
-        const int CoverSize = 400;
+        const int CoverSize = 400, PhotoSize = 128;
 
         /// <summary>The middle of the picture as a square, lowest row first as the game wants it. Not on the game's thread.</summary>
-        static byte[] Pixels(byte[] file)
+        static byte[] Pixels(byte[] file, int size)
         {
             using (var from = new MemoryStream(file))
             using (var all = new Bitmap(from))
-            using (var square = new Bitmap(CoverSize, CoverSize, PixelFormat.Format32bppArgb))
+            using (var square = new Bitmap(size, size, PixelFormat.Format32bppArgb))
             {
                 using (var g = System.Drawing.Graphics.FromImage(square))
                 using (var edge = new ImageAttributes())
@@ -290,11 +304,11 @@ namespace OneFifteen
                     g.InterpolationMode = InterpolationMode.HighQualityBicubic;
                     g.PixelOffsetMode = PixelOffsetMode.HighQuality;
                     var side = Math.Min(all.Width, all.Height);
-                    g.DrawImage(all, new Rectangle(0, 0, CoverSize, CoverSize), (all.Width - side) / 2, (all.Height - side) / 2, side, side, GraphicsUnit.Pixel, edge);
+                    g.DrawImage(all, new Rectangle(0, 0, size, size), (all.Width - side) / 2, (all.Height - side) / 2, side, side, GraphicsUnit.Pixel, edge);
                 }
-                var bits = square.LockBits(new Rectangle(0, 0, CoverSize, CoverSize), ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
-                var to = new byte[CoverSize * CoverSize * 4];
-                for (var y = 0; y < CoverSize; y++) Marshal.Copy(bits.Scan0 + y * bits.Stride, to, (CoverSize - 1 - y) * CoverSize * 4, CoverSize * 4);
+                var bits = square.LockBits(new Rectangle(0, 0, size, size), ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
+                var to = new byte[size * size * 4];
+                for (var y = 0; y < size; y++) Marshal.Copy(bits.Scan0 + y * bits.Stride, to, (size - 1 - y) * size * 4, size * 4);
                 square.UnlockBits(bits);
                 return to;
             }

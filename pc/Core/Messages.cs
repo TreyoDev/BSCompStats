@@ -39,11 +39,11 @@ namespace OneFifteen.Core
 
     public sealed class You { public string id, name, avatar, teamId, teamName, teamColor; }
     public class Named { public string id, name; }
-    public sealed class Player : Named { public string avatar; }
+    public sealed class Player : Named { public string avatar, picture; }
 
     public sealed class Team : Named
     {
-        public string color, color2, logo;
+        public string color, color2, logo, picture;
         public int wins;
         public List<Player> players = new List<Player>();
     }

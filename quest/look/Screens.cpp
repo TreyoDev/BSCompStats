@@ -45,6 +45,27 @@ namespace OneFifteen {
         }
     };
 
+    static MaybeText PictureOf(const Team& t, const Text& id) {
+        for (auto& p : t.players) if (p.id == id) return p.picture;
+        return {};
+    }
+
+    /// A player's picture, round. Until it is there, or without one, the first letter of their name.
+    struct Face {
+        Box ground;
+        Label letter;
+        Photo photo;
+        explicit Face(Group& g) : ground(g), letter(g, Align::Center, Look::Muted), photo(g) { ground.Color(Look::Track); }
+        void Off() { ground.On(false); letter.On(false); photo.On(false); }
+        void Show(const Text& name, const MaybeText& picture, float x, float y, float s) {
+            ground.On(true); ground.At(x, y, s, s); ground.Round(s / 2);
+            // too small to read below that
+            letter.On(s >= 4);
+            letter.At(x, y, s, s, std::max(3.6f, s * 0.78f)); letter.Text(Label::Initial(name));
+            photo.At(x, y, s, s); photo.Round(s / 2); photo.Show(picture);
+        }
+    };
+
     /// A map's place in the match, in the colour of the team that picked it.
     struct Badge {
         Group g;
@@ -145,20 +166,28 @@ namespace OneFifteen {
         Group g;
         TeamNote a{g, true}, b{g, true};
         Label nameA{g, Align::Right}, nameB{g};
-        Label yoursA{g, {20, 15, 43, 4, 4.2f}, Align::Right, Look::Muted}, yoursB{g, {97, 15, 43, 4, 4.2f}, Align::Left, Look::Muted};
+        Label yoursA{g, Align::Right, Look::Muted}, yoursB{g, Align::Left, Look::Muted};
+        Photo logoA{g}, logoB{g};
 
         Head(Group& on, bool big) : big(big), g(on) { yoursA.Text("Your team"); yoursB.Text("Your team"); }
 
         void Show(const Sides& sides, const MaybeText& mine, bool lost) {
+            // a logo stands between the score and the name, or above the name where that is large. The room for it is there before it is
+            auto la = sides[0].team.picture.has_value(), lb = sides[1].team.picture.has_value();
             if (big) {
                 a.Show(sides[0], 55, 5, 24, 27); b.Show(sides[1], 81, 5, 24, 27);
-                nameA.At(17, 12, 34, 12, 11, 5); nameB.At(109, 12, 46, 12, 11, 5);
+                nameA.At(17, la ? 19 : 12, 34, 12, 11, 5); nameB.At(109, lb ? 19 : 12, 46, 12, 11, 5);
+                logoA.At(38, 5, 13, 13); logoB.At(109, 5, 13, 13);
             } else {
                 a.Show(sides[0], 66, 4, 13, 15); b.Show(sides[1], 81, 4, 13, 15);
-                nameA.At(20, 7.2f, 43, 8, 8.5f, 5); nameB.At(97, 7.2f, lost ? 28 : 43, 8, 8.5f, 5);
+                float wa = la ? 31 : 43, xb = lb ? 109 : 97;
+                nameA.At(20, 7.2f, wa, 8, 8.5f, 5); nameB.At(xb, 7.2f, (lost ? 125 : 140) - xb, 8, 8.5f, 5);
+                yoursA.At(20, 15, wa, 4, 4.2f); yoursB.At(xb, 15, 140 - xb, 4, 4.2f);
+                logoA.At(53, 6.2f, 10, 10); logoB.At(97, 6.2f, 10, 10);
             }
             nameA.Text(sides[0].team.name); nameA.Color(sides[0].name);
             nameB.Text(sides[1].team.name); nameB.Color(sides[1].name);
+            logoA.Show(sides[0].team.picture); logoB.Show(sides[1].team.picture);
             yoursA.On(!big && mine == sides[0].team.id);
             yoursB.On(!big && mine == sides[1].team.id);
         }
@@ -170,6 +199,7 @@ namespace OneFifteen {
         Box strip{g, Corners::AtLeft}, card{g}, track{g}, bar{g};
         Art tick{g, "tick", 0, 0, 0, 0, Look::Good};
         Label name{g}, state{g, Align::Right};
+        Face face{g};
 
         explicit PlayerRow(Group& on) : g(on) {
             strip.Round(1.2f);
@@ -187,7 +217,11 @@ namespace OneFifteen {
             float wide = Label::Width(word, size) * 1.05f, all = wide + (ready ? 6.4f : 0);
             state.At(w - 2 - wide, 0, wide, h, size); state.Text(word); state.Color(c);
             tick.On(ready); tick.At(w - 2 - all, h / 2 - 2.2f, 4.4f, 4.4f);
-            name.At(3.6f, 0, w - 7 - all, h, size, 3.8f); name.Text(p.name + (you ? " (you)" : ""));
+            // no faces where the rows are low
+            float d = h > 6 ? std::min(6.6f, h - 2.2f) : 0, left = d > 0 ? d + 4.6f : 3.6f;
+            if (d > 0) face.Show(p.name, PictureOf(s.team, p.id), 3, (h - d) / 2, d);
+            else face.Off();
+            name.At(left, 0, w - 3.4f - all - left, h, size, 3.8f); name.Text(p.name + (you ? " (you)" : ""));
             auto loading = p.online && p.state == "downloading" && p.percent;
             track.On(loading); bar.On(loading);
             if (!loading) return;
@@ -458,9 +492,10 @@ namespace OneFifteen {
             Box ground;
             TeamNote note;
             Label team;
+            Row<Face> faces;
             Row<Label> players;
             Card(Group& g, float x) : x(x), ground(g, x, 31, 33.5f, 44, Look::Card, 1.6f), note(g, false), team(g, {x + 12, 34, 20, 7, 6.4f, 4}) {
-                for (auto i = 0; i < 8; i++) players.push_back(std::make_unique<Label>(g));
+                for (auto i = 0; i < 8; i++) { faces.push_back(std::make_unique<Face>(g)); players.push_back(std::make_unique<Label>(g)); }
             }
         };
         Group g;
@@ -501,8 +536,10 @@ namespace OneFifteen {
                 auto high = std::min(7.4f, 29.f / std::clamp(n, 1, 8));
                 for (auto i = 0; i < 8; i++) {
                     card.players[i]->On(i < n);
-                    if (i >= n) continue;
-                    card.players[i]->At(card.x + 3, 45 + i * high, 28, 7 * high / 7.4f, std::max(3.6f, 6 * high / 7.4f), 3.6f);
+                    if (i >= n) { card.faces[i]->Off(); continue; }
+                    float d = std::min(6.f, high - 0.6f), tall = 7 * high / 7.4f;
+                    card.faces[i]->Show(all[i].name, all[i].picture, card.x + 2.4f, 45 + i * high + (tall - d) / 2, d);
+                    card.players[i]->At(card.x + d + 3.8f, 45 + i * high, 28.4f - d, tall, std::max(3.6f, 6 * high / 7.4f), 3.6f);
                     card.players[i]->Text(all[i].name);
                 }
             }

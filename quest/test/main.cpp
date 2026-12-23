@@ -340,6 +340,13 @@ static void TestStopMap(const fs::path& temp) {
             while (done < i && Clock::Local() - from < 3000) usleep(1000);
             Yes("a map broken off", done == i && Clock::Local() - from < 1000);
         }
+        // the one on its way and the one that waits for it
+        for (auto i = 0; i < 2; i++) files.Picture("pictures/" + string(32, 'a'), [&](string b) { if (b.empty()) done++; });
+        usleep(50000);
+        auto from = Clock::Local();
+        files.StopPictures();
+        while (done < 4 && Clock::Local() - from < 3000) usleep(1000);
+        Yes("pictures broken off", done == 4 && Clock::Local() - from < 1000);
     }
     close(s);
     Yes("nothing of it is left", !fs::exists(temp / "map"));
@@ -372,7 +379,7 @@ int main(int argc, char** argv) {
         files.Map(argv[4], fs::path(argv[5]) / "map", [](int p) { std::printf("%d%%\n", p); }, [&](string e) { std::printf("done:%s\n", e.c_str()); over = true; });
         while (!over) usleep(1000);
         over = false;
-        files.Cover(argv[4], [&](string b) { std::printf("cover:%zu\n", b.size()); over = true; });
+        files.Picture(string("covers/") + argv[4], [&](string b) { std::printf("cover:%zu\n", b.size()); over = true; });
         while (!over) usleep(1000);
         return 0;
     }

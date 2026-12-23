@@ -89,6 +89,21 @@ namespace OneFifteen
         static string Path_(string hash) => System.IO.Path.Combine(Paper.Covers, hash ?? "none");
     }
 
+    public sealed class Photo : Box
+    {
+        string id;
+        static int made;
+        public Photo(Group g) : base(g) { }
+        public void Show(string id) => this.id = id;
+        internal override void Draw(StringBuilder to)
+        {
+            var file = System.IO.Path.Combine(Paper.Covers, "../pictures", id ?? "none");
+            if (!File.Exists(file)) return;
+            var clip = "p" + ++made;
+            to.Append("<clipPath id=\"" + clip + "\"><path d=\"" + Path() + "\"/></clipPath><image clip-path=\"url(#" + clip + ")\" href=\"" + Paper.Data(file) + "\" x=\"" + N(X) + "\" y=\"" + N(Y) + "\" width=\"" + N(W) + "\" height=\"" + N(H) + "\"/>\n");
+        }
+    }
+
     public enum Align { Left, Center, Right }
 
     public sealed class Label : Part
@@ -105,6 +120,7 @@ namespace OneFifteen
         public string Text { set => line = new Line(value); }
         public Line Line { set => line = value; }
         public static bool Has(char c) => Paper.Letters.ContainsKey(c) || c >= 0x3000 && c < 0xA000;
+        public static string Initial(string name) => Words.Initial(name, Has);
         public static float Width(string s, float size) => Words.Clean(s, Has).Sum(c => Paper.Letters.TryGetValue(c, out var w) ? w : 1) * size;
 
         internal override void Draw(StringBuilder to)
@@ -217,6 +233,8 @@ namespace OneFifteen
             Is(Words.Clean("Žofie 音\u200B\n", has), "Žofie 音", "other letters");
             Is(Words.Clean("\uD83C", has), "?", "half a sign");
             Is(Words.Clean(null, has), "", "no name");
+            Is(Words.Initial("trey", has), "T", "an initial"); Is(Words.Initial("<b> 7up", has), "B", "an initial after signs"); Is(Words.Initial("_- 音", has), "音", "another letter");
+            Is(Words.Initial("𝕱𝖆𝖓", has), "F", "a fancy initial"); Is(Words.Initial("🎉", has), "", "no initial"); Is(Words.Initial(null, has), "", "no name, no initial");
 
             RunPlayer P(string id, string state, bool online = true, bool? waived = null) => new RunPlayer { id = id, name = id, teamId = "A", state = state, online = online, waived = waived };
             var a = new MatchMap { id = "1", status = "picked", teamId = "A", order = 1 };

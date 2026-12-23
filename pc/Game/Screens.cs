@@ -47,6 +47,24 @@ namespace OneFifteen
         }
     }
 
+    /// <summary>A player's picture, round. Until it is there, or without one, the first letter of their name.</summary>
+    sealed class Face
+    {
+        readonly Box ground;
+        readonly Label letter;
+        readonly Photo photo;
+        public Face(Group g) { ground = new Box(g); ground.Color = Look.Track; letter = new Label(g, Align.Center, Look.Muted); photo = new Photo(g); }
+        public void Off() => ground.On = letter.On = photo.On = false;
+        public void Show(string name, string picture, float x, float y, float s)
+        {
+            ground.On = true; ground.At(x, y, s, s); ground.Round = s / 2;
+            // too small to read below that
+            letter.On = s >= 4;
+            letter.At(x, y, s, s, Mathf.Max(3.6f, s * 0.78f)); letter.Text = Label.Initial(name);
+            photo.At(x, y, s, s); photo.Round = s / 2; photo.Show(picture);
+        }
+    }
+
     /// <summary>A map's place in the match, in the colour of the team that picked it.</summary>
     sealed class Badge
     {
@@ -160,6 +178,7 @@ namespace OneFifteen
         readonly Group g;
         readonly TeamNote a, b;
         readonly Label nameA, nameB, yoursA, yoursB;
+        readonly Photo logoA, logoB;
         readonly bool big;
 
         public Head(Group on, bool big)
@@ -168,25 +187,33 @@ namespace OneFifteen
             g = new Group(on);
             a = new TeamNote(g, true); b = new TeamNote(g, true);
             nameA = new Label(g, Align.Right); nameB = new Label(g);
-            yoursA = new Label(g, 20, 15, 43, 4, 4.2f, Align.Right, Look.Muted); yoursB = new Label(g, 97, 15, 43, 4, 4.2f, c: Look.Muted);
+            yoursA = new Label(g, Align.Right, Look.Muted); yoursB = new Label(g, c: Look.Muted);
             yoursA.Text = yoursB.Text = "Your team";
+            logoA = new Photo(g); logoB = new Photo(g);
         }
         public bool On { set => g.On = value; }
 
         public void Show(Side[] sides, string mine, bool lost)
         {
+            // a logo stands between the score and the name, or above the name where that is large. The room for it is there before it is
+            bool la = sides[0].Team.picture != null, lb = sides[1].Team.picture != null;
             if (big)
             {
                 a.Show(sides[0], 55, 5, 24, 27); b.Show(sides[1], 81, 5, 24, 27);
-                nameA.At(17, 12, 34, 12, 11, 5); nameB.At(109, 12, 46, 12, 11, 5);
+                nameA.At(17, la ? 19 : 12, 34, 12, 11, 5); nameB.At(109, lb ? 19 : 12, 46, 12, 11, 5);
+                logoA.At(38, 5, 13, 13); logoB.At(109, 5, 13, 13);
             }
             else
             {
                 a.Show(sides[0], 66, 4, 13, 15); b.Show(sides[1], 81, 4, 13, 15);
-                nameA.At(20, 7.2f, 43, 8, 8.5f, 5); nameB.At(97, 7.2f, lost ? 28 : 43, 8, 8.5f, 5);
+                float wa = la ? 31 : 43, xb = lb ? 109 : 97;
+                nameA.At(20, 7.2f, wa, 8, 8.5f, 5); nameB.At(xb, 7.2f, (lost ? 125 : 140) - xb, 8, 8.5f, 5);
+                yoursA.At(20, 15, wa, 4, 4.2f); yoursB.At(xb, 15, 140 - xb, 4, 4.2f);
+                logoA.At(53, 6.2f, 10, 10); logoB.At(97, 6.2f, 10, 10);
             }
             nameA.Text = sides[0].Team.name; nameA.Color = sides[0].Name;
             nameB.Text = sides[1].Team.name; nameB.Color = sides[1].Name;
+            logoA.Show(sides[0].Team.picture); logoB.Show(sides[1].Team.picture);
             yoursA.On = !big && mine == sides[0].Team.id;
             yoursB.On = !big && mine == sides[1].Team.id;
         }
@@ -199,6 +226,7 @@ namespace OneFifteen
         readonly Box strip, card, track, bar;
         readonly Art tick;
         readonly Label name, state;
+        readonly Face face;
         public PlayerRow(Group on)
         {
             g = new Group(on);
@@ -207,6 +235,7 @@ namespace OneFifteen
             track = new Box(g); track.Color = Look.Track; bar = new Box(g); bar.Color = Look.Ink;
             tick = new Art(g, "tick", 0, 0, 0, 0, Look.Good);
             name = new Label(g); state = new Label(g, Align.Right);
+            face = new Face(g);
         }
         public bool On { set => g.On = value; }
         public void Show(RunPlayer p, Side s, bool you, float x, float y, float w, float h)
@@ -220,7 +249,11 @@ namespace OneFifteen
             float wide = Label.Width(word, size) * 1.05f, all = wide + (ready ? 6.4f : 0);
             state.At(w - 2 - wide, 0, wide, h, size); state.Text = word; state.Color = c;
             tick.On = ready; tick.At(w - 2 - all, h / 2 - 2.2f, 4.4f, 4.4f);
-            name.At(3.6f, 0, w - 7 - all, h, size, 3.8f); name.Text = p.name + (you ? " (you)" : "");
+            // no faces where the rows are low
+            float d = h > 6 ? Mathf.Min(6.6f, h - 2.2f) : 0, left = d > 0 ? d + 4.6f : 3.6f;
+            if (d > 0) face.Show(p.name, s.Team.players.FirstOrDefault(q => q.id == p.id)?.picture, 3, (h - d) / 2, d);
+            else face.Off();
+            name.At(left, 0, w - 3.4f - all - left, h, size, 3.8f); name.Text = p.name + (you ? " (you)" : "");
             track.On = bar.On = p.online && p.state == "downloading" && p.percent != null;
             if (!track.On) return;
             track.At(2.6f, h - 1, w - 3.8f, 1); bar.At(2.6f, h - 1, (w - 3.8f) * Mathf.Clamp(p.percent.Value, 0, 100) / 100, 1);
@@ -506,6 +539,7 @@ namespace OneFifteen
         readonly TeamNote[] notes = new TeamNote[2];
         readonly Label[] teams = new Label[2];
         readonly Label[,] players = new Label[2, 8];
+        readonly Face[,] faces = new Face[2, 8];
 
         public LeftScreen(Group on, Action unlink)
         {
@@ -521,7 +555,7 @@ namespace OneFifteen
                 new Box(cards, x, 31, 33.5f, 44, Look.Card, 1.6f);
                 notes[c] = new TeamNote(cards, false);
                 teams[c] = new Label(cards, x + 12, 34, 20, 7, 6.4f, min: 4);
-                for (var i = 0; i < 8; i++) players[c, i] = new Label(cards);
+                for (var i = 0; i < 8; i++) { faces[c, i] = new Face(cards); players[c, i] = new Label(cards); }
             }
             sure = new Group(g);
             dark = new Box(sure, 0, 0, 78, 80, new Color(0, 0, 0, 0.5f), 4);
@@ -556,8 +590,10 @@ namespace OneFifteen
                 for (var i = 0; i < 8; i++)
                 {
                     players[c, i].On = i < all.Count;
-                    if (i >= all.Count) continue;
-                    players[c, i].At(x + 3, 45 + i * high, 28, 7 * high / 7.4f, Mathf.Max(3.6f, 6 * high / 7.4f), 3.6f);
+                    if (i >= all.Count) { faces[c, i].Off(); continue; }
+                    float d = Mathf.Min(6, high - 0.6f), tall = 7 * high / 7.4f;
+                    faces[c, i].Show(all[i].name, all[i].picture, x + 2.4f, 45 + i * high + (tall - d) / 2, d);
+                    players[c, i].At(x + d + 3.8f, 45 + i * high, 28.4f - d, tall, Mathf.Max(3.6f, 6 * high / 7.4f), 3.6f);
                     players[c, i].Text = all[i].name;
                 }
             }

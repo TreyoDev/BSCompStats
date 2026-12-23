@@ -11,8 +11,8 @@ namespace OneFifteen::Core {
 
     struct You { Text id, name; MaybeText avatar, teamId, teamName, teamColor; };
     struct Named { Text id, name; };
-    struct Player : Named { MaybeText avatar; };
-    struct Team : Named { Text color, color2; MaybeText logo; int wins = 0; std::vector<Player> players; };
+    struct Player : Named { MaybeText avatar, picture; };
+    struct Team : Named { Text color, color2; MaybeText logo, picture; int wins = 0; std::vector<Player> players; };
     struct Turn { Text teamId, action; MaybeText waitingForMapId; };
     struct MapScore { Text playerId, teamId; double accuracy = 0; };
     struct MatchMap : Named {
