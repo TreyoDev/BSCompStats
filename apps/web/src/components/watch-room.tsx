@@ -209,8 +209,8 @@ export function WatchRoom({ shown, mapHash, next, teams, duration, from, share }
   }, [active, shown, start, tell, now, narrow, leaving]);
 
   // Everything that is needed is asked for at once, so that the viewers find it in the browser's cache; with all of it
-  // in, the next map's too. All of this shares one connection with the site's own pages, so what is no longer wanted
-  // is dropped: else a click would wait for megabytes of replays before it.
+  // in, the next map's too. What is no longer wanted is dropped: else a click would wait for megabytes of
+  // replays before it.
   const settled = active.length > 0 && loading === 0 && !narrow;
   const fetched = useRef(new Map<string, AbortController>());
   useEffect(() => {
@@ -226,7 +226,9 @@ export function WatchRoom({ shown, mapHash, next, teams, duration, from, share }
       if (fetched.current.has(url)) continue;
       const stop = new AbortController();
       fetched.current.set(url, stop);
-      void fetch(url, { signal: stop.signal }).then((res) => res.body?.pipeTo(new WritableStream())).catch(() => {});
+      // (without cookies: browsers keep those requests on a connection of their own, out of the way of the site's pages;
+      // it is also how the viewers ask. The address of a private match's replay carries its own key.)
+      void fetch(url, { signal: stop.signal, credentials: 'omit', priority: 'low' }).then((res) => res.body?.pipeTo(new WritableStream())).catch(() => {});
     }
   }, [leaving, narrow, mapHash, players, settled, next]);
   useEffect(() => {
