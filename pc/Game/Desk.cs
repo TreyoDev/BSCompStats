@@ -36,10 +36,10 @@ namespace OneFifteen
 
         public static string Numbers(WatchPlayer p) => p.waiting ? "Waiting" : p.score == 0 && p.misses == 0 ? "" : Words.Percent(p.accuracy) + "   " + (p.failed ? "Failed" : p.misses == 0 ? "No misses" : p.misses == 1 ? "1 miss" : p.misses + " misses");
 
-        static readonly (Seen seen, string words)[] Ways = { (Seen.All, "Everyone"), (Seen.Behind, "Behind"), (Seen.Side, "Side"), (Seen.Place, "Their spot"), (Seen.Eyes, "Their eyes") };
+        static readonly (Seen seen, string words)[] Ways = { (Seen.All, "Everyone"), (Seen.Behind, "Behind"), (Seen.Shoulder, "Shoulder"), (Seen.Side, "Side"), (Seen.Place, "Their spot"), (Seen.Eyes, "Their eyes") };
         readonly Label song, time;
         readonly Chip[] chips = new Chip[HallNow.Most];
-        readonly Push[] on = new Push[5], off = new Push[5];
+        readonly Push[] on = new Push[6], off = new Push[6];
         readonly Group wound;
         readonly Push hold, go;
         readonly Box all, past;
@@ -49,11 +49,11 @@ namespace OneFifteen
             new Box(g, 0, 0, 160, 48, Look.Panel, 4);
             song = new Label(g, 6, 3.4f, 84, 5, 5, min: 3.6f);
             for (var i = 0; i < chips.Length; i++) { var n = i; chips[i] = new Chip(g, () => to.Look(n)); }
-            for (var i = 0; i < 5; i++)
+            for (var i = 0; i < 6; i++)
             {
                 var how = Ways[i].seen;
-                on[i] = new Push(g, Ways[i].words, 5 + i * 25.6f, 34, 24.4f, 10, true, () => to.Look(how));
-                off[i] = new Push(g, Ways[i].words, 5 + i * 25.6f, 34, 24.4f, 10, false, () => to.Look(how));
+                on[i] = new Push(g, Ways[i].words, 5 + i * 21.8f, 34, 20.6f, 10, true, () => to.Look(how));
+                off[i] = new Push(g, Ways[i].words, 5 + i * 21.8f, 34, 20.6f, 10, false, () => to.Look(how));
             }
             new Push(g, "Leave", 137, 34, 18, 10, false, to.Leave);
             time = new Label(g, 126, 3.4f, 29, 5, 4.4f, Align.Right, Look.Muted, 3.4f);
@@ -81,7 +81,7 @@ namespace OneFifteen
                 chips[i].On = i < n;
                 if (i < n) chips[i].Show(h.players[i], sides?.FirstOrDefault(s => s.Team.id == h.players[i].teamId), h.seen != Seen.All && h.who == i, 5 + i * (w + 1.6f), 13, w, 14);
             }
-            for (var i = 0; i < 5; i++) { on[i].On = h.seen == Ways[i].seen; off[i].On = h.seen != Ways[i].seen; }
+            for (var i = 0; i < 6; i++) { on[i].On = h.seen == Ways[i].seen; off[i].On = h.seen != Ways[i].seen; }
         }
     }
 }

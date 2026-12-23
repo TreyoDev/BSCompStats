@@ -3,7 +3,7 @@
 
 namespace OneFifteen::Core {
     /// From where the players in a map are seen: all of them from behind, or one from behind, from the side, from where they stand, or through their eyes.
-    enum class Seen { All, Behind, Side, Place, Eyes };
+    enum class Seen { All, Behind, Shoulder, Side, Place, Eyes };
 
     /// What the desk in front of the viewer shows while they are in the map.
     struct HallNow {

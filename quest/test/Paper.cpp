@@ -417,14 +417,14 @@ static void Draw(const char* screens, const char* sizes, const std::filesystem::
         Thing::As<AGroup>(g).Draw(svg);
         auto chip = 0;
         for (auto& [word, press] : pressable) {
-            static const std::map<string, string> does{{"Everyone", "Seen 0"}, {"Behind", "Seen 1"}, {"Side", "Seen 2"}, {"Their spot", "Seen 3"}, {"Their eyes", "Seen 4"}, {"Leave", "Leave"}, {"-10", "Wind -10"}, {"+10", "Wind 10"}, {"Stop", "Hold"}, {"Play", "Hold"}};
+            static const std::map<string, string> does{{"Everyone", "Seen 0"}, {"Behind", "Seen 1"}, {"Shoulder", "Seen 2"}, {"Side", "Seen 3"}, {"Their spot", "Seen 4"}, {"Their eyes", "Seen 5"}, {"Leave", "Leave"}, {"-10", "Wind -10"}, {"+10", "Wind 10"}, {"Stop", "Hold"}, {"Play", "Hold"}};
             pressed.did.clear();
             press();
             presses++;
             auto want = word == "(a row or tile)" ? "Who " + std::to_string(chip++) : does.at(word);
             if (pressed.did != want) wrong.push_back("\"" + word + "\" did \"" + pressed.did + "\"");
         }
-        if (chip != static_cast<int>(now.players.size()) || pressable.size() != now.players.size() + (now.live ? 6 : 9)) wrong.push_back("not everything can be pressed");
+        if (chip != static_cast<int>(now.players.size()) || pressable.size() != now.players.size() + (now.live ? 7 : 10)) wrong.push_back("not everything can be pressed");
         std::ofstream(to / (name + ".svg"), std::ios::binary) << svg << "</svg>";
         for (auto& c : wrong) { bad++; std::printf("%s: %s\n", name.c_str(), c.c_str()); }
         cut.clear(); wrong.clear();

@@ -150,7 +150,7 @@ namespace OneFifteen
             Tell();
         }
         // whoever chooses a player wants to see them; from where, stays as it was
-        public void Look(int who) => Look(View == Seen.All ? Seen.Behind : View, who);
+        public void Look(int who) => Look(View == Seen.All ? Seen.Shoulder : View, who);
         public void Look(Seen view) => Look(view, Who);
         public void Look(Seen view, int who)
         {
@@ -210,6 +210,8 @@ namespace OneFifteen
             {
                 Seen.All => (new Vector3(0, 0.9f, -4.6f), 0f),
                 Seen.Behind => (new Vector3(x, 0.5f, -2.7f), 0f),
+                // near enough to be with them, as in the game's own multiplayer, and turned a little to what they hit
+                Seen.Shoulder => (new Vector3(x + 0.75f, 0.15f, -1.35f), -8f),
                 Seen.Side => (new Vector3(x + 3.2f, 0, 1.2f), -90f),
                 _ => (new Vector3(x, 0, 0), 0f),
             };

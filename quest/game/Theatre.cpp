@@ -346,7 +346,7 @@ namespace OneFifteen {
     // ------------------------------------------------------------ where the viewer is
 
     // whoever chooses a player wants to see them; from where, stays as it was
-    void Theatre::Look(int who) { it->Look(it->view == Seen::All ? Seen::Behind : it->view, who); }
+    void Theatre::Look(int who) { it->Look(it->view == Seen::All ? Seen::Shoulder : it->view, who); }
     void Theatre::Look(Seen how) { it->Look(how, it->who); }
     void Theatre::Things::Look(Seen how, int one) {
         view = how;
@@ -366,6 +366,8 @@ namespace OneFifteen {
         auto turn = 0.0f;
         if (view == Seen::All) to = {0, 0.9f, -4.6f};
         else if (view == Seen::Behind) to = {x, 0.5f, -2.7f};
+        // near enough to be with them, as in the game's own multiplayer, and turned a little to what they hit
+        else if (view == Seen::Shoulder) { to = {x + 0.75f, 0.15f, -1.35f}; turn = -8; }
         else if (view == Seen::Side) { to = {x + 3.2f, 0, 1.2f}; turn = -90; }
         auto way = Quaternion::Euler(0, turn, 0);
         if (view == Seen::Eyes && at && line && who < static_cast<int>(players.size())) {
