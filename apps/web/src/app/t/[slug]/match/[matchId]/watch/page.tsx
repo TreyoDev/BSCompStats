@@ -48,10 +48,10 @@ export default async function WatchPage({ params, searchParams }: Props) {
       id: team.id, name: team.name, color: team.color, ink: teamInk(team.color, team.colorSecondary),
       players: await Promise.all(scores.map(async (score) => {
         const player = team.players.find((p) => p.id === score.playerId);
-        const src = viewerFrame(score, player?.sabers ?? null, frame++);
+        const viewer = viewerFrame(score, player?.sabers ?? null, frame++, shown.map.hash);
         const run = await runOf(score);
         return {
-          key: `${team.id}:${score.playerId}`, name: player?.name ?? score.playerName, avatar: player?.avatar ?? null, src,
+          key: `${team.id}:${score.playerId}`, name: player?.name ?? score.playerName, avatar: player?.avatar ?? null, viewer,
           final: { score: score.score, accuracy: score.accuracy, failed: score.failed, misses: score.misses },
           run: run && run.events.length > 0
             ? { events: toWatchEvents(run.events), misses: run.misses, badCuts: run.badCuts, bombs: run.bombs, walls: run.walls, maxCombo: run.maxCombo, left: run.left, right: run.right }
@@ -61,6 +61,7 @@ export default async function WatchPage({ params, searchParams }: Props) {
     };
   }));
 
+  const next = maps[maps.indexOf(shown) + 1] ?? null;
   const link = (map: number, run?: number) => `${at}/watch?map=${map}${run ? `&run=${run}` : ''}`;
   const pill = (on: boolean) => `inline-flex h-9 items-center rounded-lg px-3 text-sm ${on ? 'bg-raised text-ink' : 'text-muted hover:bg-raised hover:text-ink'}`;
   return (
@@ -73,6 +74,7 @@ export default async function WatchPage({ params, searchParams }: Props) {
             <Link
               key={m.order}
               href={link(m.order)}
+              prefetch
               aria-current={m === shown ? 'page' : undefined}
               className={`flex w-52 shrink-0 items-center gap-2.5 rounded-lg p-1.5 text-sm ${m === shown ? 'bg-raised' : 'bg-panel text-muted hover:bg-raised hover:text-ink'}`}
             >
@@ -97,7 +99,7 @@ export default async function WatchPage({ params, searchParams }: Props) {
           </nav>
         )}
       </div>
-      <WatchRoom key={`${shown.order}:${go ?? 0}`} teams={teams as [WatchTeam, WatchTeam]} duration={shown.map.duration} from={Math.max(0, Number(query.t) || 0)} share={link(shown.order, go)} />
+      <WatchRoom shown={`${shown.order}:${go ?? 0}`} mapHash={shown.map.hash} next={next && { mapHash: next.map.hash, files: Object.values(next.scores).flat().flatMap((s) => viewerFrame(s, null, 0, next.map.hash)?.load?.replayUrl ?? []) }} teams={teams as [WatchTeam, WatchTeam]} duration={shown.map.duration} from={Math.max(0, Number(query.t) || 0)} share={link(shown.order, go)} />
     </div>
   );
 }

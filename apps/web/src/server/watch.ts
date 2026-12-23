@@ -1,7 +1,7 @@
 import { open } from 'node:fs/promises';
 import { readReplayRun, type ReplayRun } from '@bscs/core/beatleader';
 import { replayPath } from '@bscs/core/match';
-import { replayHref, type Sabers } from '@/lib/replay-viewer';
+import { replayHref, saberSettings, type Sabers } from '@/lib/replay-viewer';
 import type { MatchScore, MatchView } from './matches';
 
 const MOST_BYTES = 40 * 1024 * 1024;
@@ -54,20 +54,36 @@ export function runOf(score: MatchScore): Promise<ReplayRun | null> {
   });
 }
 
+/** What a viewer needs to play a run: a page that opens with it, and what to tell a viewer already open. */
+export interface ViewerFrame {
+  /** Waits to be told when. */
+  page: string;
+  /** Null: this one cannot be handed over, the page has to be opened. */
+  load: { replayUrl: string; mapHash: string } | null;
+  settings: Record<string, unknown>;
+}
+
 /**
- * The viewer page that plays a run, waiting to be told when. Each gets an address of its own where the site has several
- * (REPLAY_VIEWER_FRAMES, with {n} in it): a browser then runs them side by side instead of one after the other.
+ * Each viewer gets an address of its own where the site has several (REPLAY_VIEWER_FRAMES, with {n} in it): a browser
+ * then runs them side by side instead of one after the other.
  */
-export function viewerFrame(score: MatchScore, sabers: Sabers | null, n: number): string | null {
-  const file = score.replay?.download ?? linkedFile(score);
+export function viewerFrame(score: MatchScore, sabers: Sabers | null, n: number, mapHash: string): ViewerFrame | null {
+  const kept = score.replay?.download ?? linkedFile(score);
+  const tarf = score.replay?.source === 'TA';
+  // (told to play another replay, the viewer takes only an address that ends like one)
+  const file = kept && !tarf && !/\.bsor$/i.test(kept) ? `${kept}${kept.includes('?') ? '&' : '?'}as=.bsor` : kept;
   const pattern = process.env.REPLAY_VIEWER_FRAMES?.trim();
   const base = pattern && /^https?:\/\//.test(pattern) ? pattern.replace('{n}', String((n % 5) + 1)).replace(/\/+$/, '') : undefined;
-  const href = replayHref({ file, tarf: score.replay?.source === 'TA' }, { sabers, ...(base ? { base } : {}) });
+  const href = replayHref({ file, tarf }, { sabers, ...(base ? { base } : {}) });
   // BeatLeader's own viewer cannot be framed, nor told what to do
-  if (!href || href.startsWith('https://replay.beatleader.com/')) return null;
+  if (!file || !href || href.startsWith('https://replay.beatleader.com/')) return null;
+  const settings = {
+    ...(saberSettings(sabers) ?? { customColors: false, preferReplayColors: true }),
+    masterVolume: 0, graphicsQuality: 'low', fog: false, showSaberTrails: false, preferReplayEnvironment: false,
+  };
   const url = new URL(href);
   url.searchParams.set('hideUI', 'true');
-  const settings = JSON.parse(url.searchParams.get('settings') ?? '{}');
-  url.searchParams.set('settings', JSON.stringify({ ...settings, masterVolume: 0, graphicsQuality: 'low', fog: false, showSaberTrails: false, preferReplayEnvironment: false }));
-  return url.toString();
+  url.searchParams.set('settings', JSON.stringify(settings));
+  url.searchParams.set('mapHash', mapHash);
+  return { page: url.toString(), load: !tarf && file.startsWith('https://') ? { replayUrl: file, mapHash } : null, settings };
 }

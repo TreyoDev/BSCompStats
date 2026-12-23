@@ -32,6 +32,10 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
     if (!can(actor, 'VIEW', { isPublic: false })) return missing();
   }
 
+  // A browser may keep it (a replay never changes) but asks each time: one that was deleted, or may no longer be seen, is gone.
+  const kept = { 'access-control-allow-origin': '*', 'cache-control': 'private, no-cache', etag: `"${id}"` };
+  if (request.headers.get('if-none-match')?.includes(kept.etag)) return new Response(null, { status: 304, headers: kept });
+
   const path = replayPath(dir, id, replay.source);
   const size = await stat(path).then((s) => s.size, () => null);
   if (size === null) {
@@ -45,10 +49,8 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
       'content-length': String(size),
       'content-disposition': `attachment; filename="${name}.${replayExt(replay.source)}"`,
       'x-content-type-options': 'nosniff',
-      // The replay viewer is another site and fetches this from the visitor's browser.
-      'access-control-allow-origin': '*',
-      // A deleted replay must not live on in a cache.
-      'cache-control': 'private, no-store',
+      // (the replay viewer is another site and fetches this from the visitor's browser)
+      ...kept,
     },
   });
 }

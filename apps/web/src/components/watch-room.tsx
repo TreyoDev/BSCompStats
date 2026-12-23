@@ -1,15 +1,17 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { preconnect, preload } from 'react-dom';
 import { biggestSwings, leadChanges, leadOverTime, scoresTogether, standingAt, type WatchEvent } from '@bscs/core/match';
+import type { ViewerFrame } from '@/server/watch';
 import { Avatar, Panel, noteStyle, num } from './ui';
 
 export interface WatchPlayer {
   key: string;
   name: string;
   avatar: string | null;
-  /** The viewer page that plays it; null where this run has no replay a page can show. */
-  src: string | null;
+  /** What plays it; null where this run has no replay a page can show. */
+  viewer: ViewerFrame | null;
   final: { score: number; accuracy: number; failed: boolean; misses: number | null };
   /** The run note by note; null where it could not be read. */
   run: { events: WatchEvent[]; misses: number; badCuts: number; bombs: number; walls: number; maxCombo: number; left: number | null; right: number | null } | null;
@@ -30,33 +32,75 @@ const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60))
 const percent = (v: number) => `${(v * 100).toFixed(2)}%`;
 const small = 'inline-flex h-9 items-center justify-center rounded-lg border border-edge bg-raised/60 px-3 text-sm font-medium hover:border-faint hover:bg-raised aria-pressed:border-faint aria-pressed:bg-raised';
 const WAIT_MS = 25_000;
+/** Fetched now, so that the viewers find it in the browser's cache. */
+const early = (url: string) => preload(url, { as: 'fetch', crossOrigin: 'anonymous' });
+const mapFile = (hash: string) => `https://r2cdn.beatsaver.com/${hash.toLowerCase()}.zip`;
 
 /**
  * Every player's replay of one map at once, on one clock, with the score as it stood. All of it runs in the visitor's
  * own browser: whoever else is watching is somewhere else in the song.
  */
-export function WatchRoom({ teams, duration, from, share }: { teams: [WatchTeam, WatchTeam]; duration: number; from: number; share: string }) {
+export function WatchRoom({ shown, mapHash, next, teams, duration, from, share }: {
+  /** Which map and run this is. */
+  shown: string;
+  mapHash: string;
+  /** The map after this one, and its replays. */
+  next: { mapHash: string; files: string[] } | null;
+  teams: [WatchTeam, WatchTeam];
+  duration: number;
+  from: number;
+  share: string;
+}) {
   const players = useMemo(() => teams.flatMap((team, side) => team.players.map((p) => ({ ...p, team, side }))), [teams]);
   const last = Math.max(0, ...players.map((p) => p.run?.events.at(-1)?.[0] ?? 0));
   const length = Math.max(duration, last + 1, 1);
-  const framed = players.filter((p) => p.src);
+  const framed = players.filter((p) => p.viewer);
+  const start = Math.min(from, length);
+  early(mapFile(mapHash));
+  for (const p of framed) preconnect(new URL(p.viewer!.page).origin);
 
-  const [t, setT] = useState(Math.min(from, length));
+  const [t, setT] = useState(start);
   const [playing, setPlaying] = useState(false);
-  const [ready, setReady] = useState<ReadonlySet<string>>(new Set());
+  /** Play was pressed before everything was in. */
+  const [wanted, setWanted] = useState(false);
+  const [ready, setReady] = useState<ReadonlySet<number>>(new Set());
   const [waited, setWaited] = useState(false);
-  const [heard, setHeard] = useState(framed[0]?.key ?? '');
+  const [heardKey, setHeard] = useState('');
   const [volume, setVolume] = useState(0.5);
-  const [big, setBig] = useState<string | null>(null);
+  const [bigKey, setBig] = useState<string | null>(null);
   const [sharp, setSharp] = useState(false);
   const [narrow, setNarrow] = useState<boolean | null>(null);
   const [copied, setCopied] = useState(false);
+  const heard = framed.some((p) => p.key === heardKey) ? heardKey : (framed[0]?.key ?? '');
+  const big = players.some((p) => p.key === bigKey) ? bigKey : null;
+
+  // Another map or run: from its start, in the viewers that are open.
+  const [was, setWas] = useState(shown);
+  if (was !== shown) {
+    setWas(shown);
+    setT(start);
+    setPlaying(false);
+    setWanted(false);
+    setWaited(false);
+    setReady(new Set());
+  }
+
+  // A viewer takes seconds to open and none to be handed another replay, so each place on the page keeps its own.
   const stage = useRef<HTMLDivElement>(null);
-  const frames = useRef(new Map<string, HTMLIFrameElement>());
-  const said = useRef(new Map<string, Said>());
+  const [pages, setPages] = useState<Record<number, { page: string; n: number }>>({});
+  const frames = useRef(new Map<number, HTMLIFrameElement>());
+  const said = useRef(new Map<number, Said>());
+  /** What each was last given to play. */
+  const given = useRef(new Map<number, { page: string; token: number }>());
+  const tokens = useRef(0);
+  const onFrame = useCallback((slot: number, frame: HTMLIFrameElement | null) => {
+    said.current.delete(slot);
+    if (frame) frames.current.set(slot, frame);
+    else frames.current.delete(slot);
+  }, []);
   // the song's moment `at` (performance.now()); it moves on from there while playing
-  const time = useRef({ t: Math.min(from, length), at: 0, playing: false });
-  const settle = useRef(new Map<string, number>());
+  const time = useRef({ t: start, at: 0, playing: false });
+  const settle = useRef(new Map<number, number>());
 
   // a phone draws one replay, not four
   useEffect(() => {
@@ -66,14 +110,21 @@ export function WatchRoom({ teams, duration, from, share }: { teams: [WatchTeam,
     query.addEventListener('change', set);
     return () => query.removeEventListener('change', set);
   }, []);
+  // (not all of them on a phone, which shows one)
+  if (narrow === false) for (const p of framed) if (p.viewer!.load) early(p.viewer!.load.replayUrl);
   const chosen = narrow ? (big ?? framed[0]?.key ?? players[0]?.key ?? null) : big;
-  const mounted = narrow === null ? [] : framed.filter((p) => !narrow || p.key === chosen);
-  const listening = narrow ? chosen : heard;
-  const loading = mounted.filter((p) => !ready.has(p.key)).length;
+  const active = useMemo(
+    () => (narrow === null ? [] : narrow ? players.filter((p) => p.key === chosen).map((p) => ({ slot: 0, p })) : players.map((p, slot) => ({ slot, p }))).filter(({ p }) => p.viewer),
+    [narrow, players, chosen],
+  );
+  const activeRef = useRef(active);
+  activeRef.current = active;
+  const listening = active.find(({ p }) => narrow || p.key === heard)?.slot ?? -1;
+  const loading = active.filter(({ slot }) => !ready.has(slot)).length;
   const canPlay = narrow !== null && (loading === 0 || waited);
 
-  const tell = useCallback((key: string, message: Record<string, unknown>) => {
-    const frame = frames.current.get(key);
+  const tell = useCallback((slot: number, message: Record<string, unknown>) => {
+    const frame = frames.current.get(slot);
     if (frame) frame.contentWindow?.postMessage(message, new URL(frame.src).origin);
   }, []);
   const now = useCallback(() => {
@@ -86,65 +137,125 @@ export function WatchRoom({ teams, duration, from, share }: { teams: [WatchTeam,
     time.current = { t: at, at: performance.now(), playing: play };
     setT(at);
     setPlaying(play);
-    for (const key of frames.current.keys()) {
-      tell(key, { type: 'msu:seek', time: at });
-      tell(key, { type: play ? 'msu:play' : 'msu:pause' });
-      if (play) tell(key, { type: 'msu:unlock' });
-      settle.current.set(key, performance.now() + 1200);
+    for (const { slot } of activeRef.current) {
+      tell(slot, { type: 'msu:seek', time: at });
+      tell(slot, { type: play ? 'msu:play' : 'msu:pause' });
+      if (play) tell(slot, { type: 'msu:unlock' });
+      settle.current.set(slot, performance.now() + 1200);
     }
   }, [length, tell]);
   const toggle = useCallback(() => {
     if (time.current.playing) go(now(), false);
     else if (canPlay) go(now() >= length - 0.05 ? 0 : now(), true);
+    else setWanted((w) => !w);
   }, [canPlay, go, length, now]);
+  useEffect(() => {
+    if (!wanted || !canPlay) return;
+    setWanted(false);
+    go(now(), true);
+  }, [wanted, canPlay, go, now]);
 
   useEffect(() => {
     if (narrow === null) return;
     const id = setTimeout(() => setWaited(true), WAIT_MS);
     return () => clearTimeout(id);
-  }, [narrow]);
+  }, [narrow, shown]);
+
+  const shownRef = useRef(shown);
+  const layout = useRef(narrow);
+  useEffect(() => {
+    if (shownRef.current !== shown) {
+      shownRef.current = shown;
+      time.current = { t: start, at: performance.now(), playing: false };
+      for (const slot of frames.current.keys()) tell(slot, { type: 'msu:pause' });
+    }
+    // (a window made narrow closes three of them: they start over when it is wide again)
+    if (layout.current !== narrow) {
+      layout.current = narrow;
+      for (const slot of [...given.current.keys()]) if (!frames.current.has(slot)) given.current.delete(slot);
+    }
+    for (const { slot, p } of active) {
+      const { page, load, settings } = p.viewer!;
+      const has = given.current.get(slot), open = said.current.get(slot);
+      if (has?.page === page && (open || !frames.current.has(slot))) {
+        if (open?.loaded) {
+          tell(slot, { type: 'msu:seek', time: now() });
+          setReady((r) => new Set(r).add(slot));
+        }
+        if (open) continue;
+      }
+      if (open && load) {
+        const token = ++tokens.current;
+        given.current.set(slot, { page, token });
+        said.current.set(slot, { ...open, loaded: false });
+        setReady((r) => new Set([...r].filter((k) => k !== slot)));
+        // (its sound is set below: this is only how it looks)
+        const { masterVolume: _, graphicsQuality: __, ...look } = settings;
+        tell(slot, { type: 'msu:settings', settings: look });
+        tell(slot, { type: 'msu:load', token, ...load });
+      } else if (has?.page !== page) {
+        given.current.set(slot, { page, token: 0 });
+        setReady((r) => new Set([...r].filter((k) => k !== slot)));
+        setPages((all) => ({ ...all, [slot]: { page, n: (all[slot]?.n ?? 0) + 1 } }));
+      }
+    }
+  }, [active, shown, start, tell, now, narrow]);
+
+  // with everything in, the next map can come too
+  const settled = active.length > 0 && loading === 0 && !narrow;
+  useEffect(() => {
+    if (settled && next) for (const url of [mapFile(next.mapHash), ...next.files]) early(url);
+  }, [settled, next]);
 
   // what the viewers say
   const listeningRef = useRef(listening);
   listeningRef.current = listening;
   useEffect(() => {
     const onMessage = (event: MessageEvent) => {
-      const key = [...frames.current].find(([, f]) => f.contentWindow === event.source)?.[0];
-      const data = event.data as { type?: string; time?: number; playing?: boolean; loaded?: boolean; duration?: number } | null;
-      if (!key || !data) return;
+      const slot = [...frames.current].find(([, f]) => f.contentWindow === event.source)?.[0];
+      const data = event.data as { type?: string; time?: number; playing?: boolean; loaded?: boolean; duration?: number; token?: number } | null;
+      const mine = slot === undefined ? undefined : activeRef.current.find((a) => a.slot === slot);
+      if (slot === undefined || !data) return;
       if (data.type === 'msu:contextLost') {
-        const frame = frames.current.get(key)!;
-        said.current.delete(key);
-        setReady((r) => new Set([...r].filter((k) => k !== key)));
-        frame.src = frame.src;
+        said.current.delete(slot);
+        given.current.delete(slot);
+        setReady((r) => new Set([...r].filter((k) => k !== slot)));
+        const page = mine?.p.viewer?.page;
+        if (page) {
+          given.current.set(slot, { page, token: 0 });
+          setPages((all) => ({ ...all, [slot]: { page, n: (all[slot]?.n ?? 0) + 1 } }));
+        }
         return;
       }
       if (data.type !== 'msu:state') return;
-      const s: Said = { time: data.time ?? 0, playing: !!data.playing, loaded: !!data.loaded && (data.duration ?? 0) > 0, duration: data.duration ?? 0, at: performance.now() };
-      const was = said.current.get(key);
-      said.current.set(key, s);
+      // one still on the replay before this one is not ready
+      const current = (data.token ?? 0) === (given.current.get(slot)?.token ?? 0);
+      const s: Said = { time: data.time ?? 0, playing: !!data.playing, loaded: current && !!data.loaded && (data.duration ?? 0) > 0, duration: data.duration ?? 0, at: performance.now() };
+      const was = said.current.get(slot);
+      said.current.set(slot, s);
+      if (!mine) return;
       if (s.loaded && !was?.loaded) {
         // one that is ready later than the rest goes to where they are
-        tell(key, { type: 'msu:seek', time: now() });
-        if (time.current.playing) tell(key, { type: 'msu:play' });
-        settle.current.set(key, performance.now() + 1200);
-        setReady((r) => new Set(r).add(key));
+        tell(slot, { type: 'msu:seek', time: now() });
+        if (time.current.playing) tell(slot, { type: 'msu:play' });
+        settle.current.set(slot, performance.now() + 1200);
+        setReady((r) => new Set(r).add(slot));
         return;
       }
-      if (!time.current.playing || !s.loaded || performance.now() < (settle.current.get(key) ?? 0)) return;
+      if (!time.current.playing || !s.loaded || performance.now() < (settle.current.get(slot) ?? 0)) return;
       const off = s.time - now();
       if (!s.playing) {
         if (now() < s.duration - 0.5) {
-          tell(key, { type: 'msu:seek', time: now() });
-          tell(key, { type: 'msu:play' });
-          settle.current.set(key, performance.now() + 1500);
+          tell(slot, { type: 'msu:seek', time: now() });
+          tell(slot, { type: 'msu:play' });
+          settle.current.set(slot, performance.now() + 1500);
         }
-      } else if (key === listeningRef.current) {
+      } else if (slot === listeningRef.current) {
         // everything follows the one that is heard: moving that one would be heard as a skip
         if (Math.abs(off) > 0.04) time.current = { ...time.current, t: s.time, at: performance.now() };
       } else if (Math.abs(off) > 0.15) {
-        tell(key, { type: 'msu:seek', time: now() + 0.05 });
-        settle.current.set(key, performance.now() + 1500);
+        tell(slot, { type: 'msu:seek', time: now() + 0.05 });
+        settle.current.set(slot, performance.now() + 1500);
       }
     };
     window.addEventListener('message', onMessage);
@@ -153,8 +264,8 @@ export function WatchRoom({ teams, duration, from, share }: { teams: [WatchTeam,
 
   // sound of one, and how well they are drawn
   useEffect(() => {
-    for (const key of frames.current.keys()) {
-      tell(key, { type: 'msu:settings', settings: { masterVolume: key === listening ? volume : 0, graphicsQuality: sharp ? 'high' : 'low' } });
+    for (const slot of frames.current.keys()) {
+      tell(slot, { type: 'msu:settings', settings: { masterVolume: slot === listening ? volume : 0, graphicsQuality: sharp ? 'high' : 'low' } });
     }
   }, [listening, volume, sharp, ready, tell]);
 
@@ -232,23 +343,21 @@ export function WatchRoom({ teams, duration, from, share }: { teams: [WatchTeam,
           className={`mx-auto grid w-full gap-3 ${narrow ? '' : big ? 'grid-cols-[3fr_1fr] items-start' : 'grid-cols-2'}`}
           style={{ maxWidth: width }}
         >
-          {players.map((p) => {
+          {players.map((p, i) => {
             if (narrow && p.key !== chosen) return null;
+            const slot = narrow ? 0 : i;
+            const page = pages[slot];
             const s = p.run && standingAt(p.run.events, t);
             const hit = !!s && s[1] !== 0 && t - s[0] < 0.6;
             return (
-              <figure key={p.key} className="m-0 min-w-0 overflow-hidden rounded-xl bg-panel" style={place(p)}>
+              <figure key={slot} className="m-0 min-w-0 overflow-hidden rounded-xl bg-panel" style={place(p)}>
                 <div className="relative aspect-video bg-black" style={{ borderTop: `3px solid ${p.team.color}` }}>
-                  {p.src && mounted.some((m) => m.key === p.key) ? (
+                  {page && narrow !== null && <Frame key={page.n} slot={slot} page={page.page} title={`${p.name}'s replay`} onFrame={onFrame} />}
+                  {p.viewer ? (
                     <>
-                      <iframe
-                        ref={(el) => void (el ? frames.current.set(p.key, el) : (frames.current.delete(p.key), said.current.delete(p.key)))}
-                        src={p.src}
-                        title={`${p.name}'s replay`}
-                        allow="autoplay"
-                        className="absolute inset-0 h-full w-full"
-                      />
-                      {!ready.has(p.key) && <span className="absolute inset-0 grid place-items-center bg-black text-sm text-muted">{waited ? 'This replay did not load' : 'Loading…'}</span>}
+                      {!ready.has(slot) && (
+                        <span className="absolute inset-0 grid place-items-center bg-black text-sm text-muted">{waited ? 'This replay did not load' : 'Loading…'}</span>
+                      )}
                       {!narrow && (
                         <button
                           type="button"
@@ -260,7 +369,7 @@ export function WatchRoom({ teams, duration, from, share }: { teams: [WatchTeam,
                       )}
                     </>
                   ) : (
-                    <span className="absolute inset-0 grid place-items-center px-2 text-center text-sm text-muted">{p.src ? '' : 'No replay of this run'}</span>
+                    <span className="absolute inset-0 grid place-items-center bg-black px-2 text-center text-sm text-muted">No replay of this run</span>
                   )}
                 </div>
                 {/* what fits: the name and accuracy always, then mistakes, the score, the combo */}
@@ -278,7 +387,7 @@ export function WatchRoom({ teams, duration, from, share }: { teams: [WatchTeam,
                     ) : (
                       <span className="text-muted" title="The result: there are no numbers along the way for this run">{percent(p.final.accuracy)}</span>
                     )}
-                    {!narrow && p.src && (
+                    {!narrow && p.viewer && (
                       <button type="button" aria-pressed={heard === p.key} onClick={() => setHeard(p.key)} title={heard === p.key ? 'You hear this one' : `Hear ${p.name}`} aria-label={`Hear ${p.name}`} className={`hidden h-8 w-8 shrink-0 place-items-center rounded-lg hover:bg-raised @min-[15rem]:grid ${heard === p.key ? 'text-ink' : 'text-faint'}`}>
                         <Speaker on={heard === p.key} />
                       </button>
@@ -293,10 +402,11 @@ export function WatchRoom({ teams, duration, from, share }: { teams: [WatchTeam,
         <div className="rounded-xl bg-panel p-3">
           <Timeline players={players} teams={teams} lead={lead} length={length} t={t} onSeek={go} />
           <div className="mt-3 flex flex-wrap items-center gap-2">
-            <button type="button" onClick={toggle} disabled={!playing && !canPlay} className="inline-flex h-9 w-28 items-center justify-center rounded-lg bg-note-blue px-3 text-sm font-bold text-white hover:brightness-115 disabled:opacity-60">
-              {playing ? 'Pause' : canPlay ? 'Play' : `Loading ${mounted.length - loading}/${mounted.length}`}
+            <button type="button" onClick={toggle} disabled={active.length === 0} className="inline-flex h-9 w-28 items-center justify-center rounded-lg bg-note-blue px-3 text-sm font-bold text-white hover:brightness-115 disabled:opacity-60">
+              {playing ? 'Pause' : wanted ? 'Starting…' : 'Play'}
             </button>
             <span className="w-24 text-center text-sm text-muted"><span className="text-ink">{clock(t)}</span> / {clock(length)}</span>
+            {!canPlay && active.length > 0 && <span role="status" className="text-sm text-muted">Loading {active.length - loading} of {active.length}</span>}
             <label className="flex items-center gap-2 text-sm text-muted">
               Volume <input type="range" min={0} max={1} step={0.05} value={volume} onChange={(e) => setVolume(Number(e.target.value))} className="w-24" />
             </label>
@@ -454,4 +564,13 @@ function Timeline({ players, teams, lead, length, t, onSeek }: {
       </div>
     </div>
   );
+}
+
+function Frame({ slot, page, title, onFrame }: { slot: number; page: string; title: string; onFrame: (slot: number, frame: HTMLIFrameElement | null) => void }) {
+  const frame = useRef<HTMLIFrameElement>(null);
+  useEffect(() => {
+    onFrame(slot, frame.current);
+    return () => onFrame(slot, null);
+  }, [slot, onFrame]);
+  return <iframe ref={frame} src={page} title={title} allow="autoplay" className="absolute inset-0 h-full w-full" />;
 }
