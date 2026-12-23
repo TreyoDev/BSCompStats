@@ -3,11 +3,6 @@
 #include "Small.hpp"
 
 namespace OneFifteen {
-    static const Side* SideOf(const Sides* sides, const Text& team) {
-        if (sides) for (auto& s : *sides) if (s.team.id == team) return &s;
-        return nullptr;
-    }
-
     struct Chip {
         Group g;
         Box back{g}, line{g, Corners::AtLeft};
@@ -71,7 +66,7 @@ namespace OneFifteen {
             auto w = n == 0 ? 0 : (150 - (n - 1) * 1.6f) / n;
             for (auto i = 0; i < static_cast<int>(chips.size()); i++) {
                 chips[i]->g.On(i < n);
-                if (i < n) chips[i]->Show(h.players[i], SideOf(sides, h.players[i].teamId), h.seen != Seen::All && h.who == i, 5 + i * (w + 1.6f), 13, w, 14);
+                if (i < n) chips[i]->Show(h.players[i], sides ? Of(*sides, h.players[i].teamId) : nullptr, h.seen != Seen::All && h.who == i, 5 + i * (w + 1.6f), 13, w, 14);
             }
             for (auto i = 0; i < 5; i++) { on[i]->On(h.seen == Ways[i].first); off[i]->On(h.seen != Ways[i].first); }
         }
