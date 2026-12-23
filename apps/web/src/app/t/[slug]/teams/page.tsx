@@ -32,6 +32,7 @@ import { buildPoolBoard } from '@/server/board';
 import { tournamentAliases } from '@/server/aliases';
 import { setPlayerReplays, setPlayerShown, setTeamLogo } from '@/server/team-media-actions';
 import { TeamLogo } from '@/components/team-logo';
+import { PictureField } from '@/components/picture-field';
 import { SHOWCASE_REPLAYS_MAX, teamSabers, tooAlike } from '@bscs/core';
 
 export const dynamic = 'force-dynamic';
@@ -553,7 +554,7 @@ export default async function TeamsPage({
                       );
                     })()}
                   </form>
-                  <form action={setTeamLogo} className="mt-3 flex flex-wrap items-end gap-x-4 gap-y-2 border-t border-edge pt-3 text-xs">
+                  <form action={setTeamLogo} className="mt-3 flex flex-col items-start gap-3 border-t border-edge pt-3 text-xs">
                     <input type="hidden" name="teamId" value={team.id} />
                     <fieldset className="flex flex-wrap items-center gap-x-4 gap-y-1">
                       <legend className="mb-1 font-medium text-muted">Logo</legend>
@@ -570,12 +571,12 @@ export default async function TeamsPage({
                         {team.logo && team.logo !== 'msu' && <TeamLogo logo={team.logo} size={18} />} Own picture
                       </label>
                     </fieldset>
-                    <input type="file" name="file" accept="image/png,image/jpeg,image/webp,image/gif,image/svg+xml" aria-label={`A logo for ${team.name}`} className="block max-w-[15rem] text-xs" />
+                    <PictureField key={team.logo} label={`A logo for ${team.name}`} current={team.logo} name={team.name} />
                     <Button type="submit" variant="ghost" className="h-8 text-xs">
                       Save logo
                     </Button>
-                    <span className="basis-full text-faint">
-                      Shown beside the team&apos;s name here and on the stream overlay. A square PNG or SVG with a see-through background works best; 1 MB at most.
+                    <span className="text-faint">
+                      Shown beside the team&apos;s name here and on the stream overlay. A PNG or SVG with a see-through background works best. Drag it to move it.
                     </span>
                   </form>
                   {team._count.matchesAsA + team._count.matchesAsB > 0 ? (
@@ -805,10 +806,10 @@ function PlayerSettings({
                 className={`${inputClass} h-8 w-48`}
               />
             </label>
-            <label className="space-y-1">
-              <span className="block text-faint">Picture (PNG, JPEG, WebP, GIF or SVG, 1 MB at most)</span>
-              <input type="file" name="file" accept="image/png,image/jpeg,image/webp,image/gif,image/svg+xml" className="block max-w-[15rem] text-xs" />
-            </label>
+            <div className="space-y-1">
+              <span className="block text-faint">Picture (PNG, JPEG, WebP, GIF or SVG)</span>
+              <PictureField key={alias?.avatar} label={`A picture for ${member.player.name}`} current={alias?.avatar} name={alias?.nickname ?? member.player.name} round />
+            </div>
             {alias?.avatar && (
               <label className="flex h-8 items-center gap-1.5">
                 <input type="checkbox" name="removeAvatar" /> Back to their BeatLeader picture

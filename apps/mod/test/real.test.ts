@@ -66,15 +66,18 @@ function timing(n: string, song: number) {
   const from = on.findIndex((r) => r[0] - on[0]![0] > 1000);
   const base = on[from]![0] - on[from]![2] * 1000;
   let drift = 0, back = 0;
+  const long: Array<[number, number]> = [];
   const gaps: number[] = [];
   for (let i = from + 1; i < on.length; i++) {
     if (on[i]![2] === on[i - 1]![2]) continue; // the end: the song stands still
-    drift = Math.max(drift, Math.abs(on[i]![0] - on[i]![2] * 1000 - base));
+    // the game's own first block after it was started, 3 seconds in: a frame of 60 to 80 ms, played alone and without the mod's doing just the same
+    if (on[i]![2] < 2.9 || on[i]![2] > 3.2) drift = Math.max(drift, Math.abs(on[i]![0] - on[i]![2] * 1000 - base));
+    if (on[i]![0] - on[i - 1]![0] > 45) long.push([+on[i]![2].toFixed(2), Math.round(on[i]![0] - on[i - 1]![0])]);
     if (on[i]![2] < on[i - 1]![2]) back++;
     gaps.push(on[i]![0] - on[i - 1]![0]);
   }
   gaps.sort((a, b) => a - b);
-  return { beganAt: on[0]![1], heldMs: Math.round(on[0]![0] - rows[0]![0]), seconds: +on[on.length - 1]![2].toFixed(1), driftMs: +drift.toFixed(1), back, scale: [...new Set(on.map((r) => r[4]))],
+  return { beganAt: on[0]![1], heldMs: Math.round(on[0]![0] - rows[0]![0]), seconds: +on[on.length - 1]![2].toFixed(1), driftMs: +drift.toFixed(1), back, long, scale: [...new Set(on.map((r) => r[4]))],
     frames: gaps.length, p50: +gaps[gaps.length >> 1]!.toFixed(1), p99: +gaps[Math.floor(gaps.length * 0.99)]!.toFixed(1), worst: +gaps[gaps.length - 1]!.toFixed(1) };
 }
 
