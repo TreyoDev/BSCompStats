@@ -1,16 +1,15 @@
 import Link from 'next/link';
 import { prisma } from '@bscs/db';
-import { cookies } from 'next/headers';
-import { currentUser, realUser, VIEW_AS_COOKIE } from '@/server/session';
-import { signOut } from '@/lib/auth';
-import { hasBeatLeaderAuth, hasDiscordAuth } from '@/lib/env';
+import { signOutHere } from '@/server/account-actions';
+import { currentUser, realUser } from '@/server/session';
+import { hasBeatLeaderAuth, hasDiscordAuth, hasScoreSaberAuth } from '@/lib/env';
 import { Avatar } from './ui';
 
 export async function SiteHeader() {
   const user = await currentUser();
   // The Users link follows the real account, so it stays reachable mid view-as.
   const isAdmin = (await realUser())?.role === 'ADMIN';
-  const authConfigured = hasDiscordAuth || hasBeatLeaderAuth;
+  const authConfigured = hasDiscordAuth || hasBeatLeaderAuth || hasScoreSaberAuth;
 
   // Signed in through Discord but with no BeatLeader profile attached: offer
   // to link one. Signing in with a second provider while a session exists
@@ -41,7 +40,7 @@ export async function SiteHeader() {
               Users
             </Link>
           )}
-          {isAdmin && (
+          {user?.role === 'ADMIN' && (
             <Link href="/admin/replays" className="hidden h-9 items-center rounded-lg px-3 hover:bg-raised hover:text-ink sm:inline-flex">
               Replays
             </Link>
@@ -51,32 +50,26 @@ export async function SiteHeader() {
               Your game
             </Link>
           )}
-          {user && (
-            <Link href="/account/api-keys" className="hidden rounded-lg px-3 py-1.5 hover:bg-raised hover:text-ink sm:block">
-              API keys
-            </Link>
-          )}
           {user ? (
             <form
-              action={async () => {
-                'use server';
-                (await cookies()).delete(VIEW_AS_COOKIE);
-                await signOut({ redirectTo: '/' });
-              }}
+              action={signOutHere}
               className="ml-2 flex min-w-0 items-center gap-2 border-l border-edge pl-3"
             >
               {canLinkBeatLeader && (
                 <Link
-                  href="/signin"
+                  href="/account"
                   className="hidden h-8 shrink-0 items-center whitespace-nowrap rounded-lg border border-edge-strong px-2.5 text-xs hover:border-faint hover:text-ink sm:inline-flex"
                   title="Attach your BeatLeader profile so your scores are attributed to you"
                 >
                   Link BeatLeader
                 </Link>
               )}
-              <Avatar src={user.image} name={user.name ?? '?'} size={26} />
-              <span className="hidden max-w-[10rem] truncate text-ink sm:inline">{user.name ?? 'Signed in'}</span>
-              <button className="shrink-0 whitespace-nowrap rounded-lg px-2 py-1.5 hover:bg-raised hover:text-ink" type="submit">
+              <Link href="/account" aria-label="Your account" className="flex h-10 shrink-0 items-center gap-2 rounded-lg px-1.5 hover:bg-raised sm:h-9">
+                <Avatar src={user.image} name={user.name ?? '?'} size={26} />
+                <span className="hidden max-w-[10rem] truncate text-ink sm:inline">{user.name ?? 'Signed in'}</span>
+              </Link>
+              {/* on a phone it is on the account page */}
+              <button className="hidden shrink-0 whitespace-nowrap rounded-lg px-2 py-1.5 sm:block hover:bg-raised hover:text-ink" type="submit">
                 Sign out
               </button>
             </form>

@@ -13,7 +13,7 @@ export async function SiteFooter() {
       <Link href="/" className={link}>Tournaments</Link>
       {user && <Link href="/account/api-keys" className={link}>API keys</Link>}
       {isAdmin && <Link href="/admin/users" className={link}>Users</Link>}
-      {isAdmin && <Link href="/admin/replays" className={link}>Replays</Link>}
+      {user?.role === 'ADMIN' && <Link href="/admin/replays" className={link}>Replays</Link>}
       {original && <OriginalSiteLink base={original} />}
     </footer>
   );

@@ -78,6 +78,24 @@ export function parseScoreSaberId(input: string): string | null {
 /** A Steam id is 17 digits starting 7656, and is the one kind of id BeatLeader and ScoreSaber share. */
 export const looksLikeSteamId = (id: string): boolean => /^7656\d{13}$/.test(id);
 
+/**
+ * A BeatLeader player's own ScoreSaber profile, or null. Never by name: ScoreSaber's ids are Steam and Meta (PC) account ids,
+ * and BeatLeader says which of those are this player's. Someone with both has two profiles there: the one with more pp.
+ */
+export async function findScoreSaber(
+  beatLeaderId: string,
+  linked: { steamId?: string | number | null; oculusPCId?: string | number | null } | null | undefined,
+  getPlayer: (id: string) => Promise<SSPlayer | null>,
+): Promise<SSPlayer | null> {
+  const ids = [beatLeaderId, linked?.steamId, linked?.oculusPCId].map((id) => String(id ?? '')).filter((id) => /^\d{15,20}$/.test(id));
+  let best: SSPlayer | null = null;
+  for (const id of new Set(ids)) {
+    const found = await getPlayer(id);
+    if (found && (!best || found.pp > best.pp)) best = found;
+  }
+  return best;
+}
+
 export class ScoreSaberClient {
   private last = 0;
 

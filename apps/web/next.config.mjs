@@ -24,7 +24,6 @@ const nextConfig = {
   redirects: async () => [
     { source: '/t/:slug/stats/:playerId', destination: '/t/:slug/teams', permanent: false },
     { source: '/t/:slug/stats', destination: '/t/:slug', permanent: false },
-    { source: '/account', destination: '/account/api-keys', permanent: false },
   ],
   eslint: { ignoreDuringBuilds: true },
 };

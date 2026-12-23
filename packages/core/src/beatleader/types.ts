@@ -87,6 +87,8 @@ export interface BLPlayer {
   passPp?: number;
   /** Present when asked for with `?stats=true`. */
   scoreStats?: { rankedPlayCount?: number; totalPlayCount?: number } | null;
+  /** The accounts BeatLeader has seen this player prove are theirs. Null for someone who only ever had one. */
+  linkedIds?: { steamId?: string | null; oculusPCId?: string | null; questId?: string | null } | null;
 }
 
 export interface BLScore {

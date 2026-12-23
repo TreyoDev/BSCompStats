@@ -24,6 +24,8 @@ export REPLAY_MIN_FREE_GB=0
 export FIXTURE_FILE="$PWD/apps/web/test/.fixture.json"
 # OAuth is not configured: the tests act through API keys, exactly as an overlay would.
 unset DISCORD_CLIENT_ID DISCORD_CLIENT_SECRET BEATLEADER_CLIENT_ID BEATLEADER_CLIENT_SECRET
+# account.test.ts answers here as ScoreSaber, and to the site as BeatLeader (the replay tests ask the real one)
+export SCORESABER_URL=http://127.0.0.1:3119 SCORESABER_CLIENT_ID=test-app SCORESABER_CLIENT_SECRET=test-secret
 
 compose() { docker compose -f docker-compose.test.yml "$@"; }
 app_pid=""
@@ -46,7 +48,7 @@ node --experimental-strip-types --no-warnings apps/web/test/fixture.ts "$FIXTURE
 echo "== app on :$PORT"
 # the log lives outside apps/web: next dev watches that folder, and a log inside it rebuilds on every line
 APP_LOG="${TEST_APP_LOG:-$(mktemp -d)/bscs-test-app.log}"
-(cd apps/web && exec npx next dev -p "$PORT") > "$APP_LOG" 2>&1 &
+(cd apps/web && BEATLEADER_API_URL="$SCORESABER_URL/bl" exec npx next dev -p "$PORT") > "$APP_LOG" 2>&1 &
 app_pid=$!
 for i in $(seq 1 120); do
   curl -sf "$APP_URL/api/health" >/dev/null 2>&1 && break

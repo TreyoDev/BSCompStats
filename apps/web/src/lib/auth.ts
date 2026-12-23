@@ -4,7 +4,8 @@ import Discord from 'next-auth/providers/discord';
 import type { OAuthConfig } from 'next-auth/providers';
 import { prisma } from '@bscs/db';
 import { cookies } from 'next/headers';
-import { env, bootstrapAdmins, hasBeatLeaderAuth, hasDiscordAuth } from './env';
+import { env, bootstrapAdmins, hasBeatLeaderAuth, hasDiscordAuth, hasScoreSaberAuth } from './env';
+import { linkScoreSaberPlayer } from './link-scoresaber';
 import { mergeUsers } from './merge-users';
 
 /**
@@ -56,6 +57,24 @@ const BeatLeader: OAuthConfig<BeatLeaderProfile> = {
   },
 };
 
+/**
+ * ScoreSaber, from its published API description (scoresaber.com/api/docs): PKCE is required, the secret goes in the
+ * form body, and `id` is the player's public id, the one in their profile's address.
+ */
+const ScoreSaber: OAuthConfig<{ id: string; name: string; avatar?: string }> = {
+  id: 'scoresaber',
+  name: 'ScoreSaber',
+  type: 'oauth',
+  authorization: { url: `${env.SCORESABER_URL}/oauth/authorize`, params: { scope: 'identity', response_type: 'code' } },
+  token: `${env.SCORESABER_URL}/api/v2/oauth/token`,
+  userinfo: `${env.SCORESABER_URL}/api/v2/oauth/userinfo`,
+  clientId: env.SCORESABER_CLIENT_ID,
+  clientSecret: env.SCORESABER_CLIENT_SECRET,
+  client: { token_endpoint_auth_method: 'client_secret_post' },
+  checks: ['pkce', 'state'],
+  profile: (p) => ({ id: p.id, name: p.name, email: null, image: p.avatar || null }),
+};
+
 const providers: NextAuthConfig['providers'] = [];
 if (hasDiscordAuth) {
   providers.push(
@@ -69,6 +88,7 @@ if (hasDiscordAuth) {
   );
 }
 if (hasBeatLeaderAuth) providers.push(BeatLeader);
+if (hasScoreSaberAuth) providers.push(ScoreSaber);
 
 export const authConfig: NextAuthConfig = {
   adapter: PrismaAdapter(prisma),
@@ -149,6 +169,10 @@ export const authConfig: NextAuthConfig = {
       if (account?.provider === 'discord') {
         const image = discordAvatar(profile);
         if (image !== undefined) await prisma.user.update({ where: { id: user.id }, data: { image } });
+      }
+
+      if (account?.provider === 'scoresaber' && account.providerAccountId) {
+        await linkScoreSaberPlayer(user.id, account.providerAccountId).catch((err) => console.error('[auth] could not link a ScoreSaber profile', err));
       }
 
       // Signing in with BeatLeader is a claim of ownership over that profile,

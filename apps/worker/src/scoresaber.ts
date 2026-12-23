@@ -1,12 +1,14 @@
 import { prisma } from '@bscs/db';
-import { looksLikeSteamId, ScoreSaberClient, type SSPlayerScore } from '@bscs/core/scoresaber';
+import { findScoreSaber, looksLikeSteamId, ScoreSaberClient, type SSPlayerScore } from '@bscs/core/scoresaber';
 import { log } from './log.js';
+import { client as beatLeader } from './sync.js';
 
 /**
  * ScoreSaber, for everyone on a roster.
  *
  *  1. Find the link. A Steam player has the same id on both sites, so theirs is
- *     looked up rather than asked for. Anyone else links it themselves.
+ *     looked up rather than asked for. For anyone else BeatLeader may know a
+ *     Steam or Meta PC account. A Quest-only player's is linked by an organiser.
  *  2. Keep their ScoreSaber pp and rank current.
  *  3. Keep their scores. The first sync walks every page and records that it
  *     finished; only then do later ones stop at the first page with nothing
@@ -47,21 +49,23 @@ export async function syncScoreSaber(): Promise<{ linked: number; synced: number
 
       if (!scoreSaberId) {
         const due = !player.ssCheckedAt || now - player.ssCheckedAt.getTime() > LOOKUP_EVERY;
-        if (player.ssOptOut || !due || !looksLikeSteamId(player.beatLeaderId)) continue;
+        if (player.ssOptOut || !due) continue;
 
-        const found = await client.getPlayer(player.beatLeaderId);
+        // A Steam player here has the same id there. Anyone else: BeatLeader says whether they have a Steam or Meta PC account too.
+        const linkedIds = looksLikeSteamId(player.beatLeaderId) ? null : (await beatLeader.getPlayer(player.beatLeaderId))?.linkedIds;
+        const found = await findScoreSaber(player.beatLeaderId, linkedIds, (id) => client.getPlayer(id));
         // Someone else may already hold this id - a duplicate player row - and the link is unique.
         const taken = found
-          ? await prisma.player.findUnique({ where: { scoreSaberId: player.beatLeaderId }, select: { id: true } })
+          ? await prisma.player.findUnique({ where: { scoreSaberId: found.id }, select: { id: true } })
           : null;
         await prisma.player.update({
           where: { id: player.id },
-          data: { ssCheckedAt: new Date(), ...(found && !taken ? { scoreSaberId: player.beatLeaderId } : {}) },
+          data: { ssCheckedAt: new Date(), ...(found && !taken ? { scoreSaberId: found.id } : {}) },
         });
         if (!found || taken) continue;
-        scoreSaberId = player.beatLeaderId;
+        scoreSaberId = found.id;
         linked++;
-        log.info(`scoresaber: linked ${player.name} by their Steam id`);
+        log.info(`scoresaber: linked ${player.name} by their own account id`);
       }
 
       const fresh = player.ssSyncedAt && now - player.ssSyncedAt.getTime() < PROFILE_EVERY;

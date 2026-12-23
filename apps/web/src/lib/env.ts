@@ -15,6 +15,8 @@ const schema = z.object({
   DISCORD_CLIENT_SECRET: z.string().optional(),
   BEATLEADER_CLIENT_ID: z.string().optional(),
   BEATLEADER_CLIENT_SECRET: z.string().optional(),
+  SCORESABER_CLIENT_ID: z.string().optional(),
+  SCORESABER_CLIENT_SECRET: z.string().optional(),
 
   BOOTSTRAP_ADMINS: z.string().default(''),
   FIRST_USER_IS_ADMIN: z
@@ -23,6 +25,7 @@ const schema = z.object({
     .transform((v) => v !== 'false'),
 
   BEATLEADER_API_URL: z.string().default('https://api.beatleader.com'),
+  SCORESABER_URL: z.string().default('https://scoresaber.com'),
   SIM_ITERATIONS: z.coerce.number().int().positive().default(20_000),
 });
 
@@ -43,3 +46,5 @@ export const hasDiscordAuth = Boolean(env.DISCORD_CLIENT_ID && env.DISCORD_CLIEN
 export const hasBeatLeaderAuth = Boolean(
   env.BEATLEADER_CLIENT_ID && env.BEATLEADER_CLIENT_SECRET,
 );
+/** ScoreSaber gives keys to apps it has approved. Without them the site has no button for it. */
+export const hasScoreSaberAuth = Boolean(env.SCORESABER_CLIENT_ID && env.SCORESABER_CLIENT_SECRET);

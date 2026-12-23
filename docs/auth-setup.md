@@ -91,6 +91,21 @@ generator. The app asks for the `identify` and `email` scopes on its own.
 BeatLeader only supports the authorization-code flow with a server-side secret,
 which is what this app does. Nothing else needs configuring.
 
+## ScoreSaber (optional)
+
+ScoreSaber lets in only the apps it has approved, so ask them first. The
+redirect URI is `/api/auth/callback/scoresaber` on your `APP_URL`, the scope is
+`identity`. They give you a client ID and secret:
+
+```bash
+SCORESABER_CLIENT_ID=
+SCORESABER_CLIENT_SECRET=
+```
+
+Without them there is no ScoreSaber button. Players can still press "Find my
+ScoreSaber" on their account page, which goes by the Steam or Meta account
+BeatLeader has for them.
+
 ## Apply it
 
 The containers read `.env` when they are created, so a plain restart is not

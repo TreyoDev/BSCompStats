@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import { signIn } from '@/lib/auth';
 import { currentUser } from '@/server/session';
-import { env, hasBeatLeaderAuth, hasDiscordAuth } from '@/lib/env';
+import { env, hasBeatLeaderAuth, hasDiscordAuth, hasScoreSaberAuth } from '@/lib/env';
 import { Panel } from '@/components/ui';
 
 /** Only a path on this site: "/x?y", never "//elsewhere" or "https://elsewhere". */
@@ -16,7 +16,7 @@ export default async function SignInPage({ searchParams }: { searchParams: Promi
       ? 'That sign-in already belongs to another account here that could not be joined to this one (this account already has a sign-in of that kind). Ask a site admin to sort it out.'
       : 'Signing in did not work. Try again; if it keeps happening, tell a site admin.';
   const user = await currentUser();
-  const none = !hasDiscordAuth && !hasBeatLeaderAuth;
+  const none = !hasDiscordAuth && !hasBeatLeaderAuth && !hasScoreSaberAuth;
 
   return (
     <div className="mx-auto max-w-md pt-10">
@@ -88,6 +88,21 @@ export default async function SignInPage({ searchParams }: { searchParams: Promi
                     <circle cx="15" cy="12.5" r="1.2" fill="currentColor" stroke="none" />
                   </svg>
                   Continue with Discord
+                </button>
+              </form>
+            )}
+            {hasScoreSaberAuth && (
+              <form
+                action={async () => {
+                  'use server';
+                  await signIn('scoresaber', { redirectTo: next });
+                }}
+              >
+                <button
+                  type="submit"
+                  className="flex w-full items-center justify-center rounded-lg border border-edge-strong bg-raised px-4 py-2.5 text-sm font-semibold text-ink transition hover:border-faint"
+                >
+                  Continue with ScoreSaber
                 </button>
               </form>
             )}

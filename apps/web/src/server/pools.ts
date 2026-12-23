@@ -16,7 +16,7 @@ export const beatLeader = new BeatLeaderClient({
 });
 
 /** One client, so the gap between ScoreSaber requests holds across actions rather than per call. */
-export const scoreSaber = new ScoreSaberClient();
+export const scoreSaber = new ScoreSaberClient(`${env.SCORESABER_URL}/api`);
 
 export interface ImportResult {
   poolId: string;

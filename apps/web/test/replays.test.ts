@@ -149,6 +149,12 @@ describe('allowing it', () => {
     // the tournament's own owner, and someone signed out, sending the very same request
     const organiser = await signIn(F.users.organiser);
     expect((await page('/admin/replays', organiser)).html).not.toContain('Keep replays');
+    // an admin viewing the site as the organiser sees what the organiser does
+    const as = `${admin}; bscs-view-as=${F.users.organiser}`;
+    expect((await page('/admin/replays', as)).html).not.toContain('Keep replays');
+    const front = (await page('/', as)).html;
+    expect(front).toContain('Viewing the site as');
+    expect(front).not.toContain('href="/admin/replays"');
     await send('/admin/replays', fields, organiser);
     await send('/admin/replays', fields);
     expect((await prisma.tournament.findUniqueOrThrow({ where: { id: tId } })).storeReplays).toBe(false);

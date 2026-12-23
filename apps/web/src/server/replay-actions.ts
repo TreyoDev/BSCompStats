@@ -5,7 +5,7 @@ import { revalidatePath } from 'next/cache';
 import { prisma } from '@bscs/db';
 import { stopWaiting } from '@bscs/mod';
 import { pokeGames } from './mod';
-import { realUser } from './session';
+import { currentUser } from './session';
 
 /**
  * What only a site admin decides about a tournament: whether the One Fifteen
@@ -16,7 +16,7 @@ import { realUser } from './session';
  * one. The site has no role above ADMIN, so that is who the site's owner is here.
  */
 async function siteAdmin() {
-  const admin = await realUser();
+  const admin = await currentUser();
   if (admin?.role !== 'ADMIN') throw new Error('Site admins only.');
   return admin;
 }

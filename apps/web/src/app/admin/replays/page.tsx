@@ -6,7 +6,7 @@ import { LocalDate, LocalTime } from '@/components/local-time';
 import { Badge, Button, Empty, PageHeader, Panel } from '@/components/ui';
 import { deleteReplay, setModAllowed, setStoreReplays } from '@/server/replay-actions';
 import { keptReplayLinks } from '@/server/replays';
-import { realUser } from '@/server/session';
+import { currentUser } from '@/server/session';
 
 export const dynamic = 'force-dynamic';
 
@@ -15,7 +15,8 @@ const size = (bytes: number) => (bytes >= 1024 ** 3 ? `${(bytes / 1024 ** 3).toF
 
 /** Which tournaments' replays the site keeps, what they take up, and every kept replay. */
 export default async function AdminReplaysPage({ searchParams }: { searchParams: Promise<{ page?: string }> }) {
-  if ((await realUser())?.role !== 'ADMIN') notFound();
+  // while a site admin views the site as someone else, this is as closed as it is to them
+  if ((await currentUser())?.role !== 'ADMIN') notFound();
   const page = Math.max(1, Math.floor(Number((await searchParams).page)) || 1);
 
   const [tournaments, sums, total, replays] = await Promise.all([
