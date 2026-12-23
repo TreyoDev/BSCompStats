@@ -953,7 +953,7 @@ export default async function MatchPage({
   );
 }
 
-/** Maps won, on the team's note: the first team's points down, the second's up. */
+/** Maps won, on the team's note, square as in the game: the first team's points down, the second's up. */
 function ScoreNote({ side, color, score }: { side: 'a' | 'b'; color: string; score: number }) {
   const arrow = (
     <svg viewBox="0 0 100 44" className="h-4 w-9 sm:h-6 sm:w-14" aria-hidden>
@@ -961,9 +961,10 @@ function ScoreNote({ side, color, score }: { side: 'a' | 'b'; color: string; sco
     </svg>
   );
   return (
-    <span style={noteStyle(color)} className={`note flex h-20 w-16 flex-col items-center justify-center gap-1.5 sm:h-32 sm:w-28 sm:gap-2`}>
+    <span style={noteStyle(color)} className="note flex size-[4.5rem] shrink-0 flex-col items-center justify-center gap-1.5 sm:size-32 sm:gap-2">
       {side === 'a' && arrow}
-      <span className="font-head text-4xl leading-none sm:text-6xl">{score}</span>
+      {/* not the heading font: its 0 is as wide and round as its O */}
+      <span className="text-4xl font-bold leading-none sm:text-6xl">{score}</span>
       {side === 'b' && arrow}
     </span>
   );

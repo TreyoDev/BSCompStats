@@ -194,7 +194,7 @@ export class FakeGame {
     for (const [runId, bytes] of this.replays) {
       if (this.song || this.disk.unsent.some((r) => r.runId === runId)) continue;
       const said = async (method: 'GET' | 'PUT', body?: Buffer) => {
-        const res = await fetch(`${this.url.replace('ws:', 'http:').replace(/\/ws$/, '')}/replays/${runId}`, {
+        const res = await fetch(`${this.url.replace(/^ws/, 'http').replace(/\/ws$/, '')}/replays/${runId}`, {
           method, body: body && new Uint8Array(body), headers: { authorization: `Bearer ${this.disk.key}`, ...(body ? { 'x-sha256': createHash('sha256').update(body).digest('hex') } : {}) },
         });
         const answer = replayAnswer.parse(await res.json());

@@ -93,7 +93,7 @@ export function MatchSummaryTable({
               {teams.map((team) => (
                 <span
                   key={team.id}
-                  className={`min-w-[4.6rem] whitespace-nowrap rounded-md px-2 py-1.5 font-head text-base leading-none ${
+                  className={`min-w-[4.6rem] whitespace-nowrap rounded-md px-2 py-1.5 text-lg font-bold leading-none ${
                     winner?.id === team.id ? '' : 'bg-raised text-muted'
                   }`}
                   style={winner?.id === team.id ? noteStyle(team.color) : undefined}
