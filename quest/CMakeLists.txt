@@ -5,6 +5,8 @@ set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 find_package(Threads REQUIRED)
+# the log and TLS name source files: without the folders of whoever built it
+add_compile_options(-ffile-prefix-map=${CMAKE_SOURCE_DIR}/= -ffile-prefix-map=${MBEDTLS}/=mbedtls/)
 
 # TLS, from source: Quest mods have nothing of the kind to share
 set(ENABLE_TESTING OFF CACHE BOOL "" FORCE)
@@ -54,9 +56,7 @@ target_compile_definitions(onefifteen PRIVATE MOD_ID="onefifteen" MOD_VERSION="$
 if(EMU_SERVER)
     target_compile_definitions(onefifteen PRIVATE EMU_SERVER="${EMU_SERVER}")
 endif()
-target_compile_options(onefifteen PRIVATE -Wall -Wno-unused-variable -Wno-invalid-offsetof -Wno-extra-qualification -fdeclspec -frtti -fexceptions -fvisibility=hidden
-    # the log names source files: without the folders of whoever built it
-    -ffile-prefix-map=${CMAKE_SOURCE_DIR}/=)
+target_compile_options(onefifteen PRIVATE -Wall -Wno-unused-variable -Wno-invalid-offsetof -Wno-extra-qualification -fdeclspec -frtti -fexceptions -fvisibility=hidden)
 target_include_directories(onefifteen SYSTEM PRIVATE
     ${inc} ${inc}/bs-cordl/include ${inc}/fmt/fmt/include ${inc}/paper2_scotland2/shared/utfcpp/source
     ${inc}/libil2cpp/il2cpp/libil2cpp ${inc}/libil2cpp/il2cpp/external/baselib/Include
