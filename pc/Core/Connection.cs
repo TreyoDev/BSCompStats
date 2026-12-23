@@ -38,7 +38,7 @@ namespace OneFifteen.Core
 
         /// <summary>Waits between tries, in milliseconds.</summary>
         public int[] Waits = { 1000, 2000, 4000, 5000 };
-        const int SilentMs = 10000, PingMs = 2000;
+        const int SilentMs = 10000, PingMs = 2000, MostMessage = 8 * 1024 * 1024;
 
         public Connection(Uri uri, Func<string> key, Func<object> hello, Clock clock)
         {
@@ -150,6 +150,8 @@ namespace OneFifteen.Core
                 var r = await l.socket.ReceiveAsync(new ArraySegment<byte>(buffer), l.token).ConfigureAwait(false);
                 if (r.MessageType == WebSocketMessageType.Close) return;
                 l.heardAt = Clock.Local;
+                // no message of a proper server comes near this
+                if (whole.Length + r.Count > MostMessage) throw new InvalidDataException("a message larger than any should be");
                 whole.Write(buffer, 0, r.Count);
                 if (!r.EndOfMessage) continue;
                 var text = Encoding.UTF8.GetString(whole.GetBuffer(), 0, (int)whole.Length);

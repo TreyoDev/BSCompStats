@@ -26,7 +26,7 @@ namespace OneFifteen.Core
         readonly SemaphoreSlim signal = new SemaphoreSlim(0);
         readonly object gate = new object();
         readonly Random random = new Random();
-        readonly HttpClient http = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false }) { Timeout = Timeout.InfiniteTimeSpan };
+        readonly HttpClient http = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false }) { Timeout = Timeout.InfiniteTimeSpan, MaxResponseContentBufferSize = 64 * 1024 };
         CancellationTokenSource going = new CancellationTokenSource();
         bool quiet, started, stopped, sooner;
 

@@ -296,6 +296,8 @@ namespace OneFifteen.Core
                     AskForCode();
                     break;
                 case "linked":
+                    // it becomes part of every request
+                    if (m.key == null || !Regex.IsMatch(m.key, @"^[\x21-\x7e]{1,200}\z")) { Log.Warn("A key that cannot be one"); break; }
                     Code = AskedBy = null;
                     store.SaveKey(m.key);
                     connection.Again();

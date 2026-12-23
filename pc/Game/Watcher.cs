@@ -45,10 +45,12 @@ namespace OneFifteen
             try
             {
                 var at = server();
-                watch = new Watch(Watch.AddressOf(at), key, matchId);
+                // this site's, for as long as this is watched: after a change of site `key` is another one's
+                var with = key();
+                watch = new Watch(Watch.AddressOf(at), () => with, matchId);
                 Now = new WatchNow { status = "Waiting" };
                 stage = Stage.Make(Frame, p => TimeOf(p, show?.Clock?.Time ?? double.NaN), End);
-                if (Sound) tune = new Tune(Session.FilesAt(at), key);
+                if (Sound) tune = new Tune(Session.FilesAt(at), () => with);
                 watch.Start();
             }
             catch (Exception e) { Plugin.Log.Error("Not watching: " + e); End(); }
@@ -262,7 +264,7 @@ namespace OneFifteen
                         var going = r.SendWebRequest();
                         while (!going.isDone)
                         {
-                            if (r.downloadedBytes > Large) r.Abort();
+                            if (r.downloadedBytes > Taken.MostFile) r.Abort();
                             await Task.Yield();
                         }
                     }
@@ -275,18 +277,18 @@ namespace OneFifteen
                     using (var a = new ZipArchive(new MemoryStream(zip)))
                     {
                         var info = a.Entries.FirstOrDefault(e => e.FullName.Equals("Info.dat", StringComparison.OrdinalIgnoreCase));
-                        if (info == null || info.Length > 1024 * 1024) return null;
+                        if (info == null) return null;
                         string name;
-                        using (var s = new StreamReader(info.Open())) name = Watch.SoundFile(s.ReadToEnd());
+                        using (var s = new MemoryStream()) { Taken.Copy(info, s, 1024 * 1024); s.Position = 0; name = Watch.SoundFile(new StreamReader(s).ReadToEnd()); }
                         var sound = a.Entries.FirstOrDefault(e => e.FullName.Equals(name, StringComparison.OrdinalIgnoreCase));
-                        if (sound == null || sound.Length > Large || token.IsCancellationRequested) return null;
+                        if (sound == null || token.IsCancellationRequested) return null;
                         var file = Path.Combine(Path.GetTempPath(), "onefifteen-watch-" + Guid.NewGuid().ToString("N") + (Path.GetExtension(name).Equals(".wav", StringComparison.OrdinalIgnoreCase) ? ".wav" : ".ogg"));
-                        sound.ExtractToFile(file);
+                        try { using (var f = new FileStream(file, FileMode.CreateNew, FileAccess.Write)) Taken.Copy(sound, f, Taken.MostFile); }
+                        catch (Exception) { File.Delete(file); throw; }
                         return file;
                     }
                 });
             }
-            const long Large = 200 * 1024 * 1024;
 
             static void Away(string file)
             {

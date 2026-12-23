@@ -179,6 +179,7 @@ namespace OneFifteen
                 percent(0);
                 while (!going.isDone)
                 {
+                    if (r.downloadedBytes > Taken.MostFile) r.Abort();
                     if (!wanted()) { r.Abort(); yield break; }
                     // the player went into a song of their own: it is fetched again after it
                     if (!inMenu() && !SongCore.Loader.AreSongsLoading) { r.Abort(); failed(Busy); yield break; }
@@ -190,33 +191,15 @@ namespace OneFifteen
                 if (r.result != UnityWebRequest.Result.Success)
                 {
                     Plugin.Log.Warn("Map " + hash + ": " + r.responseCode + " " + r.error);
+                    _ = Task.Run(() => File.Delete(temp));
                     failed("The map could not be downloaded.");
                     yield break;
                 }
             }
-            var unpack = Task.Run(() => Unpack(temp, folder));
+            var unpack = Task.Run(() => Taken.Unpack(temp, folder));
             while (!unpack.IsCompleted) yield return null;
             if (unpack.IsFaulted) { Plugin.Log.Error(unpack.Exception); failed("The map could not be saved."); yield break; }
             while (SongCore.Loader.AreSongsLoading) yield return null;
-        }
-
-        static void Unpack(string zip, string folder)
-        {
-            // beside its place first, so a crash never leaves half a map where the game looks
-            var part = Path.Combine(Path.GetTempPath(), "onefifteen-" + Guid.NewGuid().ToString("N"));
-            Directory.CreateDirectory(part);
-            using (var a = ZipFile.OpenRead(zip))
-                foreach (var e in a.Entries)
-                {
-                    // maps are flat; a name with a path in it has no business here
-                    if (e.Name == "" || e.Name != Path.GetFileName(e.FullName) || e.Length > 200L * 1024 * 1024) continue;
-                    e.ExtractToFile(Path.Combine(part, e.Name), true);
-                }
-            Directory.CreateDirectory(folder);
-            // Info.dat last: without it a folder is not a map, to the game and to us
-            foreach (var f in Directory.GetFiles(part).OrderBy(f => Path.GetFileName(f).Equals("Info.dat", StringComparison.OrdinalIgnoreCase))) File.Copy(f, Path.Combine(folder, Path.GetFileName(f)), true);
-            Directory.Delete(part, true);
-            File.Delete(zip);
         }
 
         /// <summary>A map's cover, or null for now: CoverCame is called when there is one more.</summary>
@@ -279,6 +262,7 @@ namespace OneFifteen
                     while (!going.isDone)
                     {
                         if (!broken && SongOn) { broken = true; r.Abort(); }
+                        if (r.downloadedBytes > Taken.MostPicture) r.Abort();
                         yield return null;
                     }
                     if (!broken && r.result == UnityWebRequest.Result.Success) { var file = r.downloadHandler.data; work = Task.Run(() => Pixels(file, size)); }
@@ -319,6 +303,7 @@ namespace OneFifteen
         /// <summary>The middle of the picture as a square, lowest row first as the game wants it. Not on the game's thread.</summary>
         static byte[] Pixels(byte[] file, int size)
         {
+            if (!Taken.Fits(file)) throw new InvalidDataException("not a picture to open");
             using (var from = new MemoryStream(file))
             using (var all = new Bitmap(from))
             using (var square = new Bitmap(size, size, PixelFormat.Format32bppArgb))
