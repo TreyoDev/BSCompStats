@@ -89,6 +89,13 @@ namespace OneFifteen {
         for (auto m : {Match()->turn ? Map(Match()->turn->waitingForMapId) : nullptr, Next()}) if (m && Offers(m->id)) return m;
         return nullptr;
     }
+    const MatchMap* View::Play() const {
+        if (!Away() || !Match() || busy || Now()) return nullptr;
+        auto has = [](const MatchMap* m) { return m && !m->plays.empty() && m->matchMapId; };
+        if (auto own = Map(open.map); has(own) && open.mapFor == Open::For(page.get())) return own;
+        auto last = Manage() ? nullptr : Last();
+        return has(last) ? last : nullptr;
+    }
     const Can* View::Asked() const {
         auto m = Manage();
         if (!open.sure || !m || m->after != open.after) return nullptr;

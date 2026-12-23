@@ -123,12 +123,14 @@ namespace OneFifteen {
         Box panel{g};
         Group top{g};
         Push back;
-        Label name{top, {33, 3.6f, 94, 6.4f, 7, 4.4f}, Align::Center}, status{top, {33, 10.4f, 94, 4.4f, 4.6f, 3.8f}, Align::Center};
+        Push inside;
+        Label name{top, {43, 3.6f, 74, 6.4f, 7, 4.4f}, Align::Center}, status{top, {43, 10.4f, 74, 4.4f, 4.6f, 3.8f}, Align::Center};
         Push sound, silent;
         Row<Label> heads;
         Row<WatchRow> rows;
 
         Board(Group& on, IRoom& room) : g(on), back(top, "Back", 5, 4, 14, 10, false, [&room] { room.Back(); }),
+            inside(top, "Go in", 21, 4, 20, 10, true, [&room] { room.Inside(); }),
             sound(top, "Sound on", 129, 4, 26, 10, false, [&room] { room.Sound(); }), silent(top, "Sound off", 129, 4, 26, 10, false, [&room] { room.Sound(); }) {
             panel.Color(Look::Panel); panel.Round(4);
             constexpr float edges[] = {WatchRow::Accuracy, WatchRow::Misses, WatchRow::Last};
@@ -155,10 +157,12 @@ namespace OneFifteen {
             top.At(0, y);
             auto map = now && now->map ? &*now->map : nullptr, on = map ? map : v.Now();
             name.Text(on ? on->name : "");
-            auto word = now ? now->status : "Connecting";
+            auto word = now ? now->going.value_or(now->status) : "Connecting";
             status.Text(!word.empty() ? word : map ? Words::Facts(*map) : "");
-            status.Color(word == "Waiting" || word == "Reconnecting" ? Look::Warn : Look::Muted);
-            sound.On(v.sound); silent.On(!v.sound);
+            status.Color(now && now->trouble ? Look::Bad : word == "Waiting" || word == "Reconnecting" ? Look::Warn : Look::Muted);
+            auto past = now && now->past;
+            sound.On(v.sound && !past); silent.On(!v.sound && !past);
+            inside.On(map && !past && now->status != "Over"); inside.Enabled(!now || !now->going || now->trouble);
             for (auto i = 0; i < 6; i++) heads[i]->On(!columns[i / 3].empty());
             for (auto i = 0; i < 12; i++) {
                 auto& c = columns[i / 6];

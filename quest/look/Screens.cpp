@@ -296,7 +296,7 @@ namespace OneFifteen {
             auto page = scene >= Scene::Typing && !match, low = scene == Scene::Watching;
             pages->Show(v, scene, now);
             ground.On(!low); back->On(!low);
-            auto looks = v.CanLook() && !page, live = match && v.CanWatch(), button = looks || live;
+            auto looks = v.CanLook() && !page, live = match && (v.CanWatch() || v.Play()), button = looks || live;
             matches->On(looks);
             watch->On(live);
             auto gone = !v.connected && !low && scene != Scene::Connecting && scene != Scene::TooOld;
@@ -396,7 +396,7 @@ namespace OneFifteen {
                 if (i >= n) continue;
                 auto row = i / columns, inRow = std::min(columns, n - row * columns);
                 tiles[i]->Show(*maps[i], sides, kind, 80 - (w * inRow + gap * (inRow - 1)) / 2 + i % columns * (w + gap), y0 + row * (h + 2), w, h);
-                tiles[i]->Offer(v.Offers(maps[i]->id), v.Chosen() == maps[i]);
+                tiles[i]->Offer(v.Offers(maps[i]->id) || (v.Away() && !maps[i]->plays.empty()), (v.Play() ? v.Play() : v.Chosen()) == maps[i]);
             }
         }
     };

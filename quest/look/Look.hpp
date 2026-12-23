@@ -114,6 +114,9 @@ namespace OneFifteen {
         const Core::MatchMap* Now() const { return Run() ? Map(Run()->mapId) : nullptr; }
         const Core::MatchMap* Last() const;
         const Core::MatchMap* Next() const;
+        /// The map that is over and would be watched: the one pointed out, else the last one. An organiser's buttons are for the next, so for them
+        /// only one pointed out.
+        const Core::MatchMap* Play() const;
     };
     inline bool Done(const Core::MatchMap& m) { return m.winnerId || m.played; }
 
@@ -163,7 +166,7 @@ namespace OneFifteen {
         virtual void Back() = 0;
         virtual void GoIn() = 0; virtual void Take() = 0; virtual void Unlink() = 0;
         virtual void Home() = 0; virtual void Tournament(Text id) = 0; virtual void Match(Text id) = 0; virtual void Scroll(int first) = 0;
-        virtual void Watch() = 0; virtual void Sound() = 0;
+        virtual void Watch() = 0; virtual void Sound() = 0; virtual void Inside() = 0;
         virtual void Choose(Text map) = 0; virtual void Press(Core::Can what) = 0; virtual void Yes() = 0; virtual void No() = 0;
         virtual void ShowSites(bool on) = 0; virtual void ScrollSites(int first) = 0; virtual void Use(Text host) = 0; virtual void AskRemove(Text host) = 0; virtual void Remove() = 0;
         virtual void StartTyping() = 0; virtual void Type(Text what) = 0; virtual void Erase() = 0; virtual void Typed() = 0; virtual void Trust() = 0;

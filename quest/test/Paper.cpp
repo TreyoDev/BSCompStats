@@ -10,6 +10,7 @@
 #include <fstream>
 #include <iterator>
 
+#include "../look/Desk.hpp"
 #include "../look/Screens.hpp"
 
 using namespace OneFifteen;
@@ -266,6 +267,7 @@ struct Pressed : IRoom {
     void Scroll(int first) override { did = "Scroll " + std::to_string(first); }
     void Watch() override { did = "Watch"; }
     void Sound() override { did = "Sound"; }
+    void Inside() override { did = "Inside"; }
     void Choose(Text map) override { did = "Choose " + map; }
     void Press(Can what) override { did = "Press " + what.action + (what.mapId ? " " + *what.mapId : "") + (what.runId ? " " + *what.runId : ""); }
     void Yes() override { did = "Yes"; }
@@ -282,6 +284,15 @@ struct Pressed : IRoom {
     void Trust() override { did = "Trust"; }
 };
 static Pressed room;
+/// The same for the desk in the map.
+struct DeskPressed : IDesk {
+    string did;
+    void Look(Seen how) override { did = "Seen " + std::to_string(static_cast<int>(how)); }
+    void Look(int who) override { did = "Who " + std::to_string(who); }
+    void Hold() override { did = "Hold"; }
+    void Wind(double by) override { did = "Wind " + N(static_cast<float>(by)); }
+    void Leave() override { did = "Leave"; }
+};
 
 static string ReadFile(const std::filesystem::path& p) {
     std::ifstream f(p, std::ios::binary);
@@ -322,6 +333,8 @@ static View ReadView(const rapidjson::Value& v, std::optional<WatchNow>& watch) 
         watch.emplace();
         watch->status = w["status"].Text();
         watch->runId = w["runId"].Text();
+        watch->past = w["past"].Yes(); watch->trouble = w["trouble"].Yes();
+        watch->going = w["going"].OptText();
         // its map is one of the match's, as in the game
         if (to.page && to.page->match) if (auto m = to.page->match->MapOf(w["map"]["id"].Text())) watch->map = *m;
         w["players"].Each([&](Read p) {
@@ -335,7 +348,7 @@ static View ReadView(const rapidjson::Value& v, std::optional<WatchNow>& watch) 
 static bool Does(const string& word, const string& did) {
     static const std::map<string, std::vector<string>> all{
         {"Back", {"Back", "HideSites"}}, {"Matches", {"Home"}}, {"Watch", {"Watch"}}, {"Use this game", {"Take"}}, {"Go back in", {"GoIn"}}, {"Site", {"ShowSites"}}, {"Unlink", {"Unlink"}}, {"Not you?", {""}}, {"Keep", {""}},
-        {"Sound on", {"Sound"}}, {"Sound off", {"Sound"}}, {"Yes", {"Yes"}}, {"No", {"No"}}, {"Delete", {"Erase"}}, {"Add", {"Typed", "Trust", "StartTyping"}}, {"Remove", {"Remove", "AskRemove *"}},
+        {"Go in", {"Inside"}}, {"Sound on", {"Sound"}}, {"Sound off", {"Sound"}}, {"Yes", {"Yes"}}, {"No", {"No"}}, {"Delete", {"Erase"}}, {"Add", {"Typed", "Trust", "StartTyping"}}, {"Remove", {"Remove", "AskRemove *"}},
         {"Up", {"Scroll *", "ScrollSites *"}}, {"Down", {"Scroll *", "ScrollSites *"}}, {"(a row or tile)", {"Match *", "Tournament *", "Choose *", "Use *"}}};
     if (word == "Port") return did == "Type :";
     if (word.size() == 1) return did == "Type " + word;
@@ -375,6 +388,44 @@ static void Draw(const char* screens, const char* sizes, const std::filesystem::
         std::ofstream(to / (string(number) + s["name"].GetString() + ".svg"), std::ios::binary) << svg << "</svg>";
         for (auto& c : wrong) { bad++; std::printf("%s: %s\n", s["name"].GetString(), c.c_str()); }
         cut.clear(); wrong.clear();
+    }
+    // what a viewer in the map has in front of them, one desk for all of these too
+    std::vector<Team> teams(2);
+    teams[0].id = "A"; teams[0].name = "Maroon"; teams[0].color = "#7a0019";
+    teams[1].id = "B"; teams[1].name = "White"; teams[1].color = "#e8e8e8";
+    Match match;
+    match.teams = teams;
+    auto sides = SidesOf(match);
+    auto who = [](const char* name, const char* team, double accuracy, int misses, bool failed = false, bool waiting = false) { WatchPlayer p; p.name = name; p.teamId = team; p.accuracy = accuracy; p.misses = misses; p.failed = failed; p.waiting = waiting; p.score = 1; return p; };
+    std::vector four{who("Trey", "A", 0.9512, 0), who("A Player With A Very Long Name", "A", 1, 112), who("Kaiden", "B", 0.8034, 1, true), who("Žofie 音", "B", 0, 0, false, true)};
+    auto few = [&](size_t n) { return std::vector(four.begin(), four.begin() + static_cast<long>(n)); };
+    DeskPressed pressed;
+    Group g(nullptr, 0, 0);
+    Desk desk(g, pressed);
+    for (auto& [name, now] : std::vector<std::pair<string, HallNow>>{
+        {"desk-past", {.players = four, .song = "A Song With Quite A Long Name To It", .seen = Seen::Behind, .who = 1, .time = 83, .length = 215}},
+        {"desk-stopped", {.players = few(2), .song = "Song", .seen = Seen::All, .still = true, .time = 0, .length = 215}},
+        {"desk-live", {.players = four, .song = "A Song With Quite A Long Name To It And More", .seen = Seen::Eyes, .who = 3, .live = true}},
+        {"desk-waiting", {.players = few(3), .song = "Song", .seen = Seen::Side, .who = 0, .live = true, .status = "Reconnecting"}}}) {
+        desk.Show(now, &sides);
+        string svg = "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"-3 -3 166 54\" width=\"1660\" height=\"540\"><rect x=\"-3\" y=\"-3\" width=\"166\" height=\"54\" fill=\"#000\"/>\n";
+        touches = pointed = 0;
+        pressable.clear();
+        Thing::As<AGroup>(g).Draw(svg);
+        auto chip = 0;
+        for (auto& [word, press] : pressable) {
+            static const std::map<string, string> does{{"Everyone", "Seen 0"}, {"Behind", "Seen 1"}, {"Side", "Seen 2"}, {"Their spot", "Seen 3"}, {"Their eyes", "Seen 4"}, {"Leave", "Leave"}, {"-10", "Wind -10"}, {"+10", "Wind 10"}, {"Stop", "Hold"}, {"Play", "Hold"}};
+            pressed.did.clear();
+            press();
+            presses++;
+            auto want = word == "(a row or tile)" ? "Who " + std::to_string(chip++) : does.at(word);
+            if (pressed.did != want) wrong.push_back("\"" + word + "\" did \"" + pressed.did + "\"");
+        }
+        if (chip != static_cast<int>(now.players.size()) || pressable.size() != now.players.size() + (now.live ? 6 : 9)) wrong.push_back("not everything can be pressed");
+        std::ofstream(to / (name + ".svg"), std::ios::binary) << svg << "</svg>";
+        for (auto& c : wrong) { bad++; std::printf("%s: %s\n", name.c_str(), c.c_str()); }
+        cut.clear(); wrong.clear();
+        n++;
     }
     std::printf("%d screens, %d things pressed, %d wrong\n", n, presses, bad);
 }
@@ -504,6 +555,20 @@ static void Check() {
     Is(asked(button("undo", {}, {}, "Undo?")), "Undo?", "asked"); Is(asked(button("undo", {}, {}, "Undo?"), 1), "-", "not about the ban before"); Is(asked(button("stop", {}, "r", "Stop?")), "-", "nor what is not offered any more");
     p1.manage->can.push_back(button("anyway", {}, "r", "Without b and c?")); Is(asked(button("anyway", {}, "r", "Without b?")), "Without b and c?", "who is late by now");
     p1.manage.reset(); p1.run.reset(); { auto w = there(); w.news = "9"; Is(w.Scene(), Scene::Pool, "news of our own match is none of another"); }
+    // maps that are over
+    {
+        p1 = of("match"); p1.match = pool; p1.match->turn = Turn{"A", "PICK", {}};
+        auto play = [&](MaybeText map = {}, const char* on = "") { auto w = there(); w.open.map = map; w.open.mapFor = on; auto m = w.Play(); return m ? m->id : Text("-"); };
+        Is(play(), "-", "nobody's plays");
+        p1.match->maps[0].plays = {"a"}; Is(play(), "-", "no way to ask for them");
+        p1.match->maps[0].matchMapId = "mm7"; Is(play(), "7", "the last one by itself"); Is(play("8"), "7", "another that has none");
+        p1.match->maps[1].played = true; Is(play(), "-", "the last one has none"); Is(play("7"), "7", "one pointed out");
+        { auto w = there(); w.open.map = "7"; w.busy = true; Yes(!w.Play(), "not with a run of ours on"); }
+        p1.match->maps[1].played = false; p1.manage.emplace(); p1.manage->after = 2; Is(play(), "-", "an organiser's buttons are for the next"); Is(play("7", "2 "), "7", "unless one is pointed out"); Is(play("7", "1 "), "-", "pointed out before the last pick");
+        p1.manage.reset(); p1.run.emplace(); p1.run->mapId = "8"; p1.run->phase = "loading"; Is(play("7"), "-", "not while one is on");
+        p1.run.reset();
+        View own{.linked = true, .connected = true}; auto s = std::make_shared<State>(); s->active = true; s->match = p1.match; own.state = s; Yes(!own.Play(), "not in their own room");
+    }
     Color tint;
     auto card = [](const char* state, bool live = false, std::optional<int64_t> at = {}) { Card c; c.id = "c"; c.state = state; c.live = live; c.scheduledAt = at; return c; };
     Is(Words::When(card("PICKBAN", true), now, tint), "Live", "live"); Is(Words::When(card("PICKBAN"), now, tint), "Now", "going on"); Is(Words::When(card("COMPLETE"), now, tint), "Over", "over");
