@@ -5,21 +5,29 @@
 #include <sstream>
 
 #include "../game/Game.hpp"
+#include "../look/Parts.hpp"
 #include "GlobalNamespace/AudioTimeSyncController.hpp"
 #include "GlobalNamespace/GamePause.hpp"
 #include "GlobalNamespace/GameSongController.hpp"
 #include "GlobalNamespace/PauseController.hpp"
 #include "HMUI/ViewController.hpp"
 #include "TMPro/TMP_Text.hpp"
+#include "UnityEngine/Camera.hpp"
+#include "UnityEngine/Canvas.hpp"
 #include "UnityEngine/Component.hpp"
 #include "UnityEngine/GameObject.hpp"
 #include "UnityEngine/Object.hpp"
+#include "UnityEngine/RectTransform.hpp"
+#include "UnityEngine/RenderMode.hpp"
 #include "UnityEngine/Resources.hpp"
+#include "UnityEngine/Texture2D.hpp"
 #include "UnityEngine/SceneManagement/Scene.hpp"
 #include "UnityEngine/SceneManagement/SceneManager.hpp"
 #include "UnityEngine/Time.hpp"
 #include "UnityEngine/Transform.hpp"
 #include "UnityEngine/UI/Button.hpp"
+#include "UnityEngine/UI/CanvasScaler.hpp"
+#include "songcore/shared/SongCore.hpp"
 #include "beatsaber-hook/shared/config/config-utils.hpp"
 
 DECLARE_CLASS_CODEGEN(OneFifteen::Emu, Hand, UnityEngine::MonoBehaviour) { DECLARE_INSTANCE_METHOD(void, Update); };
@@ -93,6 +101,37 @@ namespace OneFifteen::Emu {
         if (auto a = There<AudioTimeSyncController>()) { a->Pause(); Say("sound's Pause"); }
     }
 
+    /// Our own shapes and drawings on an empty canvas, as far as they need nothing of the game's.
+    static void Paint(const std::string& cover) {
+        auto o = UnityEngine::GameObject::New_ctor("OneFifteenPaint");
+        UnityEngine::Object::DontDestroyOnLoad(o);
+        auto canvas = o->AddComponent<UnityEngine::Canvas*>();
+        canvas->set_renderMode(UnityEngine::RenderMode::ScreenSpaceOverlay);
+        o->AddComponent<UnityEngine::UI::CanvasScaler*>()->set_scaleFactor(6);
+        static std::unique_ptr<Group> g;
+        static std::vector<std::unique_ptr<Piece>> all;
+        g = std::make_unique<Group>(o->GetComponent<UnityEngine::RectTransform*>(), 10, 10);
+        all.push_back(std::make_unique<Box>(*g, 0, 0, 180, 90, Color{0.1f, 0.1f, 0.14f}, 6));
+        all.push_back(std::make_unique<Box>(*g, 6, 40, 40, 20, Color{0.9f, 0.2f, 0.2f}, 3, Corners::Left));
+        all.push_back(std::make_unique<Art>(*g, "logo", 6, 6, 24, 24));
+        all.push_back(std::make_unique<Art>(*g, "wordmark", 36, 10, 80, 12));
+        all.push_back(std::make_unique<Art>(*g, "arrow", 60, 40, 12, 12));
+        all.push_back(std::make_unique<Art>(*g, "cross", 80, 40, 12, 12));
+        all.push_back(std::make_unique<Art>(*g, "tick", 100, 40, 12, 12));
+        Log.info("EMU painted {} pieces", all.size());
+        if (cover.empty() || !Game::Instance) return;
+        auto c = std::make_unique<Cover>(*g, 130, 40, 30, 30);
+        c->Show(cover);
+        all.push_back(std::move(c));
+    }
+
+    /// A map from the server into the folder SongCore looks in, as Maps does it once the menu is there.
+    static void Get(const std::string& hash) {
+        static Core::Files files(EMU_SERVER, [] { return Game::Instance->session.Disk().Key(); }, Dir() / "emu-temp");
+        auto folder = SongCore::API::Loading::GetPreferredCustomLevelPath() / ("One Fifteen " + hash);
+        files.Map(hash, folder, [](int p) { Log.info("EMU map {}%", p); }, [folder](std::string failed) { Log.info("EMU map done: {} in {}", failed.empty() ? "good" : failed, folder.string()); });
+    }
+
     static void Do(const std::string& line) {
         std::istringstream in(line);
         std::string what, rest;
@@ -100,6 +139,9 @@ namespace OneFifteen::Emu {
         std::getline(in >> std::ws, rest);
         if (what == "look") Look();
         else if (what == "press") Press(rest);
+        else if (what == "paint") Paint(rest);
+        else if (what == "get") Get(rest);
+        else if (what == "picture") { auto t = Game::Instance->maps.Cover(rest); Log.info("EMU picture: {}", t ? std::to_string(t->get_width()) + "x" + std::to_string(t->get_height()) : "not yet"); }
         else if (what == "begin") Game::Begin();
         else if (what == "pause") PauseAll();
         else if (what == "restart") { if (auto p = There<PauseController>()) p->Restart(); Say("restart"); }

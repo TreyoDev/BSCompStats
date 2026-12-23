@@ -28,8 +28,8 @@ namespace OneFifteen {
         return false;
     }
 
-    /// Asks the game for one of its parts. Null when it has none.
-    template <class T> T Part(Zenject::DiContainer* c) { return reinterpret_cast<T>(c->TryResolve(static_cast<System::Type*>(csTypeOf(T)))); }
+    /// Asks the game for one of its parts. Null when it has none, or no menu to ask.
+    template <class T> T Part(Zenject::DiContainer* c) { return !c ? nullptr : reinterpret_cast<T>(c->TryResolve(static_cast<System::Type*>(csTypeOf(T)))); }
     /// The same, for what we cannot do without.
     template <class T> T Need(Zenject::DiContainer* c) {
         auto p = Part<T>(c);
