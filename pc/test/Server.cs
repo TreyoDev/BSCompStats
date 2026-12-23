@@ -17,6 +17,8 @@ sealed class Server
     NetworkStream ws;
     public int Port => ((IPEndPoint)listener.LocalEndpoint).Port;
     public bool Away, Unknown;
+    /// <summary>The address and key of the newest WebSocket.</summary>
+    public volatile string Opened;
     /// <summary>What the welcome says about the site. Null: an old server.</summary>
     public JObject Site;
     /// <summary>The Authorization of every connection, "" where there was none.</summary>
@@ -46,7 +48,7 @@ sealed class Server
             var h = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             for (string l; (l = Line(s)) != "";) h[l.Substring(0, l.IndexOf(':'))] = l.Substring(l.IndexOf(':') + 1).Trim();
             if (Away) return;
-            if (h.ContainsKey("Sec-WebSocket-Key")) { lock (Asked) Keys.Add(h.TryGetValue("Authorization", out var k) ? k : ""); Socket(s, h["Sec-WebSocket-Key"]); return; }
+            if (h.ContainsKey("Sec-WebSocket-Key")) { var k = h.TryGetValue("Authorization", out var auth) ? auth : ""; Opened = first[1] + " " + k; lock (Asked) Keys.Add(k); Socket(s, h["Sec-WebSocket-Key"]); return; }
             var body = Exactly(s, h.TryGetValue("Content-Length", out var n) ? int.Parse(n) : 0);
             lock (Asked) Asked.Add(first[0] + " " + first[1] + " " + string.Join(";", h.Where(x => x.Key.StartsWith("X-") || x.Key == "Authorization" || x.Key == "Transfer-Encoding").Select(x => x.Key + "=" + x.Value)));
             var text = Encoding.UTF8.GetBytes(Replay(first[0], first[1].Split('/').Last(), body));
@@ -89,10 +91,11 @@ sealed class Server
 
     public static long Now => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
 
+    /// <summary>Bytes go out as they are, anything else as JSON.</summary>
     public void Say(object message)
     {
-        var b = Encoding.UTF8.GetBytes(message as string ?? Newtonsoft.Json.JsonConvert.SerializeObject(message));
-        var f = new List<byte> { 0x81 };
+        var b = message as byte[] ?? Encoding.UTF8.GetBytes(message as string ?? Newtonsoft.Json.JsonConvert.SerializeObject(message));
+        var f = new List<byte> { (byte)(message is byte[] ? 0x82 : 0x81) };
         if (b.Length < 126) f.Add((byte)b.Length); else if (b.Length > 65535) { f.Add(127); for (var i = 7; i >= 0; i--) f.Add((byte)((long)b.Length >> 8 * i)); } else { f.Add(126); f.Add((byte)(b.Length >> 8)); f.Add((byte)b.Length); }
         f.AddRange(b);
         lock (gate) try { ws.Write(f.ToArray(), 0, f.Count); } catch (Exception) { }

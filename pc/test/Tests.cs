@@ -13,9 +13,9 @@ using OneFifteen.Core;
 static class Tests
 {
     static int bad, good;
-    static string examples;
+    internal static string examples;
 
-    static void Is(bool ok, string what) { if (ok) good++; else { bad++; Console.WriteLine("  WRONG: " + what); } }
+    internal static void Is(bool ok, string what) { if (ok) good++; else { bad++; Console.WriteLine("  WRONG: " + what); } }
     static void Same(byte[] a, byte[] b, string what)
     {
         var at = 0;
@@ -32,7 +32,7 @@ static class Tests
     {
         examples = args[0];
         Log.Warn = s => Console.WriteLine("  warn: " + s);
-        foreach (var t in new Action[] { Examples, ReplayFile, Rings, BigBatches, Threads, Windows, Uploads, HeldAlone, HeldForNothing, SteppedOut, LeavingSlowly, LeftUnheard, NoSound, Stale, Playing, KeyMadeAnew,
+        foreach (var t in new Action[] { WatchTests.Everything, Examples, ReplayFile, Rings, BigBatches, Threads, Windows, Uploads, HeldAlone, HeldForNothing, SteppedOut, LeavingSlowly, LeftUnheard, NoSound, Stale, Playing, KeyMadeAnew,
             Hosts, OldServer, Looks, OwnRunFirst, NothingInASong, PressedOnce, Asks, KeysStayHome, Forgetting })
         {
             Console.WriteLine(t.Method.Name);
