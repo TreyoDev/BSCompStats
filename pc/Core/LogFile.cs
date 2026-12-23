@@ -21,7 +21,7 @@ namespace OneFifteen.Core
     {
         /// <summary>From here on only what went wrong; from there on nothing more.</summary>
         public long FullAt = 1024 * 1024, EndAt = 1536 * 1024;
-        const int Waiting = 5000, LongestLine = 4000, Old = 3;
+        const int Waiting = 5000, LongestLine = 4000, Old = 10;
         const string Closed = "closed";
 
         struct Line { public DateTime at; public string level, text; }
@@ -190,7 +190,9 @@ namespace OneFifteen.Core
         const int Most = 2 * 1024 * 1024;
         readonly LogFile logs;
         readonly string file, address, home;
-        readonly Func<string> key;
+        readonly Func<string> key, who;
+        /// <summary>Whose the logs are that are not in the list: older ones do not change any more.</summary>
+        readonly Dictionary<string, string> whose = new Dictionary<string, string>();
         readonly Mod mod;
         readonly object gate = new object();
         readonly SemaphoreSlim signal = new SemaphoreSlim(0);
@@ -207,11 +209,13 @@ namespace OneFifteen.Core
 
         /// <param name="dir">The site's folder.</param>
         /// <param name="server">.../mod/ws</param>
+        /// <param name="who">The player this game is linked to now, or null.</param>
         /// <param name="game">The folder the game is in. What is above it is left out of what is sent.</param>
-        public LogSender(LogFile logs, string dir, Uri server, Func<string> key, Mod mod, string game)
+        public LogSender(LogFile logs, string dir, Uri server, Func<string> key, Func<string> who, Mod mod, string game)
         {
             this.logs = logs;
             this.key = key;
+            this.who = who;
             this.mod = mod;
             file = Path.Combine(dir, "send-logs.txt");
             address = Session.FilesAt(server).ToString().TrimEnd('/') + "/logs/";
@@ -326,6 +330,7 @@ namespace OneFifteen.Core
         {
             try
             {
+                Older();
                 Dictionary<string, long> known;
                 lock (there) known = new Dictionary<string, long>(there);
                 var starts = logs.Starts((id, length) => known.TryGetValue(id, out var n) && n != length && !never.Contains(id));
@@ -343,6 +348,25 @@ namespace OneFifteen.Core
             }
             catch (OperationCanceledException) { return "no answer"; }
             catch (Exception e) { return e.GetBaseException().Message; }
+        }
+
+        /// <summary>A yes is for what happened before it too, as far as it is this player's own or nobody's.</summary>
+        void Older()
+        {
+            var starts = logs.Starts((id, length) => { lock (there) return id != logs.Id && !there.ContainsKey(id) && !whose.ContainsKey(id); });
+            foreach (var s in starts.Where(s => s.text != null))
+            {
+                var said = Regex.Matches(Encoding.UTF8.GetString(s.text), @"^\S+ INFO  This is .* \(([^()\s]+)\), match", RegexOptions.Multiline);
+                whose[s.id] = said.Count == 0 ? "" : said[said.Count - 1].Groups[1].Value;
+            }
+            var now = who();
+            var more = false;
+            lock (there)
+                // (off again meanwhile: nothing is added)
+                if (choice == "on")
+                    foreach (var s in starts)
+                        if (!there.ContainsKey(s.id) && (s.id == logs.Id || (whose.TryGetValue(s.id, out var w) && (w == "" || w == now)))) { there[s.id] = 0; more = true; }
+            if (more) Write();
         }
 
         async Task<string> Put(LogFile.Begun s, CancellationToken token)

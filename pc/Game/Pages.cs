@@ -512,7 +512,7 @@ namespace OneFifteen
             new Box(log, 0, 0, 78, 80, Look.Panel, 4);
             new Label(log, 5, 14, 68, 9, 8, Align.Center).Text = "Send your logs?";
             host = new Label(log, 5, 25, 68, 5.4f, 5, Align.Center, min: 3.6f);
-            var what = new[] { "by itself, while you are not in a song:", "what this mod did, errors of the game,", "your mods, headset and hardware.", "You can change this under Site." };
+            var what = new[] { "by itself, between songs, older ones too:", "what this mod did, errors of the game,", "your mods, headset and hardware.", "You can change this under Site." };
             for (var i = 0; i < what.Length; i++) new Label(log, 5, 30.4f + i * 5.4f, 68, 5.4f, 5, Align.Center, Look.Muted).Text = what[i];
             new Push(log, "Yes", 9, 57, 28, 11, true, () => room.Logs(true));
             new Push(log, "No", 41, 57, 28, 11, false, () => room.Logs(false));

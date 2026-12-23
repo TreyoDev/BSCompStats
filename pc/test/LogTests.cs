@@ -9,7 +9,7 @@ using OneFifteen.Core;
 /// <summary>The log: what is in the file, what leaves it, and that a match of the player's own comes before all of it.</summary>
 static class LogTests
 {
-    public static void Everything() { File_(); Full(); Broken(); Taken(); Sending(); AfterACrash(); Asking(); Frames(); InTheLog(); }
+    public static void Everything() { File_(); Full(); Broken(); Taken(); Sending(); AfterACrash(); YesLater(); Asking(); Frames(); InTheLog(); }
 
     static string Text(string dir, string name = "log.txt") => File.Exists(Path.Combine(dir, name)) ? File.ReadAllText(Path.Combine(dir, name)) : null;
     static LogFile New(string dir) { var l = new LogFile(dir); l.Start(); return l; }
@@ -31,8 +31,8 @@ static class LogTests
         next.Close();
         next.Write("INFO", "too late");
         Tests.Is(Text(dir).EndsWith(" closed\n"), "closed is the last word");
-        for (var i = 0; i < 5; i++) { var n = New(dir); n.Write("INFO", "start " + i); n.Close(); }
-        Tests.Is(!Text(dir).Contains("without closing") && Text(dir, "log.3.txt").Contains("start 1") && Directory.GetFiles(dir).Length == 4, "closed well: nothing to say, and three old ones are kept");
+        for (var i = 0; i < 12; i++) { var n = New(dir); n.Write("INFO", "start " + i); n.Close(); }
+        Tests.Is(!Text(dir).Contains("without closing") && Text(dir, "log.10.txt").Contains("start 1\n") && Directory.GetFiles(dir).Length == 11, "closed well: nothing to say, and ten old ones are kept");
         // many threads at once lose nothing
         var many = New(dir);
         var all = Enumerable.Range(0, 4).Select(t => new Thread(() => { for (var i = 0; i < 1000; i++) many.Write("INFO", "t" + t + " " + i + "."); })).ToArray();
@@ -91,8 +91,8 @@ static class LogTests
     static readonly Mod mod = new Mod { version = "0.4.0", platform = "pc", gameVersion = "1.40.8" };
 
     sealed class Got { public string id, text; }
-    static LogSender Sender(LogFile l, string dir, Server server, string key = "of15_test") =>
-        new LogSender(l, dir, new Uri("ws://127.0.0.1:" + server.Port + "/mod/ws"), () => key, mod, "/somewhere/games/Beat Saber") { Every = 0.3, Least = 0.02, Answer = 1, Waits = new[] { 0.05 } };
+    static LogSender Sender(LogFile l, string dir, Server server, string key = "of15_test", string who = "p1") =>
+        new LogSender(l, dir, new Uri("ws://127.0.0.1:" + server.Port + "/mod/ws"), () => key, () => who, mod, "/somewhere/games/Beat Saber") { Every = 0.3, Least = 0.02, Answer = 1, Waits = new[] { 0.05 } };
     static System.Collections.Generic.List<Got> Take(Server server)
     {
         var got = new System.Collections.Generic.List<Got>();
@@ -199,16 +199,56 @@ static class LogTests
         Tests.Is(Soon(() => Count(got) == 2) && got[0].id == "PUT " + one.Id && got[0].text.Contains("the last words") && got[1].id == "PUT " + two.Id && got[1].text.Contains("ended without closing"), "the crashed one first, then this one");
         Tests.Is(Soon(() => Text(dir, "send-logs.txt").Split('\n').Length == 4), "a start whose log is gone is forgotten: " + Text(dir, "send-logs.txt"));
         s.Stop();
-        // a start without leave in between stays at home
+    }
+
+    /// <summary>They said no, ran into something, and are asked to turn it on: what happened gets there, but nothing of anybody else's.</summary>
+    static void YesLater()
+    {
+        var server = new Server();
+        var got = Take(server);
+        var dir = Tests.Dir();
+        var logs = Path.Combine(dir, "logs");
         File.WriteAllText(Path.Combine(dir, "send-logs.txt"), "off\n");
-        var three = New(logs); three.Write("INFO", "not for you"); three.Close();
-        var four = New(logs); four.Write("INFO", "later"); Soon(() => Text(logs).Contains("later"));
+        LogFile Start(params string[] lines)
+        {
+            var l = New(logs);
+            foreach (var t in lines) l.Write("INFO", t);
+            Soon(() => Text(logs)?.Contains("Start " + l.Id) == true && Text(logs).Contains(lines.Last()));
+            return l;
+        }
+        var mine = Start("This is Erin (x) (p1), match m1", "the trouble");
+        var theirs = Start("This is Erin (p1), match m1", "This is Somebody Else (p2), match m1", "not for you");
+        var nobodys = Start("A code to link with is shown", "it never linked");
+        var now = Start("This is Erin (p1), match m1", "before the yes");
+        var s = Sender(now, dir, server);
+        s.Start(); s.Quiet(true);
+        Thread.Sleep(600);
+        Tests.Is(Count(got) == 0, "no is no, for as long as it is no");
+        s.Set(true);
+        Tests.Is(Soon(() => Count(got) == 3), "yes: three of the four, " + Count(got));
+        lock (got) Tests.Is(string.Join(" ", got.Select(g => g.id.Substring(4))) == mine.Id + " " + nobodys.Id + " " + now.Id && got[0].text.Contains("the trouble") && got[2].text.Contains("before the yes"), "oldest first, each whole");
+        Thread.Sleep(700);
+        Tests.Is(Count(got) == 3 && !Text(dir, "send-logs.txt").Contains(theirs.Id), "somebody else's stays where it is, and nothing goes twice");
+        // off for a start, and on in the next one
+        s.Set(false); s.Stop();
+        var off = Start("This is Erin (p1), match m2", "while it was off");
+        var last = Start("This is Erin (p1), match m2", "another start");
         got = Take(server);
-        s = Sender(four, dir, server); s.Start(); s.Quiet(true); s.Set(true);
-        Tests.Is(Soon(() => Count(got) == 1), "yes again");
-        Thread.Sleep(500);
-        Tests.Is(Count(got) == 1 && got[0].id == "PUT " + four.Id, "only from then on");
+        s = Sender(last, dir, server); s.Start(); s.Quiet(true);
+        Thread.Sleep(400);
+        Tests.Is(Count(got) == 0, "still off");
+        s.Set(true);
+        Tests.Is(Soon(() => { lock (got) return got.Any(g => g.id == "PUT " + off.Id && g.text.Contains("while it was off")) && got.Any(g => g.id == "PUT " + last.Id); }), "what happened while it was off gets there too");
         s.Stop();
+        // nobody is linked: only what is nobody's
+        File.WriteAllText(Path.Combine(dir, "send-logs.txt"), "off\n");
+        got = Take(server);
+        s = Sender(last, dir, server, null, null); s.Start(); s.Quiet(true); s.Set(true);
+        Tests.Is(Soon(() => Count(got) == 2), "not linked");
+        Thread.Sleep(500);
+        lock (got) Tests.Is(got.Count == 2 && got[0].id == "PUT " + nobodys.Id && got[1].id == "PUT " + last.Id, "the one that never linked, and this one");
+        s.Stop();
+        foreach (var l in new[] { mine, theirs, nobodys, now, off, last }) l.Close();
     }
 
     static void Asking()

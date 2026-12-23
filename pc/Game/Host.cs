@@ -36,7 +36,7 @@ namespace OneFifteen
             Sites = new Sites(dir, (folder, server) =>
             {
                 var s = new Session(this, folder, server, Plugin.Version, "pc", version);
-                s.Logs = new LogSender(Plugin.File_, folder, server, () => s.Store.Key, s.Mod, UnityGame.InstallPath);
+                s.Logs = new LogSender(Plugin.File_, folder, server, () => s.Store.Key, () => s.State?.you?.id, s.Mod, UnityGame.InstallPath);
                 return s;
             }, instead);
             Watcher = new Watcher(() => Session.Server, () => Session.Store.Key, () => Session.Page?.match);
