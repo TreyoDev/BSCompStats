@@ -113,34 +113,47 @@ namespace OneFifteen.Core
             Set(o => o.watching = false);
         }
 
-        // ---- organisers
+        // ---- organisers, and captains in their own match
 
-        /// <summary>A map's tile: pressed again it is let go of.</summary>
-        public void Choose(string map) => Set(o =>
+        /// <summary>What can be pressed now: on the page that is open, else in the player's own match.</summary>
+        Manage Offered => Now.path.Count > 0 ? session.Page?.manage : session.State?.manage;
+
+        /// <summary>A map's tile: pressed again it is let go of. In a captain's own match it asks at once whether that one is picked or banned.</summary>
+        public void Choose(string map)
         {
-            var on = Open.For(session.Page);
-            o.map = o.map == map && o.mapFor == on ? null : map;
-            o.mapFor = on;
-            o.sure = null;
-        });
+            if (Now.path.Count == 0)
+            {
+                if (session.Acting) return;
+                var it = Offered?.can.FirstOrDefault(c => c.mapId == map);
+                if (it != null) Set(o => { o.map = map; o.mapFor = Open.For(Offered, session.State.run); o.sure = it; o.after = Offered.after; });
+                return;
+            }
+            Set(o =>
+            {
+                var on = Open.For(session.Page);
+                o.map = o.map == map && o.mapFor == on ? null : map;
+                o.mapFor = on;
+                o.sure = null;
+            });
+        }
 
         public void Press(Can what)
         {
             if (session.Acting) return;
-            if (what.sure != null && Now.sure != what) { Set(o => { o.sure = what; o.after = session.Page?.manage?.after ?? 0; }); return; }
+            if (what.sure != null && Now.sure != what) { Set(o => { o.sure = what; o.after = Offered?.after ?? 0; }); return; }
             Yes(what);
         }
         public void Yes() { if (Now.sure != null) Yes(Now.sure); }
-        public void No() => Set(o => { o.sure = null; o.remove = null; o.trust = null; });
+        public void No() => Set(o => { o.sure = null; if (o.path.Count == 0) o.map = null; o.remove = null; o.trust = null; });
 
         void Yes(Can what)
         {
-            var page = session.Page;
+            var on = Offered;
             // the page may be a newer one than the question. "Take back the last ban?" was about the last one then
-            if (Now.sure != null && page?.manage != null && page.manage.after != Now.after) page = null;
-            var same = page?.manage?.can.FirstOrDefault(c => c.action == what.action && c.mapId == what.mapId && c.runId == what.runId);
+            if (Now.sure != null && on != null && on.after != Now.after) on = null;
+            var same = on?.can.FirstOrDefault(c => c.action == what.action && c.mapId == what.mapId && c.runId == what.runId);
             if (Now.sure != null) Set(o => o.sure = null);
-            if (same != null) session.Act(page, same);
+            if (same != null) session.Act(on, same);
         }
 
         // ---- whether the player's logs are sent

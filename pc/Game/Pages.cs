@@ -375,7 +375,7 @@ namespace OneFifteen
     sealed class Organiser
     {
         readonly Group g, ask;
-        readonly Label ready, error, map, question;
+        readonly Label title, ready, error, map, question;
         readonly PlayerRow[] players = new PlayerRow[12];
         readonly Push[] buttons = new Push[12];
         readonly Can[] what = new Can[12];
@@ -383,7 +383,7 @@ namespace OneFifteen
         {
             g = new Group(on);
             new Box(g, 0, 0, 78, 80, Look.Panel, 4);
-            new Label(g, 5, 5, 30, 7, 7).Text = "Run it";
+            title = new Label(g, 5, 5, 30, 7, 7);
             ready = new Label(g, 36, 5, 37, 7, 5, Align.Right, Look.Muted);
             error = new Label(g, 5, 13.4f, 68, 9, 4.6f, Align.Left, Look.Bad, 3.8f, 2);
             for (var i = 0; i < players.Length; i++) players[i] = new PlayerRow(g);
@@ -415,6 +415,9 @@ namespace OneFifteen
         public void Show(View v)
         {
             var can = v.Manage.can;
+            // a captain in their own match
+            var own = !v.Away;
+            title.Text = !own ? "Run it" : can.Any(c => c.action == "ban") ? "Your ban" : "Your pick";
             var chosen = v.Chosen;
             List<List<Can>> always = Rows(can.Where(c => c.mapId == null).ToList()), ofMap = Rows(chosen == null ? new List<Can>() : can.Where(c => c.mapId == chosen.id).ToList());
             var asked = v.Asked;
@@ -440,8 +443,9 @@ namespace OneFifteen
                 return rows.Count == 0 ? bottom : y;
             }
             var top = asks ? 40 : Put(always, Low);
-            map.On = !asks && chosen != null;
-            if (map.On)
+            map.On = !asks && (chosen != null || own);
+            if (map.On && chosen == null) { top = 66; map.At(5, top, 68, 8, 6.4f, 3.8f); map.Text = "Choose a map"; }
+            else if (map.On)
             {
                 top = Put(ofMap, always.Count == 0 ? Low : top - 3) - 7;
                 map.At(5, top, 68, 6, 5.6f, 3.8f); map.Text = chosen.name;

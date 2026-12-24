@@ -11,7 +11,7 @@ namespace OneFifteen.Core
     {
         public List<Step> path = new List<Step>();
         public bool watching;
-        /// <summary>The pool map an organiser has chosen.</summary>
+        /// <summary>The pool map an organiser or captain has chosen.</summary>
         public string map;
         /// <summary>What was on when it was chosen: another pick, ban or start, and it is chosen no more.</summary>
         public string mapFor;
@@ -38,7 +38,8 @@ namespace OneFifteen.Core
         public bool update;
 
         /// <summary>For mapFor.</summary>
-        public static string For(Page p) => p?.manage == null ? null : p.manage.after + " " + p.run?.id;
+        public static string For(Page p) => For(p?.manage, p?.run);
+        public static string For(Manage m, Run r) => m == null ? null : m.after + " " + r?.id;
 
         public Step Last => path.Count == 0 ? null : path[path.Count - 1];
         public At At => Last?.at;

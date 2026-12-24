@@ -113,6 +113,86 @@ describe('whose buttons', () => {
   });
 });
 
+describe('a captain in their own match', () => {
+  const linkedBy = async (playerId: string, linkedById: string | null) => {
+    const d = await device(playerId);
+    await prisma.modDevice.update({ where: { id: d.id }, data: { linkedById } });
+    const g = game(d.key, playerId).connect();
+    await until('its match', () => g.state?.match?.id === matchId);
+    return g;
+  };
+  const both = () => Promise.all([linkedBy(erin, fixture.users.captainMaroon), linkedBy(kaiden, fixture.users.captainWhite)]);
+
+  it('picks and bans to the end from the room, each on their own turn, with nothing allowed on the site', async () => {
+    const [hers, his] = await both();
+    const mate = await linkedBy(trey, organiser);
+    for (let after = 3; ; after++) {
+      const turn = await until('the next step', async () => (await live()).length === after && hers.state!.match!.maps.filter((m) => m.status === 'picked' || m.status === 'banned').length === after && [hers.state!.match!.turn]);
+      if (!turn[0]) break;
+      const { teamId, action } = turn[0];
+      const kind = action.toLowerCase() as 'pick' | 'ban';
+      const [mine, other] = teamId === Maroon.id ? [hers, his] : [his, hers];
+      const { can } = await until('their buttons', () => mine.state!.manage?.after === after && mine.state!.manage);
+      await until("none for the other side", () => !other.state!.manage && other.state!.match!.turn?.teamId === teamId);
+      expect(mate.state!.manage ?? null).toBeNull();
+      const free = mine.state!.match!.maps.filter((m) => m.status === 'open').map((m) => m.id);
+      expect(can.map((b) => [b.action, b.mapId])).toEqual(free.map((id) => [kind, id]));
+      expect(can[0]!.sure).toBe(`${action === 'PICK' ? 'Pick' : 'Ban'} ${mine.state!.match!.maps.find((m) => m.id === free[0])!.name}?`);
+      expect(await other.press(act({ action: kind, mapId: free[0], after }))).toMatchObject({ ok: false, error: "It is the other team's turn." });
+      expect(await mate.press(act({ action: kind, mapId: free[0], after }))).toMatchObject({ ok: false, error: NOT_ALLOWED });
+      await pressed(mine.act(kind, free[0]));
+      const user = teamId === Maroon.id ? fixture.users.captainMaroon : fixture.users.captainWhite;
+      expect((await live()).at(-1)).toMatchObject({ seq: after, teamId, poolMapId: free[0], actingUserId: user, onBehalfOfUserId: user });
+    }
+    expect((await prisma.match.findUniqueOrThrow({ where: { id: matchId } })).state).toBe('PLAYING');
+    await until('nothing left to press', () => !hers.state!.manage && !his.state!.manage);
+  });
+
+  it('and nothing else', async () => {
+    const [hers, his] = await both();
+    const map = await poolMap(mapA);
+    for (const g of [hers, his]) for (const what of [{ action: 'load', mapId: map }, { action: 'close', mapId: map }, { action: 'undo', after: 3 }]) expect(await g.press(act(what))).toMatchObject({ ok: false, error: NOT_ALLOWED });
+    expect(await live()).toHaveLength(3);
+  });
+
+  it('not where only organisers pick, and not in a game somebody else linked to the captain', async () => {
+    const { turn, maps } = (await linkedBy(mia, organiser)).state!.match!;
+    const [captain, own] = turn!.teamId === Maroon.id ? [erin, fixture.users.captainMaroon] : [kaiden, fixture.users.captainWhite];
+    const press = (g: FakeGame) => g.press(act({ action: turn!.action.toLowerCase(), mapId: maps.find((m) => m.status === 'open')!.id, after: 3 }));
+    for (const by of [null, fixture.users.outsider]) {
+      const g = await linkedBy(captain, by);
+      await pause(150);
+      expect(g.state!.manage ?? null).toBeNull();
+      expect(await press(g)).toMatchObject({ ok: false, error: NOT_ALLOWED });
+      g.close();
+    }
+    const g = await linkedBy(captain, own);
+    await until('the buttons', () => g.state!.manage);
+    for (const data of [{ organisersPick: true, taMode: false }, { organisersPick: false, taMode: true }]) {
+      await prisma.match.update({ where: { id: matchId }, data });
+      await poke();
+      await until('gone', () => !g.state!.manage);
+      expect(await press(g)).toMatchObject({ ok: false, error: NOT_ALLOWED });
+    }
+    expect(await live()).toHaveLength(3);
+    // linked by an organiser of this tournament, who picks for either team anyway
+    await prisma.match.update({ where: { id: matchId }, data: { organisersPick: false, taMode: false } });
+    g.close();
+    const theirs = await linkedBy(captain, organiser);
+    await until('the buttons', () => theirs.state!.manage);
+    await pressed(press(theirs));
+    // a captain no more
+    await prisma.teamMember.updateMany({ where: { playerId: { in: [erin, kaiden] } }, data: { role: 'PLAYER' } });
+    try {
+      const [a, b] = await both();
+      await pause(150);
+      expect(a.state!.manage ?? b.state!.manage ?? null).toBeNull();
+    } finally {
+      await prisma.teamMember.updateMany({ where: { playerId: { in: [erin, kaiden] } }, data: { role: 'CAPTAIN' } });
+    }
+  });
+});
+
 describe('running a map', () => {
   it('load, start, close, reopen, restart and stop, each as it is offered', async () => {
     const all = await four();

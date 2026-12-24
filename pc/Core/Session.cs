@@ -179,14 +179,18 @@ namespace OneFifteen.Core
             return true;
         }
 
-        /// <summary>An organiser's press on what `page` offers. Sent once: whether it worked, `done` says or the next page shows.</summary>
-        public bool Act(Page page, Can what)
+        /// <summary>
+        /// A press on what the open page offers an organiser, or the player's own match its captain. Sent once: whether it worked, `done` says or
+        /// what comes next shows.
+        /// </summary>
+        public bool Act(Manage on, Can what)
         {
-            if (Acting || page?.match == null || page.manage == null || !page.manage.can.Contains(what) || !Can("manage") || LookingAt?.page != "match" || LookingAt.id != page.match.id) return false;
+            var match = LookingAt == null ? State?.match : LookingAt.page == "match" && Page?.match?.id == LookingAt.id ? Page.match : null;
+            if (Acting || match == null || on == null || on != (LookingAt == null ? State.manage : Page.manage) || !on.can.Contains(what) || !Can("manage")) return false;
             ActError = null;
-            var m = new ActMessage { id = Guid.NewGuid().ToString(), matchId = page.match.id, action = what.action, mapId = what.mapId, runId = what.runId };
+            var m = new ActMessage { id = Guid.NewGuid().ToString(), matchId = match.id, action = what.action, mapId = what.mapId, runId = what.runId };
             Log.Info("Pressed: " + what.action + " " + (what.mapId ?? what.runId) + " in match " + m.matchId);
-            if (what.action == "pick" || what.action == "ban" || what.action == "undo") m.after = page.manage.after;
+            if (what.action == "pick" || what.action == "ban" || what.action == "undo") m.after = on.after;
             if (connection.Say(m)) { acting = m.id; actedAt = Clock.Local; acted = false; }
             else ActError = "No connection";
             Changed?.Invoke();
@@ -344,6 +348,12 @@ namespace OneFifteen.Core
                 case "state":
                     // both become names of files, and not every site is ours
                     if (state.run != null && !Fit(state.run)) { Log.Warn("A run without a proper id or map is left alone"); state.run = null; }
+                    // a captain's press shows in their own match. And what was wrong with one is no longer so once the step is another
+                    if (LookingAt == null)
+                    {
+                        if (acted) acting = null;
+                        if (state.manage?.after != State?.manage?.after) ActError = null;
+                    }
                     State = state;
                     // (a song that is on has no use for it)
                     if (song != Song.Beginning && song != Song.Playing) Note(state);

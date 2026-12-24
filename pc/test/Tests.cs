@@ -33,7 +33,7 @@ static class Tests
         examples = args[0];
         Log.Warn = s => Console.WriteLine("  warn: " + s);
         foreach (var t in new Action[] { LogTests.Everything, BesideTests.Run, UpdateTests.Everything, WatchTests.Everything, TakenTests.Everything, Examples, ReplayFile, Rings, BigBatches, Threads, Windows, Uploads, HeldAlone, HeldForNothing, SteppedOut, LeavingSlowly, LeftUnheard, NoSound, Stale, Playing, KeyMadeAnew,
-            Hosts, OldServer, Looks, OwnRunFirst, PastMaps, NotAFile, NothingInASong, PressedOnce, Asks, KeysStayHome, Forgetting, AHundredTimes })
+            Hosts, OldServer, Looks, OwnRunFirst, PastMaps, NotAFile, NothingInASong, PressedOnce, CaptainsTurn, Asks, KeysStayHome, Forgetting, AHundredTimes })
         {
             Console.WriteLine(t.Method.Name);
             try { t(); } catch (Exception e) { Is(false, e.ToString()); }
@@ -687,7 +687,7 @@ static class Tests
     {
         var (server, game, s, _) = New();
         Until(() => false, s.Tick, 100);
-        Is(s.Site == null && !s.Look(Home) && !s.Act(new Page(), new Can()), "nothing to look at, nothing to press");
+        Is(s.Site == null && !s.Look(Home) && !s.Act(new Manage(), new Can()), "nothing to look at, nothing to press");
         server.Say(PageOf("home"));
         server.Say(StateOf("loading"));
         Is(Until(() => game.done != null, s.Tick) && s.Page == null, "a match goes on as ever");
@@ -902,7 +902,7 @@ static class Tests
         server.Say(PageOf("match.manage"));
         Is(Until(() => s.Page?.manage != null, s.Tick), "something to press");
         Can can(string what) => s.Page.manage.can.First(c => c.action == what);
-        Is(s.Act(s.Page, can("undo")) && s.Acting && !s.Act(s.Page, can("stop")), "one at a time");
+        Is(s.Act(s.Page.manage, can("undo")) && s.Acting && !s.Act(s.Page.manage, can("stop")), "one at a time");
         Is(Until(() => server.Said("act"), s.Tick), "sent");
         var a = server.Last("act");
         Is((string)a["matchId"] == "m1" && (int)a["after"] == 3 && a["mapId"] == null && a["runId"] == null, "with what was on screen: " + a);
@@ -911,7 +911,7 @@ static class Tests
         Is(s.Acting, "somebody else's answer is none");
         server.Say(new { type = "done", id = (string)a["id"], ok = false, error = "That start is gone." });
         Is(Until(() => !s.Acting, s.Tick) && s.ActError == "That start is gone.", "answered, with why not");
-        Is(s.Act(s.Page, can("anyway")) && s.ActError == null, "the next press clears it");
+        Is(s.Act(s.Page.manage, can("anyway")) && s.ActError == null, "the next press clears it");
         Is(Until(() => server.Count("act") == 2, s.Tick) && (string)server.Last("act")["runId"] == "run_0000000000000000000001" && server.Last("act")["after"] == null, "a run is named by its id");
         server.Cut();
         Is(Until(() => !s.Acting, s.Tick) && s.ActError == "Connection lost", "the line is lost");
@@ -920,18 +920,76 @@ static class Tests
         Until(() => false, s.Tick, 200);
         Is(!server.Said("act"), "and never sent again");
         s.ActMs = 100;
-        s.Act(s.Page, can("stop"));
+        s.Act(s.Page.manage, can("stop"));
         Is(Until(() => !s.Acting, s.Tick, 1000) && s.ActError == "No answer" && server.Count("act") == 1, "let go of without an answer, sent once");
         server.Away = true;
         server.Cut();
         Until(() => !s.Connected, s.Tick);
-        Is(!s.Act(s.Page, can("stop")) && s.ActError == "No connection", "nothing is kept for later");
+        Is(!s.Act(s.Page.manage, can("stop")) && s.ActError == "No connection", "nothing is kept for later");
         server.Away = false;
         server.Forget();
         Until(() => server.Said("look"), s.Tick);
         Until(() => false, s.Tick, 100);
         Is(!server.Said("act"), "nor sent later");
-        Is(!s.Act(s.Page, new Can { action = "stop", runId = "x" }), "what the page does not offer cannot be pressed");
+        Is(!s.Act(s.Page.manage, new Can { action = "stop", runId = "x" }), "what the page does not offer cannot be pressed");
+        s.Stop();
+    }
+
+    static void CaptainsTurn()
+    {
+        var server = new Server { Site = All3 };
+        var sites = Local(Dir(), new Pretend(), server);
+        var s = sites.Session;
+        var around = new Around(sites, (m, past) => { }, () => { });
+        s.Start();
+        Until(() => s.Site != null, sites.Tick);
+        var o = JObject.Parse(File.ReadAllText(Path.Combine(examples, "server.state.captain.json")));
+        server.Say(o);
+        Is(Until(() => s.State?.manage != null, sites.Tick), "their turn, with no page open");
+        var ban = s.State.manage.can[0];
+        around.Choose(ban.mapId);
+        Is(around.Now.map == "pm2" && around.Now.mapFor == Open.For(s.State.manage, s.State.run), "a map is chosen");
+        Is(around.Now.sure == ban && !s.Acting, "and it is asked about first");
+        around.No();
+        Is(around.Now.sure == null && around.Now.map == null && !s.Acting, "no: nothing happens");
+        Until(() => false, sites.Tick, 50);
+        Is(!server.Said("act"), "nothing is sent");
+        around.Yes();
+        Is(!s.Acting, "yes to nothing is nothing");
+        around.Choose(ban.mapId);
+        around.Yes();
+        Is(s.Acting && Until(() => server.Said("act"), sites.Tick), "pressed");
+        var a = server.Last("act");
+        Is((string)a["matchId"] == "m1" && (string)a["action"] == "ban" && (string)a["mapId"] == "pm2" && (int)a["after"] == 2, "in their own match: " + a);
+        server.Say(new { type = "done", id = (string)a["id"], ok = true, error = (string)null });
+        Until(() => false, sites.Tick, 100);
+        Is(s.Acting, "done, and not to be pressed again");
+        var before = s.State.manage;
+        o.Remove("manage"); o["rev"] = 3;
+        server.Say(o);
+        Is(Until(() => !s.Acting, sites.Tick, 1000) && s.State.manage == null, "until their match shows it");
+        Is(!s.Act(before, ban), "an old one is not pressed");
+        // an error stays until the step is another
+        o = JObject.Parse(File.ReadAllText(Path.Combine(examples, "server.state.captain.json")));
+        server.Say(o);
+        Until(() => s.State.manage != null, sites.Tick);
+        around.Choose("pm2"); around.Yes();
+        Until(() => server.Count("act") == 2, sites.Tick);
+        server.Say(new { type = "done", id = (string)server.Last("act")["id"], ok = false, error = "No." });
+        Is(Until(() => s.ActError == "No.", sites.Tick) && !s.Acting, "refused");
+        server.Say(o); Until(() => false, sites.Tick, 100);
+        Is(s.ActError == "No.", "still there");
+        o["manage"]["after"] = 4; server.Say(o);
+        Is(Until(() => s.ActError == null, sites.Tick), "gone with the next step");
+        // asked, and the step is another before the answer
+        around.Choose("pm2");
+        o["manage"]["after"] = 5; server.Say(o);
+        Until(() => s.State.manage.after == 5, sites.Tick);
+        around.Yes();
+        Is(!s.Acting, "a yes to what was before is none");
+        // a page is open: the buttons are that page's
+        around.Match("m1");
+        Is(!s.Act(s.State.manage, s.State.manage.can[0]), "not from under a page");
         s.Stop();
     }
 
@@ -962,7 +1020,7 @@ static class Tests
         Is(Until(() => server.Said("act"), sites.Tick), "sent");
         server.Say(new { type = "done", id = (string)server.Last("act")["id"], ok = true, error = (string)null });
         Until(() => false, sites.Tick, 200);
-        Is(s.Acting && !s.Act(s.Page, can("stop")), "done, but the page is still the old one: nothing to press");
+        Is(s.Acting && !s.Act(s.Page.manage, can("stop")), "done, but the page is still the old one: nothing to press");
         server.Say(o);
         Is(Until(() => !s.Acting, sites.Tick, 1000) && s.ActError == null, "until the new one is there");
         around.Press(can("undo"));

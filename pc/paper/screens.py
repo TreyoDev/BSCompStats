@@ -180,6 +180,18 @@ def again(m, left=False, run=None): return can('restart', 'Restart', m, run, f"P
 load = [can('load', 'Load map', seven[1]), can('reopen', 'Open scores', seven[0])]
 bans = [can('reopen', 'Open scores', seven[0])] + [can('ban', 'Ban', m) for m in (seven[3], seven[4])]
 next_ = match(picked, turn=turn('A', 'BAN', seven[1]['id']), logos=one)
+# a captain, in their own match
+def captain(name, m, action, open=None, **k):
+    label = action.capitalize()
+    can_ = [can(action, label, x, sure=f"{label} {x['name']}?") for x in m['maps'] if x['status'] == 'open']
+    o = dict(open or {})
+    if 'map' in o: o.update(mapFor='3 ', after=3, sure=next(c for c in can_ if c['mapId'] == o['map']))
+    show(name, m, **dict(nothing, open=o, **k)); all_[-1]['view']['state']['manage'] = {'after': 3, 'can': can_}
+captain('captain-to-ban', picking, 'ban')
+captain('captain-asks', picking, 'ban', {'map': seven[4]['id']})
+captain('captain-to-pick-11-maps', match(copy.deepcopy(picked[:-1] + [made(x, 'Expert', 'Acc') for x in ['Glasshouse', 'Tin Robot', 'Fernweh', 'Signal Path']] + picked[-1:]), turn=turn('A', 'PICK')), 'pick')
+captain('captain-error', picking, 'ban', actError='The picks and bans have changed. Look again.')
+captain('captain-odd-names', long, 'pick', {'map': long['maps'][4]['id']}, you=odd[3], team='B')
 # the map that is waited for is chosen by itself
 around('run-it', matchpage(next_, None, load + [undo]), deep)
 around('run-it-to-ban', matchpage(picking, None, bans + [undo]), deep)

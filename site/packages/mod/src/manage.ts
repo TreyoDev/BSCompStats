@@ -1,5 +1,5 @@
 import { buildPickBanContext, can, currentStep, parseFormat, type Actor } from '@bscs/core/match';
-import { prisma } from '@bscs/db';
+import { prisma, type Prisma } from '@bscs/db';
 import type { Act, Page } from './protocol.js';
 import { busyPlayer, loadMap, mapInGame, notReady, startRun, stopRun, whyNotLoad, whyNotStart } from './runs.js';
 import type { LoadedMatch, Presence } from './state.js';
@@ -111,18 +111,68 @@ export async function manageOf(match: LoadedMatch, account: { id: string; role: 
   return { after: match.actions.length, can: buttons.slice(0, 200) };
 }
 
+/** A game as it matters for whether it speaks for its player. */
+export const speaker = { linkedById: true, managedByUserId: true, linkedBy: { select: { id: true, role: true } }, player: { select: { id: true, userId: true } } } as const satisfies Prisma.ModDeviceSelect;
+type Speaker = Prisma.ModDeviceGetPayload<{ select: typeof speaker }>;
+type Sides = { tournamentId: string; teamAId: string; teamBId: string; taMode: boolean; organisersPick: boolean };
+
+/**
+ * The captain whose game this is, as far as picks and bans of this match go. Null: it is none, or only organisers pick here.
+ *
+ * Nothing has to be allowed on the site first, for it is their own team and the match is on their screen. But the game has to be
+ * theirs: linked by their own account, or by somebody who picks for either team here anyway. An organiser of another tournament
+ * could have linked a game of their own to this player.
+ */
+export async function captainOf(match: Sides, device: Speaker): Promise<{ actor: Actor; operatorId: string } | null> {
+  if (match.taMode || match.organisersPick) return null;
+  const { id: playerId, userId } = device.player;
+  const teams = [match.teamAId, match.teamBId];
+  const [spots, member] = await Promise.all([
+    prisma.teamMember.findMany({ where: { playerId, role: 'CAPTAIN', teamId: { in: teams } }, select: { teamId: true } }),
+    userId ? prisma.tournamentMember.findUnique({ where: { tournamentId_userId: { tournamentId: match.tournamentId, userId } }, select: { role: true, teamId: true } }) : null,
+  ]);
+  const captainOfTeamIds = spots.map((s) => s.teamId);
+  if (member?.role === 'CAPTAIN' && member.teamId && teams.includes(member.teamId)) captainOfTeamIds.push(member.teamId);
+  if (!captainOfTeamIds.length) return null;
+  const own = managed(device, device.player) || (userId !== null && device.linkedById === userId);
+  if (!own && !(device.linkedBy && can(await actorOf(device.linkedBy, match.tournamentId), 'ACT_FOR_OTHERS'))) return null;
+  // (a player without an account: whoever linked their game stands for them in the match's history)
+  const operatorId = userId ?? device.linkedById!;
+  // a captain and nothing more, whatever else the account is
+  return { actor: { userId: operatorId, globalRole: 'USER', tournamentRole: null, captainOfTeamIds }, operatorId };
+}
+
+/** The picks or bans a captain may press in their own match, while it is their team's turn. Null: none. */
+export async function turnOf(match: LoadedMatch, deviceId: string): Promise<Manage | null> {
+  if (match.taMode || match.organisersPick || match.state === 'SETUP' || match.state === 'COMPLETE') return null;
+  const step = currentStep(buildPickBanContext(match, parseFormat(match.format ?? match.tournament.defaultFormat)));
+  if (!step || step.waitingForPoolMapId) return null;
+  const device = await prisma.modDevice.findUnique({ where: { id: deviceId }, select: speaker });
+  const captain = device && (await captainOf(match, device));
+  if (!captain || !can(captain.actor, 'MAKE_PICK_BAN', { teamId: step.teamId })) return null;
+  const pick = step.type === 'PICK';
+  const songs = new Map(match.pool.maps.map((pm) => [pm.id, pm.leaderboard.map.name]));
+  // (a captain cannot take it back themselves, so it is always asked about)
+  return { after: match.actions.length, can: step.availableMapIds.slice(0, 200).map((mapId) => ({ action: pick ? 'pick' : 'ban', mapId, runId: null, label: pick ? 'Pick' : 'Ban', sure: `${pick ? 'Pick' : 'Ban'} ${songs.get(mapId)}?` })) };
+}
+
 export type Done = { ok: true; userId: string } | { ok: false; error: string };
 const no = (error: string): Done => ({ ok: false, error });
+const NOT_ALLOWED = 'This game may not run matches. Allow it on the site, under Your game.';
 const NOT_THEIRS = 'This account may not do that in this tournament.';
 
-/** An organiser pressed something in their game: do it, if it may be done and is still what they saw. */
+/** An organiser, or a captain whose turn it is, pressed something in their game: do it, if it may be done and is still what they saw. */
 export async function press(deviceId: string, act: Act, hears: (deviceId: string | null) => boolean): Promise<Done> {
-  const device = await prisma.modDevice.findUnique({ where: { id: deviceId }, select: { unlinkedAt: true, managedByUserId: true, player: { select: { userId: true, user: { select: { id: true, role: true } } } } } });
-  if (!device || device.unlinkedAt || !managed(device, device.player)) return no('This game may not run matches. Allow it on the site, under Your game.');
-  const user = device.player.user!;
+  const device = await prisma.modDevice.findUnique({ where: { id: deviceId }, select: { ...speaker, unlinkedAt: true, player: { select: { id: true, userId: true, user: { select: { id: true, role: true } } } } } });
+  const runs = !!device && managed(device, device.player);
+  const picks = act.action === 'pick' || act.action === 'ban';
+  if (!device || device.unlinkedAt || (!runs && !picks)) return no(NOT_ALLOWED);
   const match = await loadForStep(act.matchId);
-  if (!match) return no('There is no such match.');
-  const actor = await actorOf(user, match.tournamentId);
+  if (!match) return no(runs ? 'There is no such match.' : NOT_ALLOWED);
+  const captain = picks ? await captainOf(match, device) : null;
+  if (!runs && !captain) return no(NOT_ALLOWED);
+  const actor = runs ? await actorOf(device.player.user!, match.tournamentId) : captain!.actor;
+  const user = { id: runs ? device.player.user!.id : captain!.operatorId };
   const said = (o: { ok: true } | { ok: false; error: string }): Done => (o.ok ? { ok: true, userId: user.id } : no(o.error));
 
   switch (act.action) {
@@ -133,8 +183,9 @@ export async function press(deviceId: string, act: Act, hears: (deviceId: string
       const step = currentStep(buildPickBanContext(match, parseFormat(match.format ?? match.tournament.defaultFormat)));
       // (over, or every step taken: the refusal says which, and is the same for either team)
       const teamId = step?.teamId ?? match.teamAId;
-      if (!can(actor, 'MAKE_PICK_BAN', { teamId, taMode: match.taMode, organisersPick: match.organisersPick })) return no(NOT_THEIRS);
-      return said(await pickOrBan(match, { teamId, poolMapId: act.mapId, saw: { after: act.after, type } }, { actor, operatorId: user.id }));
+      const by = [actor, captain?.actor].find((a) => a && can(a, 'MAKE_PICK_BAN', { teamId, taMode: match.taMode, organisersPick: match.organisersPick }));
+      if (!by) return no(runs ? NOT_THEIRS : "It is the other team's turn.");
+      return said(await pickOrBan(match, { teamId, poolMapId: act.mapId, saw: { after: act.after, type } }, { actor: by, operatorId: user.id }));
     }
     case 'undo':
       return can(actor, 'UNDO_ACTION') ? said(await undoLast(match, act.after)) : no(NOT_THEIRS);

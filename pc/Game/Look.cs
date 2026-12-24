@@ -131,8 +131,9 @@ namespace OneFifteen
         /// <summary>Something else than the player's own match is open.</summary>
         public bool Away => open.path.Count > 0;
         public Page Opened => Away ? page : null;
-        /// <summary>What an organiser may press in the match that is open.</summary>
-        public Manage Manage => Opened?.match != null && Has("manage") ? page.manage : null;
+        /// <summary>What an organiser may press in the match that is open, or a captain in their own when it is their turn.</summary>
+        public Manage Manage => !Has("manage") ? null : Away ? (page?.match != null ? page.manage : null) : !busy && state?.active == true ? state.manage : null;
+        string At => Away ? Open.For(page) : Open.For(state?.manage, state?.run);
         public bool CanLook => linked && tooOld == null && Has("look") && !busy && !Away;
         public bool CanWatch => Opened?.match != null && Has("watch") && !busy && page.run?.phase == "playing";
 
@@ -143,7 +144,7 @@ namespace OneFifteen
             {
                 if (Opened?.match == null || busy || Now != null) return null;
                 bool has(MatchMap m) => m?.plays?.Count > 0 && m.matchMapId != null;
-                if (Map(open.map) is MatchMap own && open.mapFor == Open.For(page) && has(own)) return own;
+                if (Map(open.map) is MatchMap own && open.mapFor == At && has(own)) return own;
                 return Manage == null && has(Last) ? Last : null;
             }
         }
@@ -158,7 +159,7 @@ namespace OneFifteen
             {
                 if (Manage == null) return null;
                 bool offered(MatchMap m) => m != null && Manage.can.Any(c => c.mapId == m.id);
-                if (Map(open.map) is MatchMap own && open.mapFor == Open.For(page) && offered(own) && (Now == null || Now == own)) return own;
+                if (Map(open.map) is MatchMap own && open.mapFor == At && offered(own) && (Now == null || Now == own)) return own;
                 if (Now != null) return null;
                 return new[] { Map(Match.turn?.waitingForMapId), Next }.FirstOrDefault(offered);
             }

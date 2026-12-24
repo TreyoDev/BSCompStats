@@ -197,7 +197,7 @@ export class FakeGame {
 
   /** Press a button of the open match page, as an organiser would: the first of this kind, or the one for this map or run. */
   act(action: Act['action'], on?: string): Promise<{ ok: boolean; error: string | null }> {
-    const { page } = this;
+    const page = this.page ?? (this.at || !this.state?.match ? null : { page: 'match' as const, match: this.state.match, manage: this.state.manage ?? null });
     const manage = page?.page === 'match' ? page.manage : null;
     const button = manage?.can.find((b) => b.action === action && (!on || b.mapId === on || b.runId === on));
     if (page?.page !== 'match' || !button) throw new Error(`no button "${action}": ${manage ? manage.can.map((b) => b.action).join(', ') : 'none at all'}`);

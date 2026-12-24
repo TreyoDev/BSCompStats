@@ -241,6 +241,13 @@ const matchShape = z.object({
   maps: z.array(matchMap),
 });
 
+/** What can be pressed now: PROTOCOL.md, "Organisers" and "Captains". */
+const manage = z.object({
+  /** Picks and bans so far: goes back as `after`. */
+  after: z.number().int(),
+  can: z.array(z.object({ action: z.enum(ACTIONS), mapId: id.nullable(), runId: id.nullable(), label: z.string(), /** Ask first: a song would end, or a result go. */ sure: z.string().nullable() })).max(200),
+});
+
 const state = z.object({
   type: z.literal('state'),
   /** Goes up with every state sent on a connection. */
@@ -253,6 +260,8 @@ const state = z.object({
   run: run.nullable(),
   /** Runs an organiser stopped lately. A game still in one of these leaves the song. */
   stopped: z.array(id),
+  /** The player is their team's captain and it is their turn: the picks or bans they may press. Left out else. */
+  manage: manage.optional(),
 });
 export type State = z.infer<typeof state>;
 export type StateRun = z.infer<typeof run>;
@@ -303,11 +312,7 @@ const page = z.discriminatedUnion('page', [
     /** Its newest run that was not stopped, as in `state`; `mine` and `enter` are always false here. */
     run: run.nullable(),
     /** What this game may press now. Null: nothing, ever. `label` is ready to show. */
-    manage: z.object({
-      /** Picks and bans so far: goes back as `after`. */
-      after: z.number().int(),
-      can: z.array(z.object({ action: z.enum(ACTIONS), mapId: id.nullable(), runId: id.nullable(), label: z.string(), /** Ask first: a song would end, or a result go. */ sure: z.string().nullable() })).max(200),
-    }).nullable(),
+    manage: manage.nullable(),
   }),
   /** There is no such thing, or this game may not see it. */
   z.object({ page: z.literal('gone') }),

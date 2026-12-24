@@ -102,6 +102,13 @@ nothing out itself. `act` says what was pressed, with an id made for that press;
 bans that were on screen, `runId` the run: when either is no longer so, the answer is an error and nothing happens. The same id twice
 does nothing twice. A press is never sent again by itself: after a lost connection the page shows what is so.
 
+## Captains (3)
+
+`state.manage` is there when the player is their team's captain, it is their team's turn, and the match lets captains pick and ban. It has
+the form of `page.manage`, with nothing in it but the picks or bans of that turn, each with a `sure` to ask first, and is pressed with the same `act`, from the room, with no
+page open. Nothing has to be allowed on the site first. It counts only for a game that was linked by the player's own account or by an
+organiser of that tournament. Older servers and matches where only organisers pick leave it out.
+
 ## Other sites (3)
 
 A mod knows bs.treyo.dev. A player can add another site by its host name; it is `wss://<host>/mod/ws`, always over TLS (plain `ws://` for

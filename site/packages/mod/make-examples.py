@@ -15,7 +15,7 @@ w('game.progress.loaded',{'type':'progress','runId':R,'state':'loaded'})
 w('game.progress.failed',{'type':'progress','runId':R,'state':'failed','error':'The map could not be downloaded.'})
 w('game.live',{'type':'live','runId':R,'songTime':61.25,'score':402113,'maxSoFar':431250,'combo':118,'misses':2,'health':0.93,'failed':False,'paused':False})
 w('game.result',{'type':'result','id':U,'runId':R,'end':'clear','hash':H,'score':851234,'maxScore':900000,'shownScore':851234,'failed':False,'modifiers':['NF'],'goodCuts':798,'badCuts':1,'misses':1,'bombs':0,'walls':0,'maxCombo':512,'pauses':0,'songTime':150.2,'startedAt':1767999600000,'endedAt':1767999750200})
-w('server.welcome.site',{'type':'welcome','protocol':3,'linked':True,'time':1767999590000,'site':{'name':'One Fifteen','can':['look','watch','manage']}})
+w('server.welcome.site',{'type':'welcome','protocol':3,'linked':True,'time':1767999590000,'site':{'name':'One Fifteen','can':['look','watch','manage','logs']}})
 w('server.welcome',{'type':'welcome','protocol':2,'linked':True,'time':1767999590000})
 w('server.update',{'type':'update','message':'This version of One Fifteen is too old for the tournament. Get the new one at bs.treyo.dev.'})
 w('server.link.code',{'type':'link.code','linkId':'link_1','secret':'not-a-real-secret','code':'K7PX4M','expiresAt':1768000200000})
@@ -36,6 +36,8 @@ s=copy.deepcopy(s); s['rev']=2
 s['match']={'id':'m1','name':'Maroon vs White','state':'PICKBAN','scheduledAt':1767999000000,'teams':[{'id':'A','name':'Maroon','color':'#7a0019','color2':'#d9c79f','logo':'msu','picture':'0f1e2d3c4b5a69788796a5b4c3d2e1f0','wins':1,'players':[P('p1','Erin',picture='00112233445566778899aabbccddeeff'),P('p2','Trey')]},{'id':'B','name':'White','color':'#e8e8e8','color2':'#7a0019','logo':None,'picture':None,'wins':0,'players':[P('p3','Kaiden',picture=None),P('p4','Žofie 音')]}],'winnerId':None,'turn':{'teamId':'B','action':'PICK','waitingForMapId':None},
  'maps':[m('pm1',H2,'First Song','picked','A',1,played=True,winnerId='A',lineups={'A':['p1','p2'],'B':['p3','p4']},scores=[{'playerId':'p1','teamId':'A','accuracy':0.9512},{'playerId':'p3','teamId':'B','accuracy':0.9401}]),m('pm2',H,'Second "Song" \\ é'),m('pm3','f'*40,'Banned Song','banned','B',artist=None,mapper=None,category=None),m('pm4','e'*40,'Last Song','tiebreaker')]}
 w('server.state.picking',s)
+c=copy.deepcopy(s); c['match']['turn'].update(teamId='A',action='BAN'); c['manage']={'after':2,'can':[{'action':'ban','mapId':'pm2','runId':None,'label':'Ban','sure':'Ban Second "Song" \\ é?'}]}
+w('server.state.captain',c)
 s=copy.deepcopy(s); s['rev']=3; s['match']['turn']={'teamId':'A','action':'BAN','waitingForMapId':'pm2'}; s['match']['maps'][1].update(status='picked',teamId='B',order=2,lineups={'A':['p1','p2'],'B':['p3','p4']})
 pl=lambda i,n,t,st,on=True,pc=None,e=None:{'id':i,'name':n,'teamId':t,'state':st,'online':on,'percent':pc,'error':e}
 s['run']={'id':R,'mapId':'pm2','hash':H,'difficulty':'ExpertPlus','mode':'Standard','attempt':1,'phase':'loading','mine':True,'enter':False,'startAt':None,'noFail':True,'players':[pl('p1','Erin','A','loaded'),pl('p2','Trey','A','downloading',pc=42),pl('p3','Kaiden','B','waiting',False),pl('p4','Žofie 音','B','failed',e='The map could not be downloaded.')],'waitingFor':'The map did not load for Žofie 音'}

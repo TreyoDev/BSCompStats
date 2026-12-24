@@ -40,6 +40,8 @@ namespace OneFifteen.Core
         public Match match;
         public Run run;
         public List<string> stopped = new List<string>();
+        /// <summary>The picks or bans the player may press now, as their team's captain. Null: none.</summary>
+        public Manage manage;
     }
 
     public sealed class You { public string id, name, avatar, teamId, teamName, teamColor; }

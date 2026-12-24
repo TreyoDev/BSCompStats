@@ -7,10 +7,10 @@ import { Redis } from 'ioredis';
 import { WebSocketServer, type WebSocket } from 'ws';
 import { prisma } from '@bscs/db';
 import {
-  advance, buildPage, buildState, createLink, deviceInSong, deviceOf, deviceSeen, fromGame, hasRunOn, keepModReplay, linkStatus, lookersOf, looksLikeDeviceKey, matchOf, MAX_REPLAY_BYTES,
+  advance, buildPage, buildState, createLink, deviceInSong, deviceOf, deviceSeen, fromGame, hasRunOn, keepModReplay, linkStatus, lookersOf, loadMatch, looksLikeDeviceKey, matchOf, MAX_REPLAY_BYTES,
   MOD_CHANNEL, MOD_LIVE_CHANNEL, MOD_ONLINE_KEY, OLDEST_PROTOCOL, PageCache, pictureFor, pictureRun, playFor, press, PROTOCOL, reconcile, recordProgress, recordResult, replayWanted, tryAgain,
   unlinkDevice, useDevice, type Act, type Answer, type FromGame, type FromServer, type Game, type Hello, type Live, type LookAt, type MatchCache, type PictureSource, type State,
-  dropOldLogs, keepLog, looksLikeLogId, MAX_LOG_BYTES,
+  dropOldLogs, keepLog, turnOf, looksLikeLogId, MAX_LOG_BYTES,
 } from '@bscs/mod';
 import { serveFile } from './files.js';
 import { servePicture } from './images.js';
@@ -181,7 +181,12 @@ export async function startServer(options: Options): Promise<{ port: number; sto
   async function sendState(c: Conn, cache: MatchCache): Promise<void> {
     const state = await buildState(c.device!.playerId, presence, cache);
     if (!state || !c.device) return;
-    const full = { ...state, active: c.active };
+    const full: Omit<State, 'rev'> = { ...state, active: c.active };
+    // a captain's turn, in the game that is in use
+    const own = c.active && c.protocol >= 3 && !c.held && !c.playing && full.match && !full.run?.mine ? await loadMatch(full.match.id, cache) : null;
+    const turn = own && (await turnOf(own, c.device.id));
+    if (!c.device) return;
+    if (turn) full.manage = turn;
     c.ownRun = full.run?.mine === true;
     // a game that is not in use has nothing to do
     if (!c.active && full.run) full.run = { ...full.run, mine: false, enter: false };
