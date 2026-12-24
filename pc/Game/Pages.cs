@@ -426,7 +426,7 @@ namespace OneFifteen
             var asks = asked != null;
             ask.On = asks;
             // who plays is on the left already: the question has the room
-            if (own) question.At(5, 24, 68, 34, 9, 4.6f); else question.At(5, 39.8f, 68, 22, 5.6f, 3.8f);
+            if (own) question.At(5, 24, 68, 34, 9, 4.6f, 5); else question.At(5, 39.8f, 68, 22, 5.6f, 3.8f, 5);
             if (asks) question.Text = asked.sure ?? v.open.sure.sure;
 
             // from the bottom up: what is always there, above it what goes for the map, and the players in the room that is left
