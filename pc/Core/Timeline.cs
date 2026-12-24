@@ -578,7 +578,8 @@ namespace OneFifteen.Core
             var layer = Math.Max(0, Math.Min(2, (int)n.layer));
             b.z = Hit + (float)(ahead * speed);
             b.y = Top[layer] + lift - (Top[layer] + lift - Row[layer]) * u * u;
-            b.x = (Math.Max(-4, Math.Min(7, (int)n.line)) - 1.5f) * Line;
+            // never in the next lane, wherever a map has it
+            b.x = (Math.Max(0, Math.Min(3, (int)n.line)) - 1.5f) * Line;
             b.side = (byte)(n.color == 1 ? 1 : 0);
             b.faded = false;
             var arrow = Turn(n.direction, out var turn);

@@ -37,19 +37,19 @@ namespace OneFifteen
         float tellAt;
 
         /// <summary>Before the song begins, for it takes a while. Null: nobody to show.</summary>
-        public static Neighbours Make(Run run, Match match, string you, Uri server, Func<string> key, ColorScheme colors, IReadonlyBeatmapData map, float speed, float distance)
+        public static Neighbours Make(Run run, Match match, string you, Uri server, Func<string> key, ColorScheme colors, float speed, float distance)
         {
             var spots = Core.Beside.Spots(run.players, you);
-            return match == null || spots.Length < 2 ? null : new Neighbours(spots, match, you, server, key, colors, map, speed, distance);
+            return match == null || spots.Length < 2 ? null : new Neighbours(spots, match, you, server, key, colors, speed, distance);
         }
 
-        Neighbours(Core.Beside.Spot[] spots, Match match, string you, Uri server, Func<string> key, ColorScheme colors, IReadonlyBeatmapData map, float speed, float distance)
+        Neighbours(Core.Beside.Spot[] spots, Match match, string you, Uri server, Func<string> key, ColorScheme colors, float speed, float distance)
         {
             this.spots = spots;
             me = Array.FindIndex(spots, s => s.at == 0);
             sides = match.teams.Count == 2 ? Side.Of(match) : null;
             then = spots.Select(s => new WatchPlayer { id = s.who.id, name = s.who.name, teamId = s.who.teamId, waiting = true }).ToArray();
-            hall = Hall.Make(spots.Select(s => Core.Beside.Rehearsal(s.who)).ToArray(), sides, new[] { colors.saberAColor, colors.saberBColor }, map, speed, distance, Frame, TimeOf, spots.Select(s => s.at * Lane.Apart).ToArray(), me, scores);
+            hall = Hall.Make(spots.Select(s => Core.Beside.Rehearsal(s.who)).ToArray(), sides, new[] { colors.saberAColor, colors.saberBColor }, speed, distance, Frame, TimeOf, spots.Select(s => s.at * Lane.Apart).ToArray(), me, scores);
             told = new Core.Beside.Past[spots.Length]; playing = new bool[spots.Length]; newest = new double[spots.Length];
             hall.Small(true);
             watch = new Watch(Watch.AddressOf(server), key, match.id) { Behind = Core.Beside.Behind, Beside = true, ScoresOnly = scores };

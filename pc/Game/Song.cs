@@ -152,7 +152,7 @@ namespace OneFifteen
                 var key = s.Store.Key;
                 var level = map.Level.GetDifficultyBeatmapData(map.Key.beatmapCharacteristic, map.Key.difficulty);
                 guard = new Beside.Guard(XRDevice.refreshRate);
-                neighbours = Neighbours.Make(s.State?.run ?? run, s.State?.match, s.State?.you?.id, s.Server, () => key, game.Resolve<ColorScheme>(), game.Resolve<IReadonlyBeatmapData>(),
+                neighbours = Neighbours.Make(s.State?.run ?? run, s.State?.match, s.State?.you?.id, s.Server, () => key, game.Resolve<ColorScheme>(),
                     level?.noteJumpMovementSpeed ?? 0, game.Resolve<IVariableMovementDataProvider>().jumpDistance);
                 if (neighbours != null) with = Neighbours.Shown == Beside.Shown.Scores ? " with the others' scores" : " with the others beside";
                 Plugin.Log.Info(neighbours == null ? "Nobody else to show beside this player" : "The others are shown to this player: " + Beside.Word(Neighbours.Shown));

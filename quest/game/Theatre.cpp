@@ -264,7 +264,7 @@ namespace OneFifteen {
         auto distance = spawner->_variableMovementDataProvider ? spawner->_variableMovementDataProvider->get_jumpDistance() : Lane::Distance;
         if (!(distance >= 2 && distance <= 100)) distance = Lane::Distance;
         UnityEngine::Color colors[] = {scheme->get_saberAColor(), scheme->get_saberBColor()};
-        hall = std::make_unique<Hall>(players, sides ? &*sides : nullptr, colors, spawner->_beatmapData, speed, distance);
+        hall = std::make_unique<Hall>(players, sides ? &*sides : nullptr, colors, speed, distance);
 
         auto screen = BSML::FloatingScreen::CreateFloatingScreen({160, 48}, false, {0, 0, 0}, UnityEngine::Quaternion::get_identity());
         board = screen->get_gameObject();

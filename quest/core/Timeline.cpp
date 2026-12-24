@@ -381,7 +381,8 @@ namespace OneFifteen::Core {
             auto u = static_cast<float>(ahead / half);
             b.z = Hit + static_cast<float>(ahead * speed);
             b.y = Top[layer] + lift - (Top[layer] + lift - Row[layer]) * u * u;
-            b.x = (static_cast<float>(std::clamp<int>(n.lane, -4, 7)) - 1.5f) * Line;
+            // never in the next lane, wherever a map has it
+            b.x = (static_cast<float>(std::clamp<int>(n.lane, 0, 3)) - 1.5f) * Line;
             b.side = n.color == 1;
             auto turn = Turn(n.direction);
             b.what = bomb ? Block::Bomb : n.gameplay == 3 ? Block::Link : turn ? Block::Arrow : Block::Dot;

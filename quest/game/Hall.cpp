@@ -16,7 +16,6 @@
 #include "GlobalNamespace/NoteController.hpp"
 #include "GlobalNamespace/NoteCutParticlesEffect.hpp"
 #include "GlobalNamespace/NoteLineLayer.hpp"
-#include "GlobalNamespace/ObstacleData.hpp"
 #include "GlobalNamespace/SaberModelController.hpp"
 #include "GlobalNamespace/SaberTrail.hpp"
 #include "GlobalNamespace/SaberTrailRenderer.hpp"
@@ -191,14 +190,11 @@ namespace OneFifteen {
             std::optional<double> sparkedTo;
             bool signOn = true;
         };
-        struct Wall { double time, duration; int line, layer, width, height; };
-
-        const OneFifteen::Color Floor{0.03f, 0.03f, 0.04f}, Skin{0.75f, 0.75f, 0.78f}, Glass{0.05f, 0.05f, 0.06f}, WallColor{0.42f, 0.07f, 0.1f};
+        const OneFifteen::Color Floor{0.03f, 0.03f, 0.04f}, Skin{0.75f, 0.75f, 0.78f}, Glass{0.05f, 0.05f, 0.06f};
     }
 
     struct Hall::Things : Paint {
         using Paint::Draw;
-        /// Edges of walls are the most of anything.
         Things() : Paint(Layer, 4096) {}
 
         SafePtrUnity<GameObject> object;
@@ -206,7 +202,6 @@ namespace OneFifteen {
         SafePtrUnity<Material> trail;
         SafePtrUnity<Mesh> box;
         SafePtrUnity<NoteCutParticlesEffect> sparks;
-        std::vector<Wall> walls;
         std::vector<Row> rows;
         float speed = 0, distance = 0;
         SafePtrUnity<GameObject> banner;
@@ -247,15 +242,6 @@ namespace OneFifteen {
             b.front.insert(b.front.end(), b.sides.begin(), b.sides.end());
             b.sides.clear();
             box = Made(b);
-        }
-
-        void Walls(IReadonlyBeatmapData* map) {
-            auto list = map->get_allBeatmapDataItems();
-            auto first = list ? list->head : nullptr;
-            for (auto n = first; n; n = n->next == first ? nullptr : n->next)
-                if (auto w = il2cpp_utils::try_cast<ObstacleData>(n->item).value_or(nullptr))
-                    walls.push_back({w->get_time(), w->get_duration(), w->get_lineIndex(), w->get_lineLayer().value__, w->get_width(), w->get_height()});
-            std::stable_sort(walls.begin(), walls.end(), [](auto& a, auto& b) { return a.time < b.time; });
         }
 
         void Take() {
@@ -378,7 +364,7 @@ namespace OneFifteen {
             Log.info("The others are drawn in {} pieces at most, their blocks {}", Piles(), cube[0].ink->get_enableInstancing() ? "together" : "one by one");
         }
 
-        /// Without trails, walls, sparks and their own colours, and no further than one looks to the side while playing.
+        /// Without trails, sparks and their own colours, and no further than one looks to the side while playing.
         void Lean(Row& r, const Timeline* line, double t) {
             constexpr float Near = -1.1f, Far = 10, Wide = 2.9f, Edge = 0.035f, Middle = (Near + Far) / 2, Long = Far - Near;
             auto lane = small * r.at;
@@ -465,7 +451,6 @@ namespace OneFifteen {
             }
             auto t = std::min(*now, line->To());
             auto jump = r.start->jumpDistance >= 2 && r.start->jumpDistance <= 100 ? r.start->jumpDistance : distance;
-            DrawWalls(r, t, jump);
             Blocks(r, *line, t, jump);
 
             Core::Places f;
@@ -526,27 +511,9 @@ namespace OneFifteen {
             color.r = part(c.r); color.g = part(c.g); color.b = part(c.b); color.a = part(c.a);
             sparks->SpawnParticles(There(r.at * point), There(normal), There(way), std::clamp(n.cut[0], 2.0f, 40.0f), {0, 0, -speed}, color, 50, 15, 1);
         }
-
-        void DrawWalls(Row& r, double t, float jump) {
-            auto half = jump / 2;
-            for (auto& w : walls) {
-                if (w.time > t + half / speed) break;
-                if (w.time + w.duration < t - 0.5) continue;
-                auto a = std::max(static_cast<float>(w.time - t) * speed + 0.65f, -1.0f), b = std::min(static_cast<float>(w.time + w.duration - t) * speed + 0.65f, half);
-                if (b <= a) continue;
-                constexpr float e = 0.018f;
-                float x = (static_cast<float>(w.line) - 2 + static_cast<float>(w.width) / 2) * Lane::Line, low = static_cast<float>(w.layer) * Lane::Line + 0.1f,
-                    high = std::min(3.1f, low + static_cast<float>(w.height) * Lane::Line), wide = static_cast<float>(w.width) * Lane::Line - 0.02f;
-                for (auto y : {low, high}) for (auto s : {-wide / 2, wide / 2}) Plain(r.at, {x + s, y, (a + b) / 2}, {e, e, b - a}, WallColor);
-                for (auto z : {a, b}) {
-                    for (auto y : {low, high}) Plain(r.at, {x, y, z}, {wide, e, e}, WallColor);
-                    for (auto s : {-wide / 2, wide / 2}) Plain(r.at, {x + s, (low + high) / 2, z}, {e, high - low, e}, WallColor);
-                }
-            }
-        }
     };
 
-    Hall::Hall(const std::vector<Core::RunPlayer>& players, const Sides* sides, const UnityEngine::Color (&colors)[2], IReadonlyBeatmapData* map, float speed, float distance, const Around* around) : it(std::make_unique<Things>()) {
+    Hall::Hall(const std::vector<Core::RunPlayer>& players, const Sides* sides, const UnityEngine::Color (&colors)[2], float speed, float distance, const Around* around) : it(std::make_unique<Things>()) {
         it->speed = speed;
         it->distance = distance;
         if (around) {
@@ -559,7 +526,6 @@ namespace OneFifteen {
             if (!it->plain) throw std::runtime_error("the game has nothing to draw with");
             it->Models();
         }
-        if (map) Safely("The map's walls", [&] { it->Walls(map); });
         auto n = std::min<int>(static_cast<int>(players.size()), Lane::Most);
         if (around) {
             auto over = it->SignAt();

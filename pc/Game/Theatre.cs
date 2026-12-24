@@ -110,9 +110,8 @@ namespace OneFifteen
             pointer.gameObject.SetActive(true);
 
             var colors = (ColorScheme)Get((ColorManager)Get(Resources.FindObjectsOfTypeAll<NoteCutCoreEffectsSpawner>().First(x => x.gameObject.scene.IsValid()), "_colorManager"), "_colorScheme");
-            var data = (IReadonlyBeatmapData)Get(spawner, "_beatmapData");
             var distance = ((IVariableMovementDataProvider)Get(spawner, "_variableMovementDataProvider")).jumpDistance;
-            hall = Hall.Make(players, sides, new[] { colors.saberAColor, colors.saberBColor }, data, speed, distance, Frame, time);
+            hall = Hall.Make(players, sides, new[] { colors.saberAColor, colors.saberBColor }, speed, distance, Frame, time);
 
             board = FloatingScreen.CreateFloatingScreen(new Vector2(160, 48), false, Vector3.zero, Quaternion.identity);
             board.transform.localScale *= 0.42f;

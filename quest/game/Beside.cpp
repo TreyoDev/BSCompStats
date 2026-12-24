@@ -20,7 +20,7 @@ namespace OneFifteen {
             around.places.push_back(static_cast<float>(s.at) * Core::Lane::Apart);
         }
         const UnityEngine::Color both[] = {colors[0], colors[1]};
-        n->hall = std::make_unique<Hall>(players, sides ? &*sides : nullptr, both, nullptr, speed, distance, &around);
+        n->hall = std::make_unique<Hall>(players, sides ? &*sides : nullptr, both, speed, distance, &around);
         Safely("How fast this headset draws", [&] { n->hz = GlobalNamespace::OVRPlugin::get_systemDisplayFrequency(); });
         n->others = std::make_unique<Core::Beside>(what, std::move(spots), run.id, sides ? std::pair(match.teams[0].id, match.teams[1].id) : std::pair<Text, Text>(), server, key, match.id);
         return n;

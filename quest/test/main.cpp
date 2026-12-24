@@ -547,6 +547,7 @@ static void TestFull() {
     b = Lane::Full(n, 10.5, jump, speed, 0);
     Yes("missed: on past them", b && b->z < -4); Yes("and gone", !Lane::Full(n, 10.7, jump, speed, 0));
     n.direction = 8; Yes("any direction", Lane::Full(n, 9.5, jump, speed, 0)->what == Block::Dot);
+    n.lane = 1700; Is("far out in the map: at the edge of its own lane", Lane::Full(n, 9.5, jump, speed, 0)->x, .9); n.lane = -9; Is("and on the other side", Lane::Full(n, 9.5, jump, speed, 0)->x, -.9); n.lane = 2;
     n.gameplay = 3; Yes("a link", Lane::Full(n, 9.5, jump, speed, 0)->what == Block::Link);
     n.color = -1; Yes("a bomb", Lane::Full(n, 9.5, jump, speed, 0)->what == Block::Bomb);
 }

@@ -92,7 +92,6 @@ namespace OneFifteen
         Material trail, plain;
         Mesh box;
         NoteCutParticlesEffect sparks;
-        ObstacleData[] walls = new ObstacleData[0];
         Row[] rows = new Row[0];
         Side[] sides;
         FloatingScreen banner;
@@ -111,18 +110,18 @@ namespace OneFifteen
         public int Inside = -1;
         public int Count => rows.Length;
 
+        /// <summary>The map's walls are in nobody's lane: a wide one would stand in the next.</summary>
         /// <param name="colors">The map's own, left and right.</param>
         /// <param name="places">Where each lane is, from left to right. Null: side by side around the middle.</param>
         /// <param name="own">Which of them is the player's own, when they play: then the signs are far away, over what comes at them.</param>
         /// <param name="bare">Only the signs: no lanes, and nobody in them.</param>
-        public static Hall Make(Watched[] players, Side[] sides, Color[] colors, IReadonlyBeatmapData map, float speed, float distance, Func<double> clock, Func<Watched, double> time, float[] places = null, int own = -1, bool bare = false)
+        public static Hall Make(Watched[] players, Side[] sides, Color[] colors, float speed, float distance, Func<double> clock, Func<Watched, double> time, float[] places = null, int own = -1, bool bare = false)
         {
             var h = new GameObject("One Fifteen hall").AddComponent<Hall>();
             h.clock = clock; h.time = time; h.speed = speed; h.distance = distance; h.own = own; h.sides = sides; h.bare = bare;
             if (!bare) h.Models();
             // (they are the game's own, and in a song of the player's own they are for their cuts)
             if (own >= 0) h.sparks = null;
-            if (!bare) h.walls = map.GetBeatmapDataItems<ObstacleData>(0).ToArray();
             var n = Math.Min(players.Length, Lane.Most);
             h.rows = players.Take(n).Select((p, i) =>
             {
@@ -326,7 +325,7 @@ namespace OneFifteen
             }
         }
 
-        static readonly Color Floor = new Color(0.03f, 0.03f, 0.04f), Skin = new Color(0.75f, 0.75f, 0.78f), Glass = new Color(0.05f, 0.05f, 0.06f), WallColor = new Color(0.42f, 0.07f, 0.1f);
+        static readonly Color Floor = new Color(0.03f, 0.03f, 0.04f), Skin = new Color(0.75f, 0.75f, 0.78f), Glass = new Color(0.05f, 0.05f, 0.06f);
 
         void Draw(Row r, double t, bool inside)
         {
@@ -338,7 +337,6 @@ namespace OneFifteen
             if (double.IsNaN(t)) return;
             if (r.start == null) { r.start = r.who.Line.Start; if (r.start == null) return; Dress(r); }
             var jump = r.start.jumpDistance >= 2 && r.start.jumpDistance <= 100 ? r.start.jumpDistance : distance;
-            Walls(r, at, t, jump);
             Blocks(r, at, t, jump);
 
             var f = default(Frame);
@@ -403,27 +401,6 @@ namespace OneFifteen
             if (normal == Vector3.zero) normal = Vector3.right;
             if (way == Vector3.zero) way = Vector3.down;
             sparks.SpawnParticles(r.at.MultiplyPoint3x4(point), normal, way.normalized, Mathf.Clamp(n.speed, 2, 40), Vector3.back * speed, n.end == Note.Good ? r.colors[n.color == 1 ? 1 : 0] : Color.gray, 50, 15, 1);
-        }
-
-        void Walls(Row r, in Matrix4x4 lane, double t, float jump)
-        {
-            var half = jump / 2;
-            foreach (var w in walls)
-            {
-                if (w.time > t + half / speed) break;
-                if (w.time + w.duration < t - 0.5) continue;
-                float a = (float)(w.time - t) * speed + 0.65f, b = Mathf.Min((float)(w.time + w.duration - t) * speed + 0.65f, half);
-                a = Mathf.Max(a, -1);
-                if (b <= a) continue;
-                float x = (w.lineIndex - 2 + w.width / 2f) * Lane.Line, low = (int)w.lineLayer * Lane.Line + 0.1f, high = Mathf.Min(3.1f, low + w.height * Lane.Line), wide = w.width * Lane.Line - 0.02f;
-                const float e = 0.018f;
-                foreach (var y in new[] { low, high }) foreach (var s in new[] { -wide / 2, wide / 2 }) Plain(lane, new Vector3(x + s, y, (a + b) / 2), new Vector3(e, e, b - a), WallColor);
-                foreach (var z in new[] { a, b })
-                {
-                    foreach (var y in new[] { low, high }) Plain(lane, new Vector3(x, y, z), new Vector3(wide, e, e), WallColor);
-                    foreach (var s in new[] { -wide / 2, wide / 2 }) Plain(lane, new Vector3(x + s, (low + high) / 2, z), new Vector3(e, high - low, e), WallColor);
-                }
-            }
         }
     }
 }
