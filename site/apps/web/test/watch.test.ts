@@ -5,7 +5,6 @@ import { dirname } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { PrismaClient } from '@prisma/client';
 import { replayPath } from '@bscs/core/match';
-import { sampleBsor } from '../../worker/src/replays/samples.js';
 
 const BASE = process.env.TEST_APP_URL ?? 'http://127.0.0.1:3110';
 const F = JSON.parse(readFileSync(process.env.FIXTURE_FILE ?? 'apps/web/test/.fixture.json', 'utf8'));
@@ -28,10 +27,10 @@ beforeAll(async () => {
   played = (await prisma.matchMap.create({ data: { matchId, poolMapId: pm.id, order: 1 } })).id;
   for (const team of teams) for (const { player } of team.members) {
     await prisma.matchMapAttempt.create({ data: { matchMapId: played, teamId: team.id, playerId: player.id, score: 500, accuracy: 0.9, source: 'AUTO' } });
-    const id = randomUUID(), bytes = Buffer.from(sampleBsor({ playerId: player.id, hash: 'c0'.repeat(20), score: 500, recordedAt: Date.now() })), path = replayPath(process.env.REPLAY_DIR!, id, 'BL');
+    const id = randomUUID(), bytes = readFileSync('packages/mod/protocol/examples/replay.bsor'), path = replayPath(process.env.REPLAY_DIR!, id, 'BL');
     mkdirSync(dirname(path), { recursive: true });
     writeFileSync(path, bytes);
-    await prisma.replayFile.create({ data: { id, tournamentId, matchMapId: played, playerId: player.id, attempt: 1, source: 'BL', endType: 'CLEAR', score: 500, sha256: createHash('sha256').update(bytes).digest('hex'), bytes: bytes.length, recordedAt: new Date(), tournamentName: 'x', mapName: 'x', playerName: player.name } });
+    await prisma.replayFile.create({ data: { id, tournamentId, matchMapId: played, playerId: player.id, attempt: 1, source: 'BL', endType: 'CLEAR', score: 500, sha256: createHash('sha256').update(id).digest('hex'), bytes: bytes.length, recordedAt: new Date(), tournamentName: 'x', mapName: 'x', playerName: player.name } });
   }
 });
 afterAll(async () => {
@@ -48,6 +47,17 @@ describe('the replay page', () => {
     expect(status).toBe(200);
     expect(html).toContain('How it went');
     expect(html).toContain('500');
+  });
+
+  it('says who leads in match points where the match goes by them', async () => {
+    const words = 'Match points for the accuracy so far';
+    expect((await get(`${at}/watch`)).html).not.toContain(words);
+    await prisma.match.update({ where: { id: matchId }, data: { scoring: 'MATCH_POINTS' } });
+    const { status, html } = await get(`${at}/watch`);
+    await prisma.match.update({ where: { id: matchId }, data: { scoring: 'ACCURACY' } });
+    expect(status).toBe(200);
+    expect(html).toContain(words);
+    expect(html).toContain(' pts</span>');
   });
 
   it('is not offered where there is nothing to watch, and says so', async () => {

@@ -259,15 +259,15 @@ namespace OneFifteen
             r.points.text = p.waiting || p.score == 0 ? "" : Standing.Points(p.score);
         }
 
-        public void Lead(IReadOnlyList<WatchPlayer> all)
+        public void Lead(IReadOnlyList<WatchPlayer> all, Deciding way)
         {
             if (lead == null) return;
-            var by = Standing.Lead(all, sides[0].Team.id, sides[1].Team.id);
+            var by = Standing.Lead(all, sides[0].Team.id, sides[1].Team.id, way);
             if (by == led) return;
             led = by;
             var side = by == null || by == 0 ? null : sides[by > 0 ? 0 : 1];
             lead.color = side?.Name ?? Look.Muted;
-            lead.text = by == null ? "" : by == 0 ? "Level" : Words.Clean(side.Team.name, x => BeatSaberUI.MainTextFont.HasCharacter(x, true, true)) + "  +" + Standing.Points(Math.Abs(by.Value));
+            lead.text = by == null ? "" : by == 0 ? "Level" : Words.Clean(side.Team.name, x => BeatSaberUI.MainTextFont.HasCharacter(x, true, true)) + "  +" + Standing.Ahead(by.Value, way);
         }
 
         public Watched Who(int i) => rows[i].who;

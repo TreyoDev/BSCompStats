@@ -3,6 +3,7 @@
 #include <memory>
 #include <optional>
 
+#include "../core/Beside.hpp"
 #include "../core/HallNow.hpp"
 #include "../core/Timeline.hpp"
 #include "../look/Look.hpp"
@@ -19,9 +20,9 @@ namespace OneFifteen {
         /// it. The signs are far away then, over what comes at them.
         struct Around { std::vector<float> places; int own; /* only the signs: closer together, in the middle, no lanes and nobody in them */ bool bare; };
 
-        /// `colors`: the map's own, left and right. The map's walls are in nobody's lane: a wide one would stand in the next. Throws when the game has not what it takes. `around`: for a song of the player's
+        /// `colors`: the map's own, left and right. `by`: what the map is decided on. The map's walls are in nobody's lane: a wide one would stand in the next. Throws when the game has not what it takes. `around`: for a song of the player's
         /// own. Then nothing is made any more once each thing has been drawn, and it is drawn with Fresh, Lane and Drawn, in as few pieces as possible.
-        Hall(const std::vector<Core::RunPlayer>& players, const Sides* sides, const UnityEngine::Color (&colors)[2], float speed, float distance, const Around* around = nullptr);
+        Hall(const std::vector<Core::RunPlayer>& players, const Sides* sides, const Core::Deciding& by, const UnityEngine::Color (&colors)[2], float speed, float distance, const Around* around = nullptr);
         /// All of it, now.
         ~Hall();
         Hall(const Hall&) = delete;
@@ -34,7 +35,7 @@ namespace OneFifteen {
 
         /// How one stands. `rank` 0: not known.
         void Say(int i, int rank, const Core::WatchPlayer& p);
-        /// By how much the first team is ahead. None: not known.
+        /// By how much the first team is ahead, as Standing::Lead has it. None: not known.
         void Lead(std::optional<int> by);
         /// The names look to the viewer, who only ever turns around upright.
         void Face(float turn);

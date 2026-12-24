@@ -1,3 +1,6 @@
+import { mapScale, pointsForRaw, rawCurve } from './points.js';
+import type { Scoring } from './scoring.js';
+
 /** Watching a whole map back: every player's run at one moment of the song, and what happened between the two teams. */
 
 /** A run's events, small enough to send to a page: [song seconds, what, hand, score, most possible, combo, mistakes]. */
@@ -44,18 +47,69 @@ function together(runs: ReadonlyArray<readonly WatchEvent[]>, t: number): Array<
   });
 }
 
-/** Points the first team is ahead by (behind: below zero), every `step` seconds. */
-export function leadOverTime(a: ReadonlyArray<readonly WatchEvent[]>, b: ReadonlyArray<readonly WatchEvent[]>, duration: number, step = 0.5): Array<[t: number, lead: number]> {
+/** A run as it is watched. `failedAt`: when No Fail was needed, in seconds; null when it was not. */
+export interface WatchRun {
+  events: readonly WatchEvent[];
+  failedAt: number | null;
+}
+/** What a map is decided on: the match's scoring, and the map's perfect accuracy where one is known. */
+export interface Deciding {
+  scoring: Pick<Scoring, 'mode' | 'curve' | 'doubleFails'>;
+  perfectAcc: number | null;
+}
+
+export interface TeamStanding {
+  /** Added up, a failed run halved unless fails count double. */
+  score: number;
+  /** Average so far. */
+  accuracy: number;
+  /** Match points for the accuracy so far, averaged over the team. Null where the map is decided on accuracy. */
+  points: number | null;
+}
+
+/**
+ * How both teams stand at `t`, by what decides the map: under match points each player's accuracy goes through the curve
+ * before it is averaged, so the team with fewer points of score can be the one ahead. A map without a perfect accuracy is
+ * scaled as though 100% were perfect.
+ */
+export function teamsAt(teams: readonly [readonly WatchRun[], readonly WatchRun[]], t: number, by: Deciding): [TeamStanding, TeamStanding] {
+  const runs = [...teams[0], ...teams[1]];
+  const events = runs.map((r) => r.events);
+  const at = scoresTogether(events, t), most = mostTogether(events, t);
+  const counted = runs.map((r, i) => (r.failedAt != null && t >= r.failedAt && !by.scoring.doubleFails ? at[i]! / 2 : at[i]!));
+  const team = (from: number, n: number): TeamStanding => {
+    const own = counted.slice(from, from + n);
+    const accs = own.map((v) => (most ? v / most : 1));
+    const mean = (v: number[]) => (n ? v.reduce((a, b) => a + b, 0) / n : 0);
+    const { curve } = by.scoring;
+    return {
+      score: Math.round(own.reduce((a, b) => a + b, 0)),
+      accuracy: mean(accs),
+      points: by.scoring.mode === 'MATCH_POINTS' ? pointsForRaw(mean(accs.map((a) => rawCurve(a, curve))), mapScale(by.perfectAcc || 1, curve), curve) : null,
+    };
+  };
+  return [team(0, teams[0].length), team(teams[0].length, teams[1].length)];
+}
+
+/**
+ * How far the first team is ahead (behind: below zero), every `step` seconds, in what decides the map. Match points are
+ * for the accuracy so far, which swings wildly over the first few notes, so they count by how much of the map has been
+ * played, as scores do by themselves. Who is ahead is the same either way, and the end is the result.
+ */
+export function leadOverTime(teams: readonly [readonly WatchRun[], readonly WatchRun[]], duration: number, by: Deciding, step = 0.5): Array<[t: number, lead: number]> {
+  const events = [...teams[0], ...teams[1]].map((r) => r.events);
+  const whole = Math.max(1, ...events.map((e) => e.at(-1)?.[4] ?? 0));
   return Array.from({ length: Math.floor(duration / step) + 1 }, (_, i) => {
-    const lead = scoresTogether([...a, ...b], i * step).reduce((n, v, k) => n + (k < a.length ? v : -v), 0);
-    return [i * step, lead];
+    const t = i * step;
+    const [a, b] = teamsAt(teams, t, by);
+    return [t, a.points != null && b.points != null ? (a.points - b.points) * (mostTogether(events, t) / whole) : a.score - b.score];
   });
 }
 
 export interface Swing {
   from: number;
   to: number;
-  /** Points the first team gained on the second; below zero, the second on the first. */
+  /** What the first team gained on the second, as the lead is counted; below zero, the second on the first. */
   gain: number;
 }
 

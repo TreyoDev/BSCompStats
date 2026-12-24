@@ -1101,7 +1101,7 @@ static void TestFrames() {
 static void TestBeside() {
     auto P = [](const char* team, int score, bool failed = false, bool waiting = false) { WatchPlayer p; p.teamId = team; p.score = score; p.failed = failed; p.waiting = waiting; return p; };
     using All = std::vector<WatchPlayer>;
-    auto ranks = [](const All& all) { string s; for (size_t i = 0; i < all.size(); i++) s += (i ? " " : "") + std::to_string(Standing::Rank(all, i)); return s; };
+    auto ranks = [](const All& all) { string s; for (size_t i = 0; i < all.size(); i++) s += (i ? " " : "") + std::to_string(Standing::Rank(all, i, {})); return s; };
     Yes("by score", ranks({P("a", 10), P("a", 30), P("b", 20), P("b", 5)}) == "3 1 2 4");
     Yes("the same score is the same place", ranks({P("a", 10), P("b", 10), P("b", 5)}) == "1 1 3");
     Yes("who is not known has none and takes none", ranks({P("a", 10), P("b", 90, false, true), P("b", 5)}) == "1 0 2");
@@ -1109,9 +1109,30 @@ static void TestBeside() {
     Yes("No Fail halves it", ranks({P("a", 100, true), P("b", 60)}) == "2 1");
     Yes("nobody is first before anybody has hit anything", ranks({P("a", 0), P("b", 0)}) == "0 0" && ranks({P("a", 0), P("b", 5)}) == "2 1");
     Yes("in words", Standing::Place(0).empty() && Standing::Place(1) == "1st" && Standing::Place(2) == "2nd" && Standing::Place(3) == "3rd" && Standing::Place(4) == "4th");
-    auto lead = [](const All& all) { return Standing::Lead(all, "a", "b"); };
+    auto lead = [](const All& all) { return Standing::Lead(all, "a", "b", {}); };
     Yes("ahead, and level", lead({P("a", 10), P("a", 30), P("b", 20), P("b", 5)}) == 15 && lead({P("a", 10), P("b", 10)}) == 0);
     Yes("behind, not known, nobody there", lead({P("a", 10), P("b", 25)}) == -15 && !lead({P("a", 10), P("b", 25, false, true)}) && !lead({P("a", 10)}));
+    // the numbers of a real match, whose fails count in full: "Count down 321". By score with fails halved the first team would be 551,968 ahead, and it lost
+    auto real = [](const char* mode, bool full, std::optional<double> perfect, double padding = 0.03) {
+        Match m;
+        m.scoring = Scoring{mode, full, padding, 80, 10};
+        for (auto id : {"m", "other"}) { auto& x = m.maps.emplace_back(); x.id = id; x.perfectAcc = x.id == "m" ? perfect : 0.5; }
+        return Deciding(m, "m");
+    };
+    auto R = [&](const char* team, int score, double accuracy, bool failed = false) { auto p = P(team, score, failed); p.accuracy = accuracy; return p; };
+    auto leads = [](const All& all, const Deciding& by) { auto n = *Standing::Lead(all, "a", "b", by); return std::to_string(n) + " " + Standing::Ahead(n, by); };
+    All map{R("a", 912784, 0.6522518, true), R("a", 1315894, 0.9403038), R("b", 1184460, 0.8463844, true), R("b", 1256176, 0.8976308, true)};
+    Yes("an older server: scores, fails halved", leads(map, Deciding(Match(), "m")) == "551968 551,968");
+    Yes("fails in full", leads(map, real("ACCURACY", true, {})) == "-211958 211,958");
+    Yes("match points: " + leads(map, real("MATCH_POINTS", true, 0.9741418)), leads(map, real("MATCH_POINTS", true, 0.9741418)) == "-60 0.60 pts");
+    Yes("without a perfect accuracy the same leads; with fails halved the other", *Standing::Lead(map, "a", "b", real("MATCH_POINTS", true, {})) < 0 && *Standing::Lead(map, "a", "b", real("MATCH_POINTS", false, 0.9741418)) > 0);
+    string places;
+    for (size_t i = 0; i < map.size(); i++) places += std::to_string(Standing::Rank(map, i, real("MATCH_POINTS", true, {})));
+    Yes("places with fails in full", places == "4132");
+    All top{R("a", 930, 0.93), R("a", 930, 0.93), R("b", 990, 0.99), R("b", 865, 0.865)};
+    Yes("more score and still behind", leads(top, {}) == "5 5" && leads(top, real("MATCH_POINTS", true, 0.98)) == "-55 0.55 pts");
+    Yes("level only when level", leads({R("a", 9, 0.9), R("b", 9, 0.9)}, real("MATCH_POINTS", true, 0.98)) == "0 0.00 pts" && leads({R("a", 9, 0.90001), R("b", 9, 0.9)}, real("MATCH_POINTS", true, 0.98)) == "1 0.01 pts");
+    Yes("a curve that is none: by score", !real("MATCH_POINTS", true, 0.98, 0).points && !real("MATCH_POINTS", true, 0.98, NAN).points && !real("SOMETHING", true, 0.98).points);
     Yes("points", Standing::Points(1234567) == "1,234,567" && Standing::Points(0) == "0" && Standing::Points(999) == "999" && Standing::Points(1000) == "1,000" && Standing::Points(INT32_MAX) == "2,147,483,647");
 
     auto spots = [](const char* you, std::vector<const char*> run) {

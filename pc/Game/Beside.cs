@@ -19,6 +19,7 @@ namespace OneFifteen
         readonly Watch watch;
         readonly Hall hall;
         readonly Side[] sides;
+        readonly Deciding by;
         readonly Beside.Spot[] spots;
         readonly WatchPlayer[] then;
         readonly Core.Beside.Past past = new Core.Beside.Past();
@@ -40,12 +41,13 @@ namespace OneFifteen
         public static Neighbours Make(Run run, Match match, string you, Uri server, Func<string> key, ColorScheme colors, float speed, float distance)
         {
             var spots = Core.Beside.Spots(run.players, you);
-            return match == null || spots.Length < 2 ? null : new Neighbours(spots, match, you, server, key, colors, speed, distance);
+            return match == null || spots.Length < 2 ? null : new Neighbours(spots, match, Deciding.Of(match, run.mapId), server, key, colors, speed, distance);
         }
 
-        Neighbours(Core.Beside.Spot[] spots, Match match, string you, Uri server, Func<string> key, ColorScheme colors, float speed, float distance)
+        Neighbours(Core.Beside.Spot[] spots, Match match, Deciding by, Uri server, Func<string> key, ColorScheme colors, float speed, float distance)
         {
             this.spots = spots;
+            this.by = by;
             me = Array.FindIndex(spots, s => s.at == 0);
             sides = match.teams.Count == 2 ? Side.Of(match) : null;
             then = spots.Select(s => new WatchPlayer { id = s.who.id, name = s.who.name, teamId = s.who.teamId, waiting = true }).ToArray();
@@ -147,8 +149,8 @@ namespace OneFifteen
         void Said()
         {
             // the player's own too as they were then, or the places would look wrong: what they have now the game itself says
-            for (var i = 0; i < then.Length; i++) hall.Say(i, Standing.Rank(then, i), then[i]);
-            hall.Lead(then);
+            for (var i = 0; i < then.Length; i++) hall.Say(i, Standing.Rank(then, i, by), then[i]);
+            hall.Lead(then, by);
         }
     }
 }

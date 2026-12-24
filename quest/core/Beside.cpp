@@ -9,29 +9,51 @@
 namespace OneFifteen::Core {
     // ------------------------------------------------------------ who is where
 
-    int Standing::Rank(std::span<const WatchPlayer> all, size_t i) {
+    Deciding::Deciding(const Match& match, const Text& mapId) {
+        if (!match.scoring) return;
+        auto& s = *match.scoring;
+        doubleFails = s.doubleFails;
+        if (s.mode != "MATCH_POINTS" || !(s.padding > 0) || !(s.slope >= 0) || !(s.perfectPoints > 0)) return;
+        padding = s.padding;
+        slope = s.slope;
+        none = Curve(0);
+        // without a perfect accuracy 100% is taken for it: who leads is the same
+        auto perfect = 1.0;
+        for (auto& m : match.maps) if (m.id == mapId && m.perfectAcc && *m.perfectAcc > 0 && *m.perfectAcc <= 1) perfect = *m.perfectAcc;
+        scale = s.perfectPoints / (Curve(perfect) - none);
+        points = true;
+    }
+
+    int Standing::Rank(std::span<const WatchPlayer> all, size_t i, const Deciding& by) {
         if (all[i].waiting) return 0;
-        int rank = 1, others = 0, most = Score(all[i]);
+        int rank = 1, others = 0, most = Score(all[i], by);
         for (size_t k = 0; k < all.size(); k++) {
             if (k == i || all[k].waiting) continue;
             others++;
-            most = std::max(most, Score(all[k]));
-            if (Score(all[k]) > Score(all[i])) rank++;
+            most = std::max(most, Score(all[k], by));
+            if (Score(all[k], by) > Score(all[i], by)) rank++;
         }
         return others && most ? rank : 0;
     }
 
     Text Standing::Place(int rank) { return rank <= 0 ? "" : rank == 1 ? "1st" : rank == 2 ? "2nd" : rank == 3 ? "3rd" : std::to_string(rank) + "th"; }
 
-    std::optional<int> Standing::Lead(std::span<const WatchPlayer> all, const Text& first, const Text& second) {
-        int a = 0, b = 0, ofA = 0, ofB = 0;
+    std::optional<int> Standing::Lead(std::span<const WatchPlayer> all, const Text& first, const Text& second, const Deciding& by) {
+        double a = 0, b = 0;
+        int ofA = 0, ofB = 0;
         for (auto& p : all) {
             if (p.teamId != first && p.teamId != second) continue;
             if (p.waiting) return {};
-            if (p.teamId == first) { a += Score(p); ofA++; }
-            else { b += Score(p); ofB++; }
+            auto worth = by.points ? by.Worth(p.failed && !by.doubleFails ? p.accuracy / 2 : p.accuracy) : Score(p, by);
+            if (p.teamId == first) { a += worth; ofA++; }
+            else { b += worth; ofB++; }
         }
-        return ofA && ofB ? std::optional(a - b) : std::nullopt;
+        if (!ofA || !ofB) return {};
+        if (!by.points) return static_cast<int>(a - b);
+        auto ahead = (a / ofA - b / ofB) * 100;
+        if (std::abs(ahead) < 1e-6) return 0;
+        auto n = static_cast<int>(std::clamp(std::round(std::abs(ahead)), 1.0, 1e9));
+        return ahead < 0 ? -n : n;
     }
 
     Text Standing::Points(int n) {
@@ -42,6 +64,13 @@ namespace OneFifteen::Core {
             *--at = static_cast<char>('0' + rest % 10);
         }
         return {at, s + sizeof s};
+    }
+
+    Text Standing::Ahead(int lead, const Deciding& by) {
+        auto n = std::abs(lead);
+        if (!by.points) return Points(n);
+        char end[] = {'.', static_cast<char>('0' + n / 10 % 10), static_cast<char>('0' + n % 10), ' ', 'p', 't', 's'};
+        return Points(n / 100).append(end, sizeof end);
     }
 
     // ------------------------------------------------------------ the headset
@@ -147,8 +176,8 @@ namespace OneFifteen::Core {
     /// Minutes of three players. What was shown is not looked at again.
     static constexpr size_t Room = 4 << 20;
 
-    Beside::Beside(Shown what, std::vector<Spot> s, Text run, std::pair<Text, Text> teams, const Text& server, const Text& key, const Text& matchId, std::vector<int> waits)
-        : scores(what == Shown::Scores), spots(std::move(s)), run(std::move(run)), teams(std::move(teams)), rehearsal(Rehearsal()), newest(spots.size(), NAN), playing(spots.size()) {
+    Beside::Beside(Shown what, std::vector<Spot> s, Text run, std::pair<Text, Text> teams, const Deciding& by, const Text& server, const Text& key, const Text& matchId, std::vector<int> waits)
+        : scores(what == Shown::Scores), spots(std::move(s)), run(std::move(run)), teams(std::move(teams)), by(by), rehearsal(Rehearsal()), newest(spots.size(), NAN), playing(spots.size()) {
         for (size_t i = 0; i < spots.size(); i++) {
             auto& w = then.emplace_back();
             w.id = spots[i].who.id;
@@ -182,8 +211,8 @@ namespace OneFifteen::Core {
     }
 
     void Beside::Say(size_t i, IBeside& to) {
-        if (i < then.size()) to.Say(i, Standing::Rank(then, i), then[i]);
-        else to.Lead(Standing::Lead(then, teams.first, teams.second));
+        if (i < then.size()) to.Say(i, Standing::Rank(then, i, by), then[i]);
+        else to.Lead(Standing::Lead(then, teams.first, teams.second, by));
     }
 
     void Beside::Rehearse(IBeside& to) {

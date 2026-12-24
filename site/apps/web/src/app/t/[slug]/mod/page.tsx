@@ -11,7 +11,9 @@ import { getActorOrAnonymous } from '@/server/session';
 
 export const dynamic = 'force-dynamic';
 
-export const metadata: Metadata = { title: 'Mod' };
+const title = 'Download the One Fifteen mod';
+const description = 'For Beat Saber 1.40.8, on PC and Quest. Install it, then link your game with the code it shows.';
+export const metadata: Metadata = { title: 'Mod', description, openGraph: { title, description } };
 
 /**
  * Made to be sent to a player: the download, and the box for the game's code, for anyone and before anything else. Under that, for

@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { preconnect } from 'react-dom';
-import { biggestSwings, leadChanges, leadOverTime, mostTogether, scoresTogether, standingAt, type WatchEvent } from '@bscs/core/match';
+import { biggestSwings, leadChanges, leadOverTime, standingAt, teamsAt, type Scoring, type WatchEvent } from '@bscs/core/match';
 import type { ViewerFrame } from '@/server/watch';
 import { Avatar, Panel, noteStyle, num } from './ui';
 
@@ -14,7 +14,7 @@ export interface WatchPlayer {
   viewer: ViewerFrame | null;
   final: { score: number; accuracy: number; failed: boolean; misses: number | null };
   /** The run note by note; null where it could not be read. */
-  run: { events: WatchEvent[]; misses: number; badCuts: number; bombs: number; walls: number; maxCombo: number; left: number | null; right: number | null } | null;
+  run: { events: WatchEvent[]; /** Seconds; null when they did not fail. */ failedAt: number | null; misses: number; badCuts: number; bombs: number; walls: number; maxCombo: number; left: number | null; right: number | null } | null;
 }
 export interface WatchTeam {
   id: string;
@@ -40,13 +40,16 @@ const mapFile = (hash: string) => `https://r2cdn.beatsaver.com/${hash.toLowerCas
  * Every player's replay of one map at once, on one clock, with the score as it stood. All of it runs in the visitor's
  * own browser: whoever else is watching is somewhere else in the song.
  */
-export function WatchRoom({ shown, mapHash, next, teams, duration, from, share }: {
+export function WatchRoom({ shown, mapHash, next, teams, scoring, perfectAcc, duration, from, share }: {
   /** Which map and run this is. */
   shown: string;
   mapHash: string;
   /** The map after this one, and its replays. */
   next: { mapHash: string; viewers: Array<ViewerFrame | null> } | null;
   teams: [WatchTeam, WatchTeam];
+  /** What the map is decided on. */
+  scoring: Scoring;
+  perfectAcc: number | null;
   duration: number;
   from: number;
   share: string;
@@ -371,16 +374,22 @@ export function WatchRoom({ shown, mapHash, next, teams, duration, from, share }
 
   // the lead means something only with everyone's notes
   const complete = teams.every((team) => team.players.length > 0 && team.players.every((p) => p.run)) && teams[0].players.length === teams[1].players.length;
-  const lead = useMemo(() => (complete ? leadOverTime(teams[0].players.map((p) => p.run!.events), teams[1].players.map((p) => p.run!.events), length) : null), [complete, teams, length]);
-  const most = Math.max(...teams.map((team) => team.players.reduce((n, p) => n + (p.run?.events.at(-1)?.[3] ?? 0), 0)));
+  const sides = useMemo(() => {
+    const [a, b] = teams.map((team) => team.players.flatMap((p) => (p.run ? [p.run] : [])));
+    return [a!, b!] as const;
+  }, [teams]);
+  const by = useMemo(() => ({ scoring, perfectAcc }), [scoring, perfectAcc]);
+  const lead = useMemo(() => (complete ? leadOverTime(sides, length, by) : null), [complete, sides, length, by]);
+  const inPoints = scoring.mode === 'MATCH_POINTS';
+  const most = inPoints ? scoring.curve.perfectPoints : Math.max(...sides.map((side) => side.reduce((n, r) => n + (r.events.at(-1)?.[3] ?? 0), 0)));
   const swings = useMemo(() => (lead ? biggestSwings(lead, { least: most / 400 }) : []), [lead, most]);
   const changes = useMemo(() => (lead ? leadChanges(lead) : 0), [lead]);
-  const runs = players.map((p) => p.run?.events ?? []);
-  const level = scoresTogether(runs, t);
-  // a team's average accuracy: its points out of what its players could have by now
-  const could = mostTogether(runs, t) * teams[0].players.length;
-  const totals = teams.map((_, side) => players.reduce((n, p, i) => n + (p.side === side ? level[i]! : 0), 0));
-  const ahead = totals[0]! - totals[1]!;
+  const level = teamsAt(sides, t, by);
+  const ahead = inPoints ? level[0].points! - level[1].points! : level[0].score - level[1].score;
+  /** A lead or a gain, in what the map is decided on. One too small for two decimals is still one. */
+  const much = (v: number) => (inPoints ? `${Math.max(0.01, Math.abs(v)).toFixed(2)} pts` : num(Math.abs(v)));
+  // of the team that leads: in match points it can be the one with the lower average
+  const closer = (level[0].accuracy - level[1].accuracy) * Math.sign(ahead);
 
   // Where each picture goes. Moving a frame in the page would load it again, so only its place in the grid changes.
   const others = players.filter((p) => p.key !== big);
@@ -404,8 +413,8 @@ export function WatchRoom({ shown, mapHash, next, teams, duration, from, share }
               <span className="min-w-0 truncate font-head text-lg sm:text-xl" style={{ color: team.ink }}>{team.name}</span>
               {complete && (
                 <span className={`flex shrink-0 flex-col leading-tight ${side ? 'items-end sm:items-start' : 'items-start sm:items-end'}`}>
-                  <span className="text-lg font-bold sm:text-2xl">{num(totals[side]!)}</span>
-                  <span className="text-xs text-muted sm:text-sm" title="The team's average accuracy so far">{percent(could ? totals[side]! / could : 1)}</span>
+                  <span className="text-lg font-bold sm:text-2xl" title={inPoints ? 'Match points for the accuracy so far' : undefined}>{inPoints ? `${level[side]!.points!.toFixed(2)} pts` : num(level[side]!.score)}</span>
+                  <span className="text-xs text-muted sm:text-sm" title="The team's average accuracy so far">{percent(level[side]!.accuracy)}</span>
                 </span>
               )}
             </div>
@@ -413,8 +422,8 @@ export function WatchRoom({ shown, mapHash, next, teams, duration, from, share }
           <div className="order-2 text-center text-sm">
             {complete && (ahead === 0 ? <span className="text-muted">Level</span> : (
               <span className="inline-block whitespace-nowrap rounded-md px-2 py-1 font-bold" style={noteStyle(teams[ahead > 0 ? 0 : 1].color)}>
-                +{num(Math.abs(ahead))}
-                <span className="block text-xs font-medium" title="Ahead in average accuracy">+{percent(could ? Math.abs(ahead) / could : 0)}</span>
+                +{much(ahead)}
+                <span className="block text-xs font-medium" title={closer < 0 ? 'Behind in average accuracy, ahead in match points' : 'Ahead in average accuracy'}>{closer < 0 ? '-' : '+'}{percent(Math.abs(closer))}</span>
               </span>
             ))}
           </div>
@@ -558,7 +567,7 @@ export function WatchRoom({ shown, mapHash, next, teams, duration, from, share }
                       <button type="button" onClick={() => { go(s.from - 2, time.current.playing || canPlay); stage.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }); }} className="flex w-full items-baseline gap-3 rounded-lg px-2 py-2 text-left hover:bg-raised">
                         <span className="w-10 text-muted">{clock(s.from)}</span>
                         <span className="min-w-0 flex-1">
-                          <span className="font-medium" style={{ color: gained.ink }}>{gained.name}</span> gained {num(Math.abs(s.gain))}
+                          <span className="font-medium" style={{ color: gained.ink }}>{gained.name}</span> gained {much(s.gain)}
                           {slips.length > 0 && <span className="block text-xs text-muted">{slips.map((x) => `${x.name}: ${x.n} ${x.n === 1 ? 'mistake' : 'mistakes'}`).join(', ')}</span>}
                         </span>
                       </button>

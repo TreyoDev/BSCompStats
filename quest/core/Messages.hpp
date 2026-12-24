@@ -29,7 +29,11 @@ namespace OneFifteen::Core {
         std::vector<Text> plays;
         /// Its place in the match, to ask for those plays by.
         MaybeText matchMapId;
+        /// What counts as a perfect score on it, where the match goes by points. None: not known.
+        std::optional<double> perfectAcc;
     };
+    /// What a map is decided on.
+    struct Scoring { Text mode; bool doubleFails = false; double padding = 0, slope = 0, perfectPoints = 0; };
     struct Match : Named {
         Text state;
         MaybeText winnerId;
@@ -37,6 +41,8 @@ namespace OneFifteen::Core {
         std::vector<Team> teams;
         std::optional<Turn> turn;
         std::vector<MatchMap> maps;
+        /// None: an older server.
+        std::optional<Scoring> scoring;
         const Team* TeamOf(const MaybeText& id) const;
         const MatchMap* MapOf(const MaybeText& id) const;
     };

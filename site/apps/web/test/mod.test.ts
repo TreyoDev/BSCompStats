@@ -1,5 +1,5 @@
 /** The mod on the site: who may link which game to whom, and running a map from the match page. The site is real, pressed as a browser would. */
-import { readFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { Redis } from 'ioredis';
 import { replayPath } from '@bscs/core/match';
@@ -487,6 +487,16 @@ describe('the Mod tab, and TA out of sight where the mod is on', () => {
           expect(html.includes('MSU Winter Test Cup')).toBe(on);
           expect(nav((await page(event, cookie)).html).includes(tab)).toBe(on);
         }
+        // what a link to it shows elsewhere: the download, and its own picture
+        const { html } = await page(tab);
+        expect(html).toContain('<meta property="og:title" content="Download the One Fifteen mod"');
+        const picture = /<meta property="og:image" content="([^"]+)"/.exec(html)![1]!.replaceAll('&amp;', '&');
+        expect(new URL(picture).pathname).toMatch(new RegExp(`^${tab}/opengraph-image`));
+        const image = await fetch(BASE + new URL(picture).pathname);
+        expect([image.status, image.headers.get('content-type')]).toEqual([200, 'image/png']);
+        const bytes = Buffer.from(await image.arrayBuffer());
+        expect([bytes.readUInt32BE(16), bytes.readUInt32BE(20)]).toEqual([1200, 630]);
+        if (process.env.PICTURES) writeFileSync(`${process.env.PICTURES}/embed-${on ? 'public' : 'private'}.png`, bytes);
       }
       // one that is not there looks the same as a private one
       const bare = (html: string) => html.replace(/<script[\s\S]*?<\/script>/g, '').replaceAll('no-such-cup', slug).replace(/\?v=\d+/g, '');

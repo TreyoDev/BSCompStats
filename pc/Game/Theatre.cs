@@ -30,6 +30,7 @@ namespace OneFifteen
         Action gone;
         Watched[] players;
         Side[] sides;
+        Deciding by;
         float speed;
         Hall hall;
         Desk desk;
@@ -47,13 +48,13 @@ namespace OneFifteen
         public Seen View { get; private set; } = Seen.All;
         public int Who { get; private set; }
 
-        public static Theatre Enter(BeatmapLevel level, BeatmapKey key, Watched[] players, Side[] sides, Func<Moment> clock, Func<Watched, double> time, Action gone)
+        public static Theatre Enter(BeatmapLevel level, BeatmapKey key, Watched[] players, Side[] sides, Deciding by, Func<Moment> clock, Func<Watched, double> time, Action gone)
         {
             if (on != null) throw new InvalidOperationException("already in a map");
             var o = new GameObject("One Fifteen theatre");
             DontDestroyOnLoad(o);
             var t = on = o.AddComponent<Theatre>();
-            t.players = players; t.sides = sides; t.clock = clock; t.time = time; t.gone = gone;
+            t.players = players; t.sides = sides; t.by = by; t.clock = clock; t.time = time; t.gone = gone;
             t.now.live = clock != null; t.now.song = level.songName;
             t.now.players = players.Take(HallNow.Most).Select(p => new WatchPlayer { id = p.Who.id, name = p.Who.name, teamId = p.Who.teamId, waiting = true }).ToList();
             t.speed = level.GetDifficultyBeatmapData(key.beatmapCharacteristic, key.difficulty)?.noteJumpMovementSpeed ?? 0;
@@ -196,8 +197,8 @@ namespace OneFifteen
                 o.score = n.score; o.combo = n.combo; o.misses = n.misses; o.failed = n.failed;
                 o.accuracy = n.maxSoFar > 0 ? (double)n.score / n.maxSoFar : 0;
             }
-            for (var i = 0; i < now.players.Count; i++) hall.Say(i, Standing.Rank(now.players, i), now.players[i]);
-            hall.Lead(now.players);
+            for (var i = 0; i < now.players.Count; i++) hall.Say(i, Standing.Rank(now.players, i, by), now.players[i]);
+            hall.Lead(now.players, by);
             desk.Show(now, sides);
         }
 

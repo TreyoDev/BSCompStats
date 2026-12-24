@@ -79,6 +79,19 @@ is. `link.expired`: ask for a new code. `unlink` is the player's own "Not you?".
 - `result` goes out again on every connection until its `ack`. `counted: false` with a `reason` is final too.
 - `score` is before modifiers. No Fail is always on; `failed` says it was needed, `shownScore` is what the results screen said.
 
+## Who leads
+
+`match.scoring` says what a map is decided on, and the server says who won it (`winnerId`). A game that shows who leads while a map is
+played works it out the same way, always from everybody's numbers of one moment:
+
+- A failed run counts half its score and half its accuracy, or in full where `doubleFails` is true.
+- `ACCURACY`: a team's scores added up.
+- `MATCH_POINTS`: each player's accuracy so far goes through the curve, and **then** the team's are averaged. The team with more score can be
+  the one behind. `raw(acc) = 1 / (1 + padding - acc) + slope * acc`, and
+  `points(acc) = perfectPoints * (raw(acc) - raw(0)) / (raw(perfectAcc) - raw(0))`, with `perfectAcc` from the run's map, or 1 where it is left out.
+
+Older servers leave `scoring` out: then scores are added up, and a failed one is halved.
+
 ## Looking around (3)
 
 `welcome.site` says what the site is called and what it has: `look`, `watch`, `manage`, `logs`, `beside`, `ready`. A mod shows only those parts, and none when it

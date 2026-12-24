@@ -507,7 +507,7 @@ namespace OneFifteen {
             return watch ? Theatre::Moment{watch->Time(), watch->Rate(), now.status} : Theatre::Moment{};
         };
         if (Safely("Going into the map", [&] {
-            inside = Theatre::Enter(*map, std::move(order), std::move(sides), live ? std::function<Theatre::Moment()>(clock) : nullptr, std::move(line), [this](const Theatre* t) { Outside(t); });
+            inside = Theatre::Enter(*map, std::move(order), std::move(sides), m && now.map ? Core::Deciding(*m, now.map->id) : Core::Deciding(), live ? std::function<Theatre::Moment()>(clock) : nullptr, std::move(line), [this](const Theatre* t) { Outside(t); });
         })) return Going({});
         inside = nullptr;
         Outside(nullptr);

@@ -13,6 +13,7 @@ namespace OneFifteen {
         auto n = std::make_unique<Neighbours>();
         auto sides = match.teams.size() == 2 ? std::optional(SidesOf(match)) : std::nullopt;
         std::vector<Core::RunPlayer> players;
+        Core::Deciding by(match, run.mapId);
         Hall::Around around{{}, 0, what == Core::Beside::Shown::Scores};
         for (auto& s : spots) {
             if (!s.at) around.own = static_cast<int>(players.size());
@@ -20,9 +21,9 @@ namespace OneFifteen {
             around.places.push_back(static_cast<float>(s.at) * Core::Lane::Apart);
         }
         const UnityEngine::Color both[] = {colors[0], colors[1]};
-        n->hall = std::make_unique<Hall>(players, sides ? &*sides : nullptr, both, speed, distance, &around);
+        n->hall = std::make_unique<Hall>(players, sides ? &*sides : nullptr, by, both, speed, distance, &around);
         Safely("How fast this headset draws", [&] { n->hz = GlobalNamespace::OVRPlugin::get_systemDisplayFrequency(); });
-        n->others = std::make_unique<Core::Beside>(what, std::move(spots), run.id, sides ? std::pair(match.teams[0].id, match.teams[1].id) : std::pair<Text, Text>(), server, key, match.id);
+        n->others = std::make_unique<Core::Beside>(what, std::move(spots), run.id, sides ? std::pair(match.teams[0].id, match.teams[1].id) : std::pair<Text, Text>(), by, server, key, match.id);
         return n;
     }
 }

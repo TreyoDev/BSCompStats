@@ -30,6 +30,7 @@ namespace OneFifteen::Core {
         m.played = r["played"].Yes();
         m.plays = r["plays"].Texts();
         m.matchMapId = r["matchMapId"].OptText();
+        m.perfectAcc = r["perfectAcc"].OptNumber();
         r["lineups"].EachField([&](Text team, Read players) { m.lineups[team] = players.Texts(); });
         r["scores"].Each([&](Read s) { m.scores.push_back({s["playerId"].Text(), s["teamId"].Text(), s["accuracy"].Number()}); });
         return m;
@@ -44,6 +45,7 @@ namespace OneFifteen::Core {
         r["teams"].Each([&](Read t) { m.teams.push_back(ReadTeam(t)); });
         if (auto t = r["turn"]) m.turn = Turn{t["teamId"].Text(), t["action"].Text(), t["waitingForMapId"].OptText()};
         r["maps"].Each([&](Read x) { m.maps.push_back(ReadMap(x)); });
+        if (auto s = r["scoring"]) m.scoring = Scoring{s["mode"].Text(), s["doubleFails"].Yes(), s["padding"].Number(), s["slope"].Number(), s["perfectPoints"].Number()};
         return m;
     }
 

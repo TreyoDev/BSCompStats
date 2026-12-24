@@ -86,6 +86,7 @@ namespace OneFifteen {
     struct Theatre::Things {
         std::vector<Core::RunPlayer> players;
         std::optional<Sides> sides;
+        Core::Deciding by;
         std::function<Moment()> clock;
         Line line;
         std::function<void(const Theatre*)> gone;
@@ -123,12 +124,13 @@ namespace OneFifteen {
 
     // ------------------------------------------------------------ in and out
 
-    std::shared_ptr<Theatre> Theatre::Enter(const LoadedMap& map, std::vector<Core::RunPlayer> players, std::optional<Sides> sides, std::function<Moment()> clock, Line line, std::function<void(const Theatre*)> gone) {
+    std::shared_ptr<Theatre> Theatre::Enter(const LoadedMap& map, std::vector<Core::RunPlayer> players, std::optional<Sides> sides, const Core::Deciding& by, std::function<Moment()> clock, Line line, std::function<void(const Theatre*)> gone) {
         if (on) throw std::runtime_error("already in a map");
         auto level = map.level.ptr();
         auto key = map.key;
         auto t = std::make_shared<Theatre>();
         auto& in = *t->it;
+        in.by = by;
         in.now.live = static_cast<bool>(clock);
         in.now.song = static_cast<std::string>(level->songName);
         if (players.size() > Core::HallNow::Most) players.resize(Core::HallNow::Most);
@@ -264,7 +266,7 @@ namespace OneFifteen {
         auto distance = spawner->_variableMovementDataProvider ? spawner->_variableMovementDataProvider->get_jumpDistance() : Lane::Distance;
         if (!(distance >= 2 && distance <= 100)) distance = Lane::Distance;
         UnityEngine::Color colors[] = {scheme->get_saberAColor(), scheme->get_saberBColor()};
-        hall = std::make_unique<Hall>(players, sides ? &*sides : nullptr, colors, speed, distance);
+        hall = std::make_unique<Hall>(players, sides ? &*sides : nullptr, by, colors, speed, distance);
 
         auto screen = BSML::FloatingScreen::CreateFloatingScreen({160, 48}, false, {0, 0, 0}, UnityEngine::Quaternion::get_identity());
         board = screen->get_gameObject();
@@ -386,8 +388,8 @@ namespace OneFifteen {
                 if (l.Any()) Core::Watch::Say(w, l, std::min(at.value_or(l.From()), l.To()));
             });
         }
-        for (size_t i = 0; i < now.players.size(); i++) hall->Say(static_cast<int>(i), Core::Standing::Rank(now.players, i), now.players[i]);
-        if (sides && sides->size() == 2) hall->Lead(Core::Standing::Lead(now.players, (*sides)[0].team.id, (*sides)[1].team.id));
+        for (size_t i = 0; i < now.players.size(); i++) hall->Say(static_cast<int>(i), Core::Standing::Rank(now.players, i, by), now.players[i]);
+        if (sides && sides->size() == 2) hall->Lead(Core::Standing::Lead(now.players, (*sides)[0].team.id, (*sides)[1].team.id, by));
         desk->Show(now, sides ? &*sides : nullptr);
     }
 }

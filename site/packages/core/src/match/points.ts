@@ -45,6 +45,23 @@ export function parsePointsCurve(raw: unknown): PointsCurve {
   return parsed.success ? parsed.data : DEFAULT_POINTS_CURVE;
 }
 
+/**
+ * What counts as a perfect score on a pool map: the organisers' figure, or
+ * BeatLeader's predicted accuracy where the tournament allows it and the map
+ * has one. Null when neither; match points then cannot be shown for the map,
+ * though it is still decided on the curve.
+ */
+export function perfectAccOf(
+  poolMap: { perfectAcc: number | null; leaderboard: { predictedAcc: number } },
+  fromBeatLeader: boolean,
+): { value: number | null; source: 'ORGANISERS' | 'BEATLEADER' | null } {
+  if (poolMap.perfectAcc != null && poolMap.perfectAcc > 0) return { value: poolMap.perfectAcc, source: 'ORGANISERS' };
+  if (fromBeatLeader && poolMap.leaderboard.predictedAcc > 0) {
+    return { value: poolMap.leaderboard.predictedAcc, source: 'BEATLEADER' };
+  }
+  return { value: null, source: null };
+}
+
 /** The curve before it is scaled to a map. Rises with accuracy all the way to 100%. */
 export function rawCurve(acc: number, curve: Pick<PointsCurve, 'padding' | 'slope'>): number {
   const a = Math.min(1, Math.max(0, acc));

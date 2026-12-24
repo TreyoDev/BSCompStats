@@ -83,9 +83,13 @@ static void Put(Write& w, const std::optional<Match>& m) {
         w.CloseList();
         // (left out when they are nobody's)
         if (!x.plays.empty()) w.Put("plays", x.plays);
-        w.Put("matchMapId", x.matchMapId).Close();
+        w.Put("matchMapId", x.matchMapId);
+        if (x.perfectAcc) w.Put("perfectAcc", *x.perfectAcc);
+        w.Close();
     }
-    w.CloseList().Close();
+    w.CloseList();
+    if (auto& s = m->scoring) w.Open("scoring").Put("mode", s->mode).Put("doubleFails", s->doubleFails).Put("padding", s->padding).Put("slope", s->slope).Put("perfectPoints", s->perfectPoints).Close();
+    w.Close();
 }
 
 static void Put(Write& w, const std::optional<Run>& r) {
@@ -209,7 +213,7 @@ struct Others : IBeside {
     int64_t news = 0;
 
     Others(Beside::Shown what, std::vector<Beside::Spot> spots, const Run& run, const Match& m, const Text& server, const Text& key)
-        : beside(what, spots, run.id, m.teams.size() == 2 ? std::pair(m.teams[0].id, m.teams[1].id) : std::pair<Text, Text>(), server, key, m.id, {50, 50, 100, 200}) {
+        : beside(what, spots, run.id, m.teams.size() == 2 ? std::pair(m.teams[0].id, m.teams[1].id) : std::pair<Text, Text>(), Deciding(m, run.mapId), server, key, m.id, {50, 50, 100, 200}) {
         for (auto& s : spots) lanes.push_back({s.who.id + (s.at > 0 ? "+" : "") + std::to_string(s.at), "?", "?"});
     }
     void Small(bool on) override { small = on; for (auto& l : lanes) { l.here = false; l.t = 0; } }

@@ -160,7 +160,7 @@ namespace OneFifteen
             {
                 if (way != mine) return;
                 if (wrong != null) { Stuck(wrong); return; }
-                Enter(show.Players, () => { var t = Frame(); return new Theatre.Moment { time = t, rate = show?.Clock?.Rate ?? 0, status = watch?.Status(t) }; }, p => TimeOf(p, show?.Clock?.Time ?? double.NaN));
+                Enter(run.mapId, show.Players, () => { var t = Frame(); return new Theatre.Moment { time = t, rate = show?.Clock?.Rate ?? 0, status = watch?.Status(t) }; }, p => TimeOf(p, show?.Clock?.Time ?? double.NaN));
             }));
         }
 
@@ -182,7 +182,7 @@ namespace OneFifteen
                 var here = people.Where(p => p.Line.Start != null).ToArray();
                 if (here.Length == 0) { Stuck("The plays could not be loaded"); return; }
                 double Until(Watched p) => p.Line.Reach(out _, out var to, out _, out _) ? to : 0;
-                Enter(here, null, p => Math.Min(Until(p), inside == null ? 0 : inside.Time));
+                Enter(map.id, here, null, p => Math.Min(Until(p), inside == null ? 0 : inside.Time));
             }
             foreach (var p in people)
                 Host.Instance.StartCoroutine(maps.Play(map.matchMapId, p.Who.id, () => way == mine, all =>
@@ -200,7 +200,7 @@ namespace OneFifteen
             }));
         }
 
-        void Enter(Watched[] people, Func<Theatre.Moment> clock, Func<Watched, double> time)
+        void Enter(string mapId, Watched[] people, Func<Theatre.Moment> clock, Func<Watched, double> time)
         {
             var m = match();
             var map = Host.Instance.Maps.Loaded;
@@ -214,7 +214,7 @@ namespace OneFifteen
             tune = null;
             if (stage != null) stage.gameObject.SetActive(false);
             Theatre t = null;
-            try { t = inside = Theatre.Enter(map.Level, map.Key, order, sides, clock, time, () => Outside(t)); Going(null); Plugin.Log.Info("Into the map, with " + order.Length + " players"); }
+            try { t = inside = Theatre.Enter(map.Level, map.Key, order, sides, Deciding.Of(m, mapId), clock, time, () => Outside(t)); Going(null); Plugin.Log.Info("Into the map, with " + order.Length + " players"); }
             catch (Exception e)
             {
                 Plugin.Log.Error(e);

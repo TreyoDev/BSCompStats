@@ -1,5 +1,5 @@
 import { displayDifficulty } from '@bscs/core/beatleader';
-import { buildPickBanContext, currentStep, mapResult, parseFormat, parsePointsCurve, parseReplayCounting, parseScoringMode, resolveMapPlan, tallyMaps, type Scoring } from '@bscs/core/match';
+import { buildPickBanContext, currentStep, mapResult, parseFormat, parsePointsCurve, parseReplayCounting, parseScoringMode, perfectAccOf, resolveMapPlan, tallyMaps, type Scoring } from '@bscs/core/match';
 import { prisma, type Prisma } from '@bscs/db';
 import { pictureId } from './pictures.js';
 import { OPEN_PHASES, type PlayerState, type RunPhase, type State, type ToViewer } from './protocol.js';
@@ -15,7 +15,7 @@ export interface Presence {
 const HOUR = 3_600_000;
 
 const matchInclude = {
-  tournament: { select: { id: true, name: true, defaultFormat: true, isPublic: true, unlisted: true, modAllowed: true, captainsPullScores: true, captainsEnterScores: true } },
+  tournament: { select: { id: true, name: true, defaultFormat: true, isPublic: true, unlisted: true, modAllowed: true, captainsPullScores: true, captainsEnterScores: true, perfectFromBeatLeader: true } },
   teamA: { include: { members: { orderBy: { order: 'asc' }, include: { player: true } } } },
   teamB: { include: { members: { orderBy: { order: 'asc' }, include: { player: true } } } },
   bracketNode: { select: { scheduledAt: true } },
@@ -149,6 +149,7 @@ export function viewOf(match: LoadedMatch, playerId: string, presence: Presence,
     const planned = plan.get(pm.id);
     const action = actions.get(pm.id);
     const mm = played.get(pm.id);
+    const perfect = scoring.mode === 'MATCH_POINTS' ? perfectAccOf(pm, match.tournament.perfectFromBeatLeader).value : null;
     const result = mm && mapResult(mm.attempts, sides, scoring, null);
     // under blind lineups the other side's players show once the map has been started, not before
     const shown = (mm?.lineups ?? []).filter((l) => l.slots.length && (!match.blindLineups || l.teamId === mine?.id || mm!.modRuns.length > 0 || match.state === 'COMPLETE'));
@@ -165,6 +166,7 @@ export function viewOf(match: LoadedMatch, playerId: string, presence: Presence,
       winnerId: result?.winnerId ?? null,
       lineups: Object.fromEntries(shown.map((l) => [l.teamId, l.slots.map((s) => s.playerId)])),
       scores: Object.entries(result?.teams ?? {}).flatMap(([teamId, t]) => t.runs.map((r) => ({ playerId: r.playerId, teamId, accuracy: r.accuracy }))),
+      ...(perfect ? { perfectAcc: perfect } : {}),
     };
   });
 
@@ -204,6 +206,7 @@ export function viewOf(match: LoadedMatch, playerId: string, presence: Presence,
       winnerId: match.winnerId,
       turn: step && match.state !== 'SETUP' ? { teamId: step.teamId, action: step.type, waitingForMapId: step.waitingForPoolMapId } : null,
       maps,
+      scoring: { mode: scoring.mode, doubleFails: scoring.doubleFails === true, padding: scoring.curve.padding, slope: scoring.curve.slope, perfectPoints: scoring.curve.perfectPoints },
     },
     run,
   };

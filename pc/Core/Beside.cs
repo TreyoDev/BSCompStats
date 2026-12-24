@@ -5,44 +5,92 @@ using System.Linq;
 
 namespace OneFifteen.Core
 {
+    /// <summary>
+    /// What a map is decided on, as in PROTOCOL.md, "Who leads": scores added up, or match points, where every player's accuracy goes through a curve before a team's are
+    /// averaged. The team with more score can then be the one behind.
+    /// </summary>
+    public sealed class Deciding
+    {
+        /// <summary>For an older server, which does not say.</summary>
+        public static readonly Deciding Scores = new Deciding();
+        public bool Points { get; private set; }
+        /// <summary>A failed run counts in full.</summary>
+        public bool DoubleFails { get; private set; }
+        double padding, slope, none, scale;
+
+        public static Deciding Of(Match match, string mapId)
+        {
+            var s = match?.scoring;
+            if (s == null) return Scores;
+            var d = new Deciding { DoubleFails = s.doubleFails };
+            if (s.mode != "MATCH_POINTS" || !(s.padding > 0) || !(s.slope >= 0) || !(s.perfectPoints > 0)) return d;
+            d.padding = s.padding; d.slope = s.slope;
+            d.none = d.Curve(0);
+            // without a perfect accuracy 100% is taken for it: who leads is the same
+            var perfect = match.maps.FirstOrDefault(m => m.id == mapId)?.perfectAcc is double p && p > 0 && p <= 1 ? p : 1;
+            d.scale = s.perfectPoints / (d.Curve(perfect) - d.none);
+            d.Points = true;
+            return d;
+        }
+        double Curve(double accuracy) => 1 / (1 + padding - accuracy) + slope * accuracy;
+        /// <summary>Match points for an accuracy from 0 to 1.</summary>
+        public double Worth(double accuracy) => scale * (Curve(Math.Max(0, Math.Min(1, accuracy))) - none);
+    }
+
     /// <summary>Who is where, and which team leads: always of one moment of the song, the same for everybody.</summary>
     public static class Standing
     {
-        /// <summary>What counts: No Fail halves the whole score once it was needed.</summary>
-        public static int Score(WatchPlayer p) => p.failed ? p.score / 2 : p.score;
+        static bool Halved(WatchPlayer p, Deciding by) => p.failed && !by.DoubleFails;
+        /// <summary>What counts: No Fail halves the whole score once it was needed, unless the match counts it in full.</summary>
+        public static int Score(WatchPlayer p, Deciding by) => Halved(p, by) ? p.score / 2 : p.score;
 
         /// <summary>1 is the best, and the same score is the same place. 0: nothing of theirs yet, nobody to be compared with, or nobody has hit anything.</summary>
-        public static int Rank(IReadOnlyList<WatchPlayer> all, int i)
+        public static int Rank(IReadOnlyList<WatchPlayer> all, int i, Deciding by)
         {
             if (all[i].waiting) return 0;
-            int rank = 1, others = 0, most = Score(all[i]);
+            int rank = 1, others = 0, most = Score(all[i], by);
             for (var k = 0; k < all.Count; k++)
             {
                 if (k == i || all[k].waiting) continue;
                 others++;
-                most = Math.Max(most, Score(all[k]));
-                if (Score(all[k]) > Score(all[i])) rank++;
+                most = Math.Max(most, Score(all[k], by));
+                if (Score(all[k], by) > Score(all[i], by)) rank++;
             }
             return others == 0 || most == 0 ? 0 : rank;
         }
 
         public static string Place(int rank) => rank <= 0 ? "" : rank == 1 ? "1st" : rank == 2 ? "2nd" : rank == 3 ? "3rd" : rank + "th";
 
-        /// <summary>By how much the first team is ahead (less than 0: the second). Null while somebody of either is not known.</summary>
-        public static int? Lead(IReadOnlyList<WatchPlayer> all, string first, string second)
+        /// <summary>
+        /// By how much the first team is ahead (less than 0: the second): score, or hundredths of a match point, and then never 0 unless they are level.
+        /// Null while somebody of either is not known.
+        /// </summary>
+        public static int? Lead(IReadOnlyList<WatchPlayer> all, string first, string second, Deciding by)
         {
-            int a = 0, b = 0, ofA = 0, ofB = 0;
+            double a = 0, b = 0;
+            int ofA = 0, ofB = 0;
             for (var i = 0; i < all.Count; i++)
             {
                 var p = all[i];
                 if (p.teamId != first && p.teamId != second) continue;
                 if (p.waiting) return null;
-                if (p.teamId == first) { a += Score(p); ofA++; } else { b += Score(p); ofB++; }
+                var worth = by.Points ? by.Worth(Halved(p, by) ? p.accuracy / 2 : p.accuracy) : Score(p, by);
+                if (p.teamId == first) { a += worth; ofA++; } else { b += worth; ofB++; }
             }
-            return ofA == 0 || ofB == 0 ? (int?)null : a - b;
+            if (ofA == 0 || ofB == 0) return null;
+            if (!by.Points) return (int)(a - b);
+            var ahead = (a / ofA - b / ofB) * 100;
+            if (Math.Abs(ahead) < 1e-6) return 0;
+            return Math.Sign(ahead) * (int)Math.Max(1, Math.Min(1e9, Math.Round(Math.Abs(ahead))));
         }
 
         public static string Points(int n) => n.ToString("#,0", CultureInfo.InvariantCulture);
+        /// <summary>A lead in words, whoever has it: "12,345", or "0.60 pts".</summary>
+        public static string Ahead(int lead, Deciding by)
+        {
+            var n = Math.Abs(lead);
+            return by.Points ? Points(n / 100) + "." + (n % 100).ToString("00", CultureInfo.InvariantCulture) + " pts" : Points(n);
+        }
     }
 
     /// <summary>

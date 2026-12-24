@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using OneFifteen.Core;
@@ -6,7 +7,7 @@ using OneFifteen.Core;
 static class BesideTests
 {
     static WatchPlayer P(string team, int score, bool failed = false, bool waiting = false) => new WatchPlayer { teamId = team, score = score, failed = failed, waiting = waiting };
-    static string Ranks(params WatchPlayer[] all) => string.Join(" ", all.Select((p, i) => Standing.Rank(all, i)));
+    static string Ranks(params WatchPlayer[] all) => string.Join(" ", all.Select((p, i) => Standing.Rank(all, i, Deciding.Scores)));
     static string Spots(string you, params string[] run) => string.Join(" ", Beside.Spots(run.Select(r => new RunPlayer { id = r, teamId = r.Substring(0, 1) }), you).Select(s => s.who.id + s.at));
 
     public static void Run()
@@ -31,8 +32,22 @@ static class BesideTests
         Tests.Is(Lets(90, 22.2, 22.2, 0) is double early && early >= 7 && early < 9.1, "slow from the start: not in the first seconds");
         Tests.Is(Lets(0, 40, 40, 40) == -1, "no headset, nothing to compare with");
         Tests.Is(string.Join(" ", new[] { 0, 1, 2, 3, 4 }.Select(Standing.Place)) == " 1st 2nd 3rd 4th", "in words");
-        Tests.Is(Standing.Lead(new[] { P("a", 10), P("a", 30), P("b", 20), P("b", 5) }, "a", "b") == 15 && Standing.Lead(new[] { P("a", 10), P("b", 10) }, "a", "b") == 0, "ahead, and level");
-        Tests.Is(Standing.Lead(new[] { P("a", 10), P("b", 25) }, "a", "b") == -15 && Standing.Lead(new[] { P("a", 10), P("b", 25, waiting: true) }, "a", "b") == null && Standing.Lead(new[] { P("a", 10) }, "a", "b") == null, "behind, not known, nobody there");
+        Tests.Is(Standing.Lead(new[] { P("a", 10), P("a", 30), P("b", 20), P("b", 5) }, "a", "b", Deciding.Scores) == 15 && Standing.Lead(new[] { P("a", 10), P("b", 10) }, "a", "b", Deciding.Scores) == 0, "ahead, and level");
+        Tests.Is(Standing.Lead(new[] { P("a", 10), P("b", 25) }, "a", "b", Deciding.Scores) == -15 && Standing.Lead(new[] { P("a", 10), P("b", 25, waiting: true) }, "a", "b", Deciding.Scores) == null && Standing.Lead(new[] { P("a", 10) }, "a", "b", Deciding.Scores) == null, "behind, not known, nobody there");
+        // the numbers of a real match, whose fails count in full: "Count down 321". By score with fails halved the first team would be 551,968 ahead, and it lost
+        Match Real(string mode, bool full, double? perfect) => new Match { scoring = new Scoring { mode = mode, doubleFails = full, padding = 0.03, slope = 80, perfectPoints = 10 }, maps = new List<MatchMap> { new MatchMap { id = "m", perfectAcc = perfect }, new MatchMap { id = "other", perfectAcc = 0.5 } } };
+        WatchPlayer R(string team, int score, double accuracy, bool failed = false) => new WatchPlayer { teamId = team, score = score, accuracy = accuracy, failed = failed };
+        var map = new[] { R("a", 912784, 0.6522518, true), R("a", 1315894, 0.9403038), R("b", 1184460, 0.8463844, true), R("b", 1256176, 0.8976308, true) };
+        string Leads(WatchPlayer[] all, Match m) { var by = Deciding.Of(m, "m"); var n = Standing.Lead(all, "a", "b", by); return n + " " + Standing.Ahead(n.Value, by); }
+        Tests.Is(Leads(map, null) == "551968 551,968", "an older server: scores, fails halved");
+        Tests.Is(Leads(map, Real("ACCURACY", true, null)) == "-211958 211,958", "fails in full");
+        Tests.Is(Leads(map, Real("MATCH_POINTS", true, 0.9741418)) == "-60 0.60 pts", "match points: " + Leads(map, Real("MATCH_POINTS", true, 0.9741418)));
+        Tests.Is(Standing.Lead(map, "a", "b", Deciding.Of(Real("MATCH_POINTS", true, null), "m")) < 0 && Standing.Lead(map, "a", "b", Deciding.Of(Real("MATCH_POINTS", false, 0.9741418), "m")) > 0, "without a perfect accuracy the same leads; with fails halved the other");
+        Tests.Is(string.Join(" ", map.Select((p, i) => Standing.Rank(map, i, Deciding.Of(Real("MATCH_POINTS", true, null), "m")))) == "4 1 3 2", "places with fails in full");
+        var top = new[] { R("a", 930, 0.93), R("a", 930, 0.93), R("b", 990, 0.99), R("b", 865, 0.865) };
+        Tests.Is(Leads(top, null) == "5 5" && Leads(top, Real("MATCH_POINTS", true, 0.98)) == "-55 0.55 pts", "more score and still behind: " + Leads(top, Real("MATCH_POINTS", true, 0.98)));
+        Tests.Is(Leads(new[] { R("a", 9, 0.9), R("b", 9, 0.9) }, Real("MATCH_POINTS", true, 0.98)) == "0 0.00 pts" && Leads(new[] { R("a", 9, 0.90001), R("b", 9, 0.9) }, Real("MATCH_POINTS", true, 0.98)) == "1 0.01 pts", "level only when level");
+        Tests.Is(new[] { 0, -1.0, double.NaN }.All(x => { var m = Real("MATCH_POINTS", true, 0.98); m.scoring.padding = x; return !Deciding.Of(m, "m").Points; }) && !Deciding.Of(Real("SOMETHING", true, 0.98), "m").Points, "a curve that is none: by score");
         Tests.Is(Standing.Points(1234567) == "1,234,567" && Standing.Points(0) == "0", "points");
 
         Tests.Is(Spots("a1", "a1", "a2", "b1", "b2") == "a2-1 a10 b11 b22", "own team on the left, the other on the right");

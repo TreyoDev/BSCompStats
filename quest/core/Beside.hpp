@@ -1,22 +1,42 @@
 #pragma once
+#include <algorithm>
 #include <cmath>
 #include <span>
 
 #include "Watch.hpp"
 
 namespace OneFifteen::Core {
+    /// What a map is decided on, as in PROTOCOL.md, "Who leads": scores added up, or match points, where every player's accuracy goes through a curve before a
+    /// team's are averaged. The team with more score can then be the one behind. As it is made: for an older server, which does not say.
+    class Deciding {
+        double padding = 1, slope = 0, none = 0, scale = 0;
+        double Curve(double accuracy) const { return 1 / (1 + padding - accuracy) + slope * accuracy; }
+
+    public:
+        bool points = false;
+        /// A failed run counts in full.
+        bool doubleFails = false;
+        Deciding() = default;
+        Deciding(const Match& match, const Text& mapId);
+        /// Match points for an accuracy from 0 to 1.
+        double Worth(double accuracy) const { return scale * (Curve(std::clamp(accuracy, 0.0, 1.0)) - none); }
+    };
+
     /// Who is where, and which team leads: always of one moment of the song, the same for everybody. As in pc/Core/Beside.cs.
     namespace Standing {
-        /// What counts: No Fail halves the whole score once it was needed.
-        inline int Score(const WatchPlayer& p) { return p.failed ? p.score / 2 : p.score; }
+        /// What counts: No Fail halves the whole score once it was needed, unless the match counts it in full.
+        inline int Score(const WatchPlayer& p, const Deciding& by) { return p.failed && !by.doubleFails ? p.score / 2 : p.score; }
         /// 1 is the best, and the same score is the same place. 0: nothing of theirs yet, nobody to be compared with, or nobody has hit anything.
-        int Rank(std::span<const WatchPlayer> all, size_t i);
+        int Rank(std::span<const WatchPlayer> all, size_t i, const Deciding& by);
         /// "1st". Nothing for 0.
         Text Place(int rank);
-        /// By how much the first team is ahead (less than 0: the second). None while somebody of either is not known.
-        std::optional<int> Lead(std::span<const WatchPlayer> all, const Text& first, const Text& second);
+        /// By how much the first team is ahead (less than 0: the second): score, or hundredths of a match point, and then never 0 unless they are level.
+        /// None while somebody of either is not known.
+        std::optional<int> Lead(std::span<const WatchPlayer> all, const Text& first, const Text& second, const Deciding& by);
         /// "1,234,567"
         Text Points(int n);
+        /// A lead in words, whoever has it: "12,345", or "0.60 pts".
+        Text Ahead(int lead, const Deciding& by);
     }
 
     /// Lets go of the others when the headset does not keep up: for two seconds in a row less than 85 of 100 frames came. Not in the first seconds, where
@@ -115,8 +135,8 @@ namespace OneFifteen::Core {
         /// (the game's shaders, letters, code that runs for the first time) has then been slow before the song and not in it.
         static Timeline Rehearsal();
 
-        /// Connects at once. `what`: not Off. `run`: whose others they are. `teams`: the two of the match, for who leads.
-        Beside(Shown what, std::vector<Spot> spots, Text run, std::pair<Text, Text> teams, const Text& server, const Text& key, const Text& matchId, std::vector<int> waits = {1000, 2000, 4000, 5000});
+        /// Connects at once. `what`: not Off. `run`: whose others they are. `teams`: the two of the match, for who leads. `by`: in what.
+        Beside(Shown what, std::vector<Spot> spots, Text run, std::pair<Text, Text> teams, const Deciding& by, const Text& server, const Text& key, const Text& matchId, std::vector<int> waits = {1000, 2000, 4000, 5000});
         /// Nothing is waited for here either.
         ~Beside();
 
@@ -143,6 +163,7 @@ namespace OneFifteen::Core {
         std::vector<Spot> spots;
         Text run;
         std::pair<Text, Text> teams;
+        const Deciding by;
         std::vector<WatchPlayer> then;
         size_t me = 0;
         std::unique_ptr<Watch> watch;

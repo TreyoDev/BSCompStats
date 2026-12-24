@@ -29,6 +29,18 @@ describe('playing', () => {
     expect(await loadMap(mapA, organiser)).toMatchObject({ ok: false });
   });
 
+  it('tells the games what the map is decided on', async () => {
+    const [g] = await four();
+    await inState(g!, 'accuracy', (s) => s.match!.scoring!.mode === 'ACCURACY' && s.match!.maps.every((m) => m.perfectAcc == null));
+    const { id, poolMapId, matchId } = await prisma.matchMap.findUniqueOrThrow({ where: { id: mapA } });
+    await prisma.poolMap.update({ where: { id: poolMapId }, data: { perfectAcc: 0.97 } });
+    await prisma.match.update({ where: { id: matchId }, data: { scoring: 'MATCH_POINTS', doubleFailedRuns: true, pointsCurve: { slope: 80, padding: 0.03, perfectPoints: 10 } } });
+    await poke();
+    await inState(g!, `points, for ${id}`, (s) => s.match!.scoring!.mode === 'MATCH_POINTS');
+    expect(g!.state!.match!.scoring).toEqual({ mode: 'MATCH_POINTS', doubleFails: true, slope: 80, padding: 0.03, perfectPoints: 10 });
+    expect(g!.state!.match!.maps.find((m) => m.id === poolMapId)!.perfectAcc).toBe(0.97);
+  });
+
   it('will not start for someone without the map, unless an organiser says so', async () => {
     const all = await four();
     all[2].loadMs = 60_000;

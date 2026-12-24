@@ -139,7 +139,8 @@
             "p4"
           ]
         },
-        "scores": []
+        "scores": [],
+        "perfectAcc": 0.9741418
       },
       {
         "id": "pm3",
@@ -181,7 +182,14 @@
         "lineups": {},
         "scores": []
       }
-    ]
+    ],
+    "scoring": {
+      "mode": "MATCH_POINTS",
+      "doubleFails": true,
+      "padding": 0.03,
+      "slope": 80,
+      "perfectPoints": 10
+    }
   },
   "run": {
     "id": "run_0000000000000000000001",

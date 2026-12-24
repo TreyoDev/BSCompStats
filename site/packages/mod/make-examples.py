@@ -45,6 +45,7 @@ s['run']={'id':R,'mapId':'pm2','hash':H,'difficulty':'ExpertPlus','mode':'Standa
 w('server.state.loading',s)
 r=copy.deepcopy(s); r['run'].update(autoStart=True,waitingFor='Waiting for Trey to press Ready')
 for p in r['run']['players']: p.update(state='loaded',online=True,percent=None,error=None,waived=False,readied=p['id']!='p2')
+r['match']['scoring']={'mode':'MATCH_POINTS','doubleFails':True,'padding':0.03,'slope':80,'perfectPoints':10}; r['match']['maps'][1]['perfectAcc']=0.9741418
 w('server.state.readied',r)
 s=copy.deepcopy(s); s['rev']=4; s['run'].update(phase='entering',enter=True,waitingFor='Waiting for Trey to be ready')
 for p,st in zip(s['run']['players'],['ready','entering','ready','ready']): p.update(state=st,online=True,percent=None,error=None)

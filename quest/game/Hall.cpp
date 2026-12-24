@@ -206,6 +206,7 @@ namespace OneFifteen {
         float speed = 0, distance = 0;
         SafePtrUnity<GameObject> banner;
         std::unique_ptr<Label> lead;
+        Core::Deciding way;
         /// Each team as it leads: its name up to the number, and its colour.
         std::u16string leads[2];
         OneFifteen::Color inks[2];
@@ -297,7 +298,7 @@ namespace OneFifteen {
             auto size = 14.0f;
             for (int i = 0; i < 2; i++) {
                 auto name = Label::Clean(sides[i].team.name);
-                size = std::min(size, Fits(name + "  +9,999,999", 150, 14, 7));
+                size = std::min(size, Fits(name + (way.points ? "  +1,000.00 pts" : "  +9,999,999"), 150, 14, 7));
                 for (auto c : Words::Letters(name + "  +")) if (c < 0x10000) leads[i] += static_cast<char16_t>(c);
                 inks[i] = sides[i].name;
             }
@@ -326,7 +327,7 @@ namespace OneFifteen {
             }
             auto& name = leads[*by < 0];
             char16_t to[160];
-            auto points = Core::Standing::Points(std::abs(*by));
+            auto points = Core::Standing::Ahead(*by, way);
             auto n = std::min(name.size(), std::size(to) - points.size());
             std::copy_n(name.data(), n, to);
             std::copy(points.begin(), points.end(), to + n);
@@ -513,9 +514,10 @@ namespace OneFifteen {
         }
     };
 
-    Hall::Hall(const std::vector<Core::RunPlayer>& players, const Sides* sides, const UnityEngine::Color (&colors)[2], float speed, float distance, const Around* around) : it(std::make_unique<Things>()) {
+    Hall::Hall(const std::vector<Core::RunPlayer>& players, const Sides* sides, const Core::Deciding& by, const UnityEngine::Color (&colors)[2], float speed, float distance, const Around* around) : it(std::make_unique<Things>()) {
         it->speed = speed;
         it->distance = distance;
+        it->way = by;
         if (around) {
             it->own = around->own;
             it->bare = around->bare;

@@ -7,6 +7,8 @@ import {
   type Scoring,
 } from '@bscs/core/match';
 
+export { perfectAccOf } from '@bscs/core/match';
+
 /** How a match is scored, from its row. */
 export function scoringOf(match: { scoring: string; pointsCurve: unknown; replayCounting: string; doubleFailedRuns: boolean }): Scoring {
   return {
@@ -15,23 +17,6 @@ export function scoringOf(match: { scoring: string; pointsCurve: unknown; replay
     replays: parseReplayCounting(match.replayCounting),
     doubleFails: match.doubleFailedRuns,
   };
-}
-
-/**
- * What counts as a perfect score on a pool map: the organisers' figure, or
- * BeatLeader's predicted accuracy where the tournament allows it and the map
- * has one. Null when neither; match points then cannot be shown for the map,
- * though it is still decided on the curve.
- */
-export function perfectAccOf(
-  poolMap: { perfectAcc: number | null; leaderboard: { predictedAcc: number } },
-  fromBeatLeader: boolean,
-): { value: number | null; source: 'ORGANISERS' | 'BEATLEADER' | null } {
-  if (poolMap.perfectAcc != null && poolMap.perfectAcc > 0) return { value: poolMap.perfectAcc, source: 'ORGANISERS' };
-  if (fromBeatLeader && poolMap.leaderboard.predictedAcc > 0) {
-    return { value: poolMap.leaderboard.predictedAcc, source: 'BEATLEADER' };
-  }
-  return { value: null, source: null };
 }
 
 /**

@@ -27,7 +27,7 @@ namespace OneFifteen {
         static Theatre* Now();
         /// `clock`: the live picture's time, which the song goes with. Null: a play that is over, which goes with the song and can be stopped and wound.
         /// `gone`: the menu comes back. Throws when it is not possible.
-        static std::shared_ptr<Theatre> Enter(const LoadedMap& map, std::vector<Core::RunPlayer> players, std::optional<Sides> sides, std::function<Moment()> clock, Line line, std::function<void(const Theatre*)> gone);
+        static std::shared_ptr<Theatre> Enter(const LoadedMap& map, std::vector<Core::RunPlayer> players, std::optional<Sides> sides, const Core::Deciding& by, std::function<Moment()> clock, Line line, std::function<void(const Theatre*)> gone);
 
         Theatre();
         ~Theatre() override;

@@ -195,6 +195,8 @@ const matchMap = z.object({
   lineups: z.record(z.array(z.string())),
   /** Counted scores so far. */
   scores: z.array(z.object({ playerId: id, teamId: id, accuracy: z.number() })),
+  /** What counts as a perfect score on it, 0 to 1. Only where the match goes by points and there is one. Not sent by older servers. */
+  perfectAcc: z.number().positive().optional(),
 });
 
 const run = z.object({
@@ -246,6 +248,19 @@ const matchShape = z.object({
   winnerId: z.string().nullable(),
   turn: z.object({ teamId: id, action: z.enum(['PICK', 'BAN']), waitingForMapId: z.string().nullable() }).nullable(),
   maps: z.array(matchMap),
+  /**
+   * What a map is decided on, to say who leads while it is played: PROTOCOL.md, "Who leads". Not sent by older servers: then scores are
+   * added up, and a failed one is halved.
+   */
+  scoring: z.object({
+    mode: z.enum(['ACCURACY', 'MATCH_POINTS']),
+    /** A failed run counts as though it had not failed; else half. */
+    doubleFails: z.boolean(),
+    /** The match points curve. */
+    padding: z.number(),
+    slope: z.number(),
+    perfectPoints: z.number(),
+  }).optional(),
 });
 
 /** What can be pressed now: PROTOCOL.md, "Organisers" and "Captains". */

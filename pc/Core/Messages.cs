@@ -64,6 +64,8 @@ namespace OneFifteen.Core
         /// <summary>On a match's page, since 3: whose play of it can be watched, and what to ask for them with. Null: nobody's.</summary>
         public List<string> plays;
         public string matchMapId;
+        /// <summary>What counts as a perfect score on it, where the match goes by points. Null: not known.</summary>
+        public double? perfectAcc;
         public double bpm, duration;
         public int? order;
         public bool played;
@@ -78,6 +80,15 @@ namespace OneFifteen.Core
         public List<Team> teams = new List<Team>();
         public Turn turn;
         public List<MatchMap> maps = new List<MatchMap>();
+        /// <summary>What a map is decided on. Null: an older server.</summary>
+        public Scoring scoring;
+    }
+
+    public sealed class Scoring
+    {
+        public string mode;
+        public bool doubleFails;
+        public double padding, slope, perfectPoints;
     }
 
     public sealed class RunPlayer : Named

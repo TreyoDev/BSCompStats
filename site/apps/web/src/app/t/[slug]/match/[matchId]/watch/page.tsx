@@ -54,7 +54,7 @@ export default async function WatchPage({ params, searchParams }: Props) {
           key: `${team.id}:${score.playerId}`, name: player?.name ?? score.playerName, avatar: player?.avatar ?? null, viewer,
           final: { score: score.score, accuracy: score.accuracy, failed: score.failed, misses: score.misses },
           run: run && run.events.length > 0
-            ? { events: toWatchEvents(run.events), misses: run.misses, badCuts: run.badCuts, bombs: run.bombs, walls: run.walls, maxCombo: run.maxCombo, left: run.left, right: run.right }
+            ? { failedAt: score.failed ? run.failTime : null, events: toWatchEvents(run.events), misses: run.misses, badCuts: run.badCuts, bombs: run.bombs, walls: run.walls, maxCombo: run.maxCombo, left: run.left, right: run.right }
             : null,
         };
       })),
@@ -104,7 +104,7 @@ export default async function WatchPage({ params, searchParams }: Props) {
           </nav>
         )}
       </div>
-      <WatchRoom shown={`${shown.order}:${go ?? 0}`} mapHash={shown.map.hash} next={next && { mapHash: next.map.hash, viewers: viewersOf(next) }} teams={teams as [WatchTeam, WatchTeam]} duration={shown.map.duration} from={Math.max(0, Number(query.t) || 0)} share={link(shown.order, go)} />
+      <WatchRoom shown={`${shown.order}:${go ?? 0}`} mapHash={shown.map.hash} next={next && { mapHash: next.map.hash, viewers: viewersOf(next) }} teams={teams as [WatchTeam, WatchTeam]} scoring={match.scoring} perfectAcc={shown.map.perfectAcc} duration={shown.map.duration} from={Math.max(0, Number(query.t) || 0)} share={link(shown.order, go)} />
     </div>
   );
 }
