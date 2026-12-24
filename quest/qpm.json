@@ -5,7 +5,7 @@
   "info": {
     "name": "One Fifteen",
     "id": "onefifteen",
-    "version": "0.1.0",
+    "version": "0.1.2",
     "url": "https://bs.treyo.dev",
     "additionalData": { "overrideSoName": "libonefifteen.so", "cmake": true }
   },
