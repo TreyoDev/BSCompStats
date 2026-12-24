@@ -60,6 +60,7 @@ namespace OneFifteen {
         Core::Around around;
         /// The others beside the player while they play.
         Core::Choice beside;
+        Core::Updates updates;
         std::shared_ptr<Song> song;
 
         /// From any thread: done in the next frame.
@@ -91,6 +92,9 @@ namespace OneFifteen {
         std::optional<Core::Account> account;
         double askUntil = 0;
     };
+
+    /// Our file in the folder the mod loader copies at the next start. Empty: it is not where we look for it, or not ours to change.
+    std::filesystem::path Installed();
 
     /// The active scene is the one a song is played in.
     extern bool inGameCore;

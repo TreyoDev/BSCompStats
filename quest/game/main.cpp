@@ -14,9 +14,20 @@
 
 #define EXPORT extern "C" __attribute__((visibility("default")))
 
+/// A new version that did not work: the one before is back at the next start.
+static bool off = false;
+
 // Scotland2 calls these: setup as soon as the mod is found, late_load once the game's own code is up.
 EXPORT void setup(CModInfo* info) noexcept {
     *info = {MOD_ID, MOD_VERSION, 0};
+    // before anything of a new version that may go wrong
+    std::string begins;
+    try {
+        auto b = OneFifteen::Core::Updates::Begins(getDataDir(std::string_view(MOD_ID)), OneFifteen::Installed(), MOD_VERSION);
+        off = b.off;
+        begins = b.said;
+    }
+    catch (const std::exception& e) { begins = std::string("Whether this version works is not known: ") + e.what(); }
     Paper::Logger::RegisterFileContextId(OneFifteen::GameLog.tag);
     // (without a folder to write in there still is the game's own log)
     try {
@@ -28,12 +39,14 @@ EXPORT void setup(CModInfo* info) noexcept {
     }
     catch (const std::exception& e) { OneFifteen::GameLog.warn("No log of our own: {}", e.what()); }
     OneFifteen::Log.info("One Fifteen {}, Quest: found by the mod loader", MOD_VERSION);
+    if (!begins.empty()) OneFifteen::Log.warn("{}", begins);
     OneFifteen::Core::Log::Info = [](std::string_view s) { OneFifteen::Log.info("{}", s); };
     OneFifteen::Core::Log::Warn = [](std::string_view s) { OneFifteen::Log.warn("{}", s); };
 }
 
 EXPORT void late_load() noexcept {
     using namespace OneFifteen;
+    if (off) return;
     // what a step is about to do is on the disk before it: most of what can go wrong here ends the game at once
     auto step = [](const char* what) { Log.info("{}", what); OwnLog().Flush(100); };
     try {

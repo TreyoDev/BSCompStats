@@ -13,6 +13,7 @@
 #include <set>
 
 // their insides are tested too
+#include "../core/Updates.hpp"
 #include "../core/Play.cpp"
 #define NO_MAIN
 #include "../sim/main.cpp"
@@ -1210,7 +1211,40 @@ static void TestChoice(const fs::path& temp) {
     Yes("nonsense is no choice", Choice(file).Word().empty());
 }
 
+static void TestUpdates(const fs::path& temp) {
+    string newer;
+    for (auto v : {"0.1.1", "0.2.0", "1.0.0", "0.1.10", "0.1.0", "0.0.9", "0.1", "0.1.1-beta", "", "0.1.+2", "0.1. 2", "9999999.0.0", "0..1", ".1.1", "0.1.1.", "0.1.1.1"}) newer += Updates::Newer(v, "0.1.0") ? '1' : '0';
+    Yes("what is newer", newer == "1111000000000000");
+    Yes("by number, not by letter", Updates::Newer("0.1.10", "0.1.9") && !Updates::Newer("0.1.9", "0.1.10") && !Updates::Newer("0.1.1", "nonsense"));
+
+    // the first starts of a new version
+    auto dir = temp / "own", file = temp / "mods" / "libonefifteen.so";
+    fs::create_directories(dir);
+    fs::create_directories(file.parent_path());
+    auto get = [](const fs::path& p) { std::ifstream f(p, std::ios::binary); return string(std::istreambuf_iterator<char>(f), {}); };
+    auto put = [&](const char* trial) { Spill(file, "new"); Spill(dir / "update-before.bin", "old"); Spill(dir / "update-trial.txt", trial); };
+    auto a = Updates::Begins(dir, file, "0.1.1");
+    Yes("nothing new", !a.off && a.said.empty());
+    put("0.1.1 0\n");
+    Yes("twice it may try", !Updates::Begins(dir, file, "0.1.1").off && !Updates::Begins(dir, file, "0.1.1").off && get(file) == "new");
+    Yes("then the one before is back", Updates::Begins(dir, file, "0.1.1").off && get(file) == "old" && get(dir / "update-refused.txt") == "0.1.1\n" && !fs::exists(dir / "update-trial.txt"));
+    Yes("and is no trial", !Updates::Begins(dir, file, "0.1.0").off && get(file) == "old");
+    put("0.1.1 2\n");
+    Yes("another version was put there by hand", !Updates::Begins(dir, file, "0.1.0").off && get(file) == "new" && !fs::exists(dir / "update-trial.txt"));
+    put("0.1.1 2\n");
+    fs::remove(dir / "update-before.bin");
+    Yes("nothing to go back to", !Updates::Begins(dir, file, "0.1.1").off && get(file) == "new");
+    put("0.1.1 rubbish\n");
+    Yes("a file that makes no sense", !Updates::Begins(dir, file, "0.1.1").off);
+}
+
 int main(int argc, char** argv) {
+    // for net.py: key, what was signed, signature
+    if (argc > 4 && string(argv[1]) == "signed") {
+        auto get = [](const char* p) { std::ifstream f(p, std::ios::binary); return string(std::istreambuf_iterator<char>(f), {}); };
+        try { std::printf("yes %s\n", Updates::Release::From(get(argv[3]), get(argv[4]), argv[2]).version.c_str()); } catch (const std::exception& e) { std::printf("no: %s\n", e.what()); }
+        return 0;
+    }
     if (argc > 2 && string(argv[1]) == "unzip") {
         try { Unzip(argv[2], argv[3]); } catch (const std::exception& e) { std::puts(e.what()); return 1; }
         return 0;
@@ -1268,6 +1302,7 @@ int main(int argc, char** argv) {
     TestPictureClock();
     TestBeside();
     TestBesideClock();
+    TestUpdates(fs::temp_directory_path() / ("onefifteen-updates-" + std::to_string(getpid())));
     TestChoice(fs::temp_directory_path() / ("onefifteen-choice-" + std::to_string(getpid())));
     TestReplay(examples);
     TestRecorder();

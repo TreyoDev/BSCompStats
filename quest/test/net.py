@@ -733,5 +733,78 @@ until('loaded', lambda: m.says('loaded')); check('broken off', until('let go', l
 m.state('entering'); until('ready', lambda: m.says('ready')); m.state('starting', enter=True, startAt=int(time.time() * 1000) + 300); until('over', lambda: s.has('ended')); check('nothing in it', len(m.got) == n); until('a result', lambda: m.of('result')); m.run = None; m.state()
 until('after it', lambda: len(m.got) > n); until('with the song in it', lambda: 'Over: clear' in m.got[-1][3] and 'arrived and counts' in m.got[-1][3]); check('and quiet', still(m)); check('not taken for a fault', 'could not be sent' not in logged(s)); s.end()
 m = Logs(); s = Sim(good, m, env=QUICK); met(m); room('sites'); check('open', room('asklogs')['log']); m.state('loading'); until('loads', lambda: s.has('load')); time.sleep(.1); s.tell('room asklogs'); time.sleep(.2); check('closed, and does not open', not last(s, 'open')['log']); s.end()
+
+# ------------------------------------------------------------ newer versions: only signed ones, only when wanted, only in the menu
+import random, re
+def signing(n, bits='3072'): openssl('genrsa', '-out', n + '.key', bits); return base64.b64encode(bytes.fromhex(subprocess.run(['openssl', 'rsa', '-in', n + '.key', '-noout', '-modulus'], cwd=tmp, capture_output=True, text=True).stdout.strip().split('=')[1])).decode()
+MODKEY, ELSE = signing('mod'), signing('else')
+def sign(data, by='mod', how='-sha256', *more): open(tmp + '/said', 'wb').write(data); openssl('dgst', how, *more, '-sign', by + '.key', '-out', 'sig', 'said'); return open(tmp + '/sig', 'rb').read()
+def signed(data, sig, key=MODKEY): open(tmp + '/said', 'wb').write(data); open(tmp + '/sig', 'wb').write(sig); return exe('core-test', 'signed', key, tmp + '/said', tmp + '/sig')
+said = b'{"version":"0.1.1","files":{}}'; g = sign(said); N = int.from_bytes(base64.b64decode(MODKEY), 'big')
+check('signed by us', signed(said, g) == 'yes 0.1.1', signed(said, g))
+def raw(block): d = int(re.sub(r'[\s:]', '', re.search(r'privateExponent:([\s0-9a-f:]+)', subprocess.run(['openssl', 'rsa', '-in', 'mod.key', '-noout', '-text'], cwd=tmp, capture_output=True, text=True).stdout).group(1)), 16); return pow(int.from_bytes(block, 'big'), d, N).to_bytes(384, 'big')
+info = bytes.fromhex('3031300d060960864801650304020105000420') + hashlib.sha256(said).digest()
+check('the same made by hand', raw(b'\0\1' + b'\xff' * (381 - len(info)) + b'\0' + info) == g)
+for what, sig in {'nothing': b'', 'short': g[:-1], 'long': g + b'\0', 'zeros': bytes(384), 'one': bytes(383) + b'\1', 'ones': b'\xff' * 384, 'altered': g[:200] + bytes([g[200] ^ 1]) + g[201:], 'the first byte': bytes([g[0] ^ 128]) + g[1:], 'by somebody else': sign(said, 'else'), 'the same and the modulus': (int.from_bytes(g, 'big') + N).to_bytes(385, 'big'),
+    'SHA-1': sign(said, 'mod', '-sha1'), 'SHA-512': sign(said, 'mod', '-sha512'), 'PSS': sign(said, 'mod', '-sha256', '-sigopt', 'rsa_padding_mode:pss'), 'short padding, rubbish after it': raw(b'\0\1' + b'\xff' * 8 + b'\0' + info + b'\x5a' * (373 - len(info))),
+    'rubbish in the padding': raw(b'\0\1' + b'\xff' * (380 - len(info)) + b'\xfe\0' + info), 'the kind for secrets': raw(b'\0\2' + b'\xff' * (381 - len(info)) + b'\0' + info), 'no hash named': raw(b'\0\1' + b'\xff' * 349 + b'\0' + hashlib.sha256(said).digest())}.items(): check('not signed: ' + what, signed(said, sig).startswith('no: it is not signed by us'), signed(said, sig))
+for d in (said + b' ', said[:-1], said.replace(b'0.1.1', b'0.1.2'), b''): check('not what was signed', signed(d, g).startswith('no: it is not signed'))
+check('a key that is none', signed(said, g, 'rubbish!').startswith('no') and signed(said, g, base64.b64encode(b'\0' * 384).decode()).startswith('no'))
+OURS = re.search(r'Ours = "([^"]+)"', open(os.path.join(here, '../core/Updates.hpp')).read()).group(1); check('our key, the same as in the PC mod', len(base64.b64decode(OURS)) == 384 and OURS in open(os.path.join(here, '../../pc/Core/Updates.cs')).read())
+
+class Releases:
+    """Where the releases are, as GitHub has them: "latest" leads to a version, and that to another place."""
+    def __init__(self): self.there, self.asked, self.slow, self.to, self.s = {}, [], 0, None, Server('good'); self.s.handle = self.answer; self.home = 'https://localhost:%d/releases/' % self.s.port
+    def answer(self, method, path, h, body, c):
+        if path.startswith('/kept/'): what = self.there.get(path[6:].split('?')[0])
+        else:
+            path = path[len('/releases/'):]; self.asked.append(path); check('no key goes there', 'authorization' not in h)
+            what = self.there.get(path)
+            if what is not None: c.sendall(('HTTP/1.1 302 Found\r\nLocation: %s\r\nContent-Length: 5\r\n\r\nthere' % (self.to or '/kept/%s?x=' + 'y' * 900).replace('%s', path)).encode()); return
+        if what is None: return 404, b'no'
+        n = len(what) // 2 if self.slow and '/v' in path else len(what)
+        c.sendall(b'HTTP/1.1 200 OK\r\nContent-Length: %d\r\n\r\n' % len(what) + what[:n])
+        if n < len(what): time.sleep(self.slow); c.sendall(what[n:])
+    count = lambda self, start='': sum(a.startswith(start) for a in self.asked)
+    def put(self, v, by='mod', platform='quest 1.40.8', instead=None, name='libonefifteen.so', size=None):
+        mod = random.Random(v).randbytes(100000)
+        d = json.dumps({'version': v, 'later': 1, 'files': {'pc 1.40.8': {'name': 'OneFifteen.dll', 'size': 5, 'sha256': 'x'}, platform: {'name': name, 'size': size or len(mod), 'sha256': hashlib.sha256(mod).hexdigest()}}}).encode()
+        self.there.update({'latest/download/update.json': d, 'latest/download/update.sig': sign(d, by), 'download/v%s/libonefifteen.so' % v: instead if instead is not None else mod}); return mod
+OLD = b'the version before' * 1000
+def updater(r, d=None, m=None, version='0.1.0', **env):
+    global s
+    if not d: d = tempfile.mkdtemp(dir=tmp); open(d + '/device.key', 'w').write(KEY); os.mkdir(d + '/loader'); open(d + '/loader/libonefifteen.so', 'wb').write(OLD)
+    m = m or Site(); s = Sim(good, m, d, env={'SIM_RELEASES': r.home, 'SIM_RELEASE_KEY': MODKEY, 'SIM_VERSION': version, **env}); met(m); return m
+def its(name='loader/libonefifteen.so'): p = s.dir + '/' + name; return open(p, 'rb').read() if os.path.exists(p) else None
+now = lambda k: room('nothing')[k]
+def yes(): room('sites'); check('asked first', room('askupdates')['update']); o = room('update on'); check('yes', o['updates'] == 'on' and not o['update'])
+r = Releases(); m = updater(r); mod = r.put('0.1.1'); until('there is one', lambda: now('newest') == '0.1.1'); check('never asked: it only says so', now('updates') is None and now('ready') is None)
+room('sites'); room('askupdates'); room('update off'); time.sleep(.6); check('no is no', r.count('download/') == 0 and its() == OLD and its('updates.txt') == b'off\n' and now('newest') == '0.1.1')
+yes(); until('there for the next start', lambda: now('ready') == '0.1.1'); check('whole', its() == mod and its('update-before.bin') == OLD and its('update-trial.txt') == b'0.1.1 0\n' and its('update.part') is None and os.listdir(s.dir + '/loader') == ['libonefifteen.so']); time.sleep(.7); check('once is enough', r.count('download/') == 1)
+mod = r.put('0.1.2'); until('a newer one takes its place', lambda: now('ready') == '0.1.2'); check('and the way back stays', its() == mod and its('update-before.bin') == OLD)
+o = room('askupdates'); check('off needs no question', o['updates'] == 'off' and not o['update']); until('taken back', lambda: now('ready') is None and its() == OLD); check('nothing is left', its('update-before.bin') is None and its('update-trial.txt') is None)
+yes(); until('and yes again', lambda: now('ready') == '0.1.2'); d = s.dir; s.end()
+# the next start is the new one. It gets to the menu: the one before goes
+m = updater(r, d, version='0.1.2'); check('the answer is kept', now('updates') == 'on' and now('ready') is None); until('it works', lambda: its('update-before.bin') is None and its('update-trial.txt') is None); time.sleep(.5); check('and stays', its() == mod); s.end()
+# one that never gets there: twice, then the one before is back, and it is not fetched again until the player says yes anew
+r.put('0.1.3'); m = updater(r, d, version='0.1.2'); until('ready', lambda: now('ready') == '0.1.3'); s.end(); new = its()
+for i in range(2): updater(r, d, version='0.1.3', SIM_SETTLE='60000'); check('it tries', 'first start of 0.1.3' in ''.join(s.err) and its() == new); s.end()
+p = subprocess.run([*run_with, os.path.join(build, 'core-sim'), 'wss://localhost:1/mod/ws', d], env={**os.environ, 'SIM_VERSION': '0.1.3'}, capture_output=True, text=True); check('off, and the one before is back', p.returncode == 3 and its() == mod, p.stderr)
+n = r.count('download/'); m = updater(r, d, version='0.1.2'); until('it says so', lambda: now('newest') == '0.1.3'); time.sleep(.6); check('not again', r.count('download/') == n and its() == mod); room('sites'); room('askupdates'); yes(); until('until they say so', lambda: now('ready') == '0.1.3'); s.end()
+# what must never be taken
+def changed(x): x.put('0.1.1'); k = 'latest/download/update.json'; x.there[k] = x.there[k].replace(b'0.1.1', b'0.1.2')
+def without(x, sig): x.put('0.1.1'); x.there['latest/download/update.sig'] = sig
+for what, put in {'signed by somebody else': lambda x: x.put('0.1.1', 'else'), 'changed after it was signed': changed, 'an empty signature': lambda x: without(x, b''), 'no signature': lambda x: without(x, None), 'another file than was signed': lambda x: x.put('0.1.1', instead=bytes(100000)), 'half a file': lambda x: x.put('0.1.1', instead=bytes(50000)),
+    'a longer file': lambda x: x.put('0.1.1', instead=bytes(200000)), 'a name that leads elsewhere': lambda x: x.put('0.1.1', name='../v0.1.1/libonefifteen.so'), 'far too large': lambda x: x.put('0.1.1', size=1 << 30), 'for another version of the game': lambda x: x.put('0.1.1', platform='quest 1.42.0'), 'for PC': lambda x: x.put('0.1.1', platform='pc 1.40.8'), 'the same version': lambda x: x.put('0.1.0'), 'an older version': lambda x: x.put('0.0.9'), 'nothing at all': lambda x: None,
+    'without encryption': lambda x: (x.put('0.1.1'), setattr(x, 'to', 'http://localhost:%d/kept/%%s' % plain.port)), 'another kind of address': lambda x: (x.put('0.1.1'), setattr(x, 'to', 'file:///%s')), 'in circles': lambda x: (x.put('0.1.1'), setattr(x, 'to', '/releases/%s'))}.items():
+    r = Releases(); put(r); m = updater(r); yes(); until('looked twice', lambda: r.count('latest/download/update.json') >= 2); time.sleep(.1); check('never taken: ' + what, its() == OLD and now('ready') is None and its('update.part') is None and its('update-trial.txt') is None); s.end()
+# a match comes in the middle of it
+r = Releases(); r.slow = 1.5; mod = r.put('0.1.1'); m = updater(r); yes(); until('half of it is here', lambda: r.count('download/') == 1); time.sleep(.2); m.state('loading'); until('loads', lambda: s.has('load')); time.sleep(.1); n = r.count(); time.sleep(2); check('it stops at once, and nothing is asked for in it', its() == OLD and now('ready') is None and r.count() == n)
+r.slow = 0; m.run = None; m.state(); until('and goes on after it', lambda: now('ready') == '0.1.1'); check('whole', its() == mod); s.end()
+# it cannot be written: the old one stays, it is said, and not fetched over and over
+if os.getuid():
+    r = Releases(); r.put('0.1.1'); m = updater(r); os.chmod(s.dir + '/loader', 0o555); yes(); until('said', lambda: any('could not be put in its place' in l for l in s.err)); time.sleep(.6); check('the old one stays', its() == OLD and now('ready') is None and now('newest') == '0.1.1' and r.count('download/') == 1 and not any(its(f) for f in ('update.part', 'update-trial.txt', 'update-before.bin'))); os.chmod(s.dir + '/loader', 0o755); s.end()
+r = Releases(); r.put('0.1.1'); m = updater(r, SIM_FIXED='1'); until('only said', lambda: now('newest') == '0.1.1'); room('sites'); check('no question', not room('askupdates')['update'] and now('updates') is None and r.count('download/') == 0); s.end()
+
 print('net: ok,', ok, 'checks', flush=True)
 os._exit(0)

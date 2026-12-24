@@ -146,7 +146,7 @@ namespace OneFifteen::Core {
         now.trust.reset();
         now.typed.reset();
         now.note.reset();
-        now.log = false;
+        now.log = now.update = false;
         Changed();
     }
     void Around::ScrollSites(int first) { now.firstSite = std::max(0, first); Changed(); }
@@ -156,7 +156,7 @@ namespace OneFifteen::Core {
         now.sites = true;
         Changed();
     }
-    void Around::AskRemove(const Text& host) { now.remove = host; now.note.reset(); now.log = false; Changed(); }
+    void Around::AskRemove(const Text& host) { now.remove = host; now.note.reset(); now.log = now.update = false; Changed(); }
     void Around::Remove() {
         auto host = std::move(now.remove);
         now.remove.reset();
@@ -168,7 +168,7 @@ namespace OneFifteen::Core {
         if (sites.Session().Busy()) return;
         now.typed = "";
         now.note.reset();
-        now.log = false;
+        now.log = now.update = false;
         now.remove.reset();
         Changed();
     }
@@ -218,6 +218,22 @@ namespace OneFifteen::Core {
     void Around::Logs(bool on) {
         now.log = false;
         sites.Session().SendLogs(on);
+        Changed();
+    }
+
+    void Around::AskUpdates() {
+        if (!Updates || !Updates->Can()) return;
+        if (Updates->Choice() == "on") return Update(false);
+        if (sites.Session().Busy()) return;
+        now.update = true;
+        now.remove.reset();
+        now.note.reset();
+        Changed();
+    }
+
+    void Around::Update(bool on) {
+        now.update = false;
+        if (Updates) Updates->Set(on);
         Changed();
     }
 }

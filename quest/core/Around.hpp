@@ -1,5 +1,6 @@
 #pragma once
 #include "Sites.hpp"
+#include "Updates.hpp"
 
 namespace OneFifteen::Core {
     /// One page on the way from the player's own match to where they are, and how far down its list.
@@ -34,6 +35,8 @@ namespace OneFifteen::Core {
         MaybeText note;
         /// The question whether logs are sent.
         bool log = false;
+        /// The question whether this mod updates itself.
+        bool update = false;
 
         /// For mapFor.
         static Text For(const Page* p) { return p && p->manage ? std::to_string(p->manage->after) + " " + (p->run ? p->run->id : Text()) : Text(); }
@@ -99,6 +102,12 @@ namespace OneFifteen::Core {
         void AskLogs();
         /// The answer to it.
         void Logs(bool on);
+
+        // ---- whether this mod updates itself: the same way
+        /// None: it cannot. Set once.
+        Core::Updates* Updates = nullptr;
+        void AskUpdates();
+        void Update(bool on);
 
     private:
         void Take();

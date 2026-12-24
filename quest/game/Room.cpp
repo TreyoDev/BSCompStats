@@ -110,6 +110,8 @@ namespace OneFifteen {
         void Trust() override { A().Trust(); }
         void AskLogs() override { A().AskLogs(); }
         void Logs(bool on) override { A().Logs(on); }
+        void AskUpdates() override { A().AskUpdates(); }
+        void Updates(bool on) override { A().Update(on); }
         void Beside() override {
             auto& b = Game::Instance->beside;
             b.Set(Core::Beside::Word(Core::Beside::Next(Core::Beside::Of(b.Word()))));
@@ -210,6 +212,9 @@ namespace OneFifteen {
             v.site = s.Site(); v.host = g.sites.Host(); v.sites = g.sites.All(); v.removing = g.sites.Removing();
             v.busy = s.Busy(); v.open = g.around.Now(); v.page = s.Page(); v.acting = s.Acting(); v.actError = s.ActError(); v.logs = s.Logs();
             if (s.Can("beside")) v.beside = Core::Beside::Word(Core::Beside::Of(g.beside.Word()));
+            auto& u = g.updates;
+            if (u.Can()) v.updates = u.Choice().value_or("ask");
+            v.version = u.Version(); v.newest = u.Newest(); v.ready = u.Ready();
             v.watch = v.open.watching ? g.watcher.Now() : nullptr; v.sound = g.watcher.Sound();
             if (!again && room.shown && v.Same(*room.shown)) return;
             room.shown = v;

@@ -81,6 +81,11 @@ namespace OneFifteen {
         MaybeText logs;
         /// Whether the others are shown beside the player while they play: "off", "scores" or "lanes". None: this site cannot.
         MaybeText beside;
+        /// Whether this mod updates itself: "ask" (never answered), "off" or "on". None: it cannot.
+        MaybeText updates;
+        /// This one, a newer one there is, and the one the next start will have.
+        Text version;
+        MaybeText newest, ready;
 
         /// Whether it would all look the same. Never while something is watched.
         bool Same(const View& v) const;
@@ -89,6 +94,8 @@ namespace OneFifteen {
         bool HasSites() const { return site || host != Core::Sites::Ours || sites.size() > 1; }
         /// The question whether logs are sent: when it was opened, and once by itself.
         bool AsksLogs() const { return logs && (open.log || (logs == "ask" && linked && !tooOld && state && !busy && !open.sites)); }
+        /// The same for updates. One question at a time: after that about the logs.
+        bool AsksUpdates() const { return updates && !AsksLogs() && (open.update || (updates == "ask" && linked && !tooOld && state && !busy && !open.sites)); }
         /// Something else than the player's own match is open.
         bool Away() const { return !open.path.empty(); }
         /// What an organiser may press in the match that is open.
@@ -177,6 +184,7 @@ namespace OneFifteen {
         virtual void ShowSites(bool on) = 0; virtual void ScrollSites(int first) = 0; virtual void Use(Text host) = 0; virtual void AskRemove(Text host) = 0; virtual void Remove() = 0;
         virtual void StartTyping() = 0; virtual void Type(Text what) = 0; virtual void Erase() = 0; virtual void Typed() = 0; virtual void Trust() = 0;
         virtual void AskLogs() = 0; virtual void Logs(bool on) = 0;
+        virtual void AskUpdates() = 0; virtual void Updates(bool on) = 0;
         /// The others beside the player while they play: the next of off, scores and lanes.
         virtual void Beside() = 0;
     };

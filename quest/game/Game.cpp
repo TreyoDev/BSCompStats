@@ -1,5 +1,8 @@
 #include "Game.hpp"
 
+#include <dlfcn.h>
+#include <unistd.h>
+
 #include "GlobalNamespace/GameScenesManager.hpp"
 #include "GlobalNamespace/IPlatformUserModel.hpp"
 #include "GlobalNamespace/UserInfo.hpp"
@@ -43,6 +46,25 @@ namespace OneFifteen {
 
     static std::filesystem::path Dir() { return getDataDir(std::string_view(MOD_ID)); }
 
+    static Core::Text Releases() {
+        std::string_view at = Instead;
+        if (at.empty()) return Core::Updates::Home;
+        at.remove_prefix(at.find("://") + 3);
+        return "https://" + Core::Text(at.substr(0, at.find('/'))) + "/releases/";
+    }
+
+    std::filesystem::path Installed() {
+        // this very code: from the copy the loader made
+        Dl_info own{};
+        if (!dladdr(reinterpret_cast<const void*>(&Installed), &own) || !own.dli_fname) return {};
+        std::filesystem::path runs = own.dli_fname;
+        auto file = modloader::get_modloader_root_load_path() / runs.parent_path().filename() / runs.filename();
+        std::error_code e;
+        // (a loader that uses the file itself, or has it elsewhere, is not one we know)
+        if (!std::filesystem::is_regular_file(file, e) || std::filesystem::equivalent(file, runs, e) || e) return {};
+        return access(file.c_str(), W_OK) || access(file.parent_path().c_str(), W_OK) ? std::filesystem::path() : file;
+    }
+
     // (a session with another site is made on another thread: nothing is asked of the game there)
     Game::Game(Core::Mod mod)
         : sites(Dir(), [this, mod](auto& dir, auto& server) { return std::make_unique<Core::Session>(*this, Core::Session::Setup{.dir = dir, .server = server, .mod = mod, .log = &OwnLog(), .folder = modloader::get_application_id()}); }, Instead),
@@ -52,7 +74,11 @@ namespace OneFifteen {
               return page && page->match ? &*page->match : nullptr;
           }),
           around(sites, [this](auto& match, auto past) { watcher.Begin(match, past); }, [this] { watcher.End(); }),
-          beside(Dir() / "beside.txt") {}
+          beside(Dir() / "beside.txt"),
+          updates({.dir = Dir(), .installed = Installed(), .version = mod.version, .platform = "quest " + mod.gameVersion.substr(0, mod.gameVersion.find('_')), .home = Releases()}) {
+        around.Updates = &updates;
+        updates.Changed = [this] { OnMain([] { ShowRoom(); }); };
+    }
 
     void Game::Begin() {
         if (Instance) return;
@@ -95,6 +121,8 @@ namespace OneFifteen {
         auto asked = static_cast<bool>(who);
         if (asked && !who->get_IsCompleted() && Core::Clock::Local() < askUntil) return;
         started = true;
+        if (!updates.Can()) Log.warn("This mod cannot update itself here");
+        updates.Go();
         Safely("Whose game this is", [&] {
             if (!asked || !who->get_IsCompletedSuccessfully()) return Log.warn("The game does not say whose account this is");
             if (auto u = who->get_Result()) account = Core::Account{static_cast<std::string>(u->platformUserId), static_cast<std::string>(u->userName)};
@@ -121,6 +149,7 @@ namespace OneFifteen {
         sites.Tick();
         maps.Tick();
         if (!Session().InSong() && !inGameCore) RoomFrame();
+        updates.Allow(!inGameCore && !song && !Session().Busy() && !around.Now().watching);
         if (auto s = song) s->Tick();
     }
 

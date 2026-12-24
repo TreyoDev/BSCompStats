@@ -363,16 +363,22 @@ int main(int argc, char** argv) {
     if (argc < 3) { std::cerr << "core-sim address folder\n"; return 2; }
     // as in the game: never taken apart
     static auto& log = *new LogFile();
+    auto env = [](const char* k, const char* or_) { auto v = getenv(k); return string(v ? v : or_); };
+    auto version = env("SIM_VERSION", "0.1.1");
+    auto installed = std::filesystem::path(argv[2]) / "loader" / "libonefifteen.so";
+    // the loader's own look into its folder: what this start of the game runs
+    auto begins = Updates::Begins(argv[2], installed, version);
+    if (begins.off) { std::cerr << begins.said << "\n"; return 3; }
     try { Logs::Begins(Sites::FolderAtStart(argv[2]), log.Id()); } catch (const std::exception& e) { std::cerr << e.what() << "\n"; }
     log.Open(std::filesystem::path(argv[2]) / "logs");
     Log::Info = [](std::string_view s) { std::cerr << string(s) + "\n"; log.Add(LogFile::Info, s); };
     Log::Warn = [](std::string_view s) { std::cerr << "WARN " + string(s) + "\n"; log.Add(LogFile::Warn, s); };
-    auto env = [](const char* k, const char* or_) { auto v = getenv(k); return string(v ? v : or_); };
+    if (!begins.said.empty()) Log::Warn(begins.said);
     if (auto ca = env("SIM_CA", ""); !ca.empty()) Net::Trust({ca});
 
     Pretend game;
     Sites sites(argv[2], [&](const std::filesystem::path& dir, const string& server) {
-        return std::make_unique<Session>(game, Session::Setup{.dir = dir, .server = server, .mod = {"0.1.1", "quest", "1.40.8_7379"}, .waits = {50, 50, 100, 200}, .replayWaits = {200, 500, 1000}, .actMs = std::atof(env("SIM_ACT_MS", "8000").c_str()),
+        return std::make_unique<Session>(game, Session::Setup{.dir = dir, .server = server, .mod = {version, "quest", "1.40.8_7379"}, .waits = {50, 50, 100, 200}, .replayWaits = {200, 500, 1000}, .actMs = std::atof(env("SIM_ACT_MS", "8000").c_str()),
             .log = &log, .folder = "com.beatgames.beatsaber", .logTimes = {std::atof(env("SIM_LOG_EVERY", "120000").c_str()), std::atof(env("SIM_LOG_GAP", "10000").c_str()), {300, 600, 900}}});
     }, argv[1]);
     Choice beside(std::filesystem::path(argv[2]) / "beside.txt");
@@ -404,13 +410,20 @@ int main(int argc, char** argv) {
     };
     Around around(sites, begin, [&] { watch.reset(); plays.reset(); Out(Write().Put("ev", "closing").Done()); });
     around.Moved = take;
+    std::unique_ptr<Updates> updates;
+    if (auto home = env("SIM_RELEASES", ""); !home.empty()) {
+        updates = std::make_unique<Updates>(Updates::Setup{.dir = argv[2], .installed = env("SIM_FIXED", "").empty() ? installed : std::filesystem::path(), .version = version, .platform = "quest 1.40.8", .home = home, .key = env("SIM_RELEASE_KEY", Updates::Ours),
+            .waits = {100}, .every = 200, .settle = std::atof(env("SIM_SETTLE", "50").c_str())});
+        around.Updates = updates.get();
+        updates->Go();
+    }
     auto open = [&] {
         auto& o = around.Now();
         Write w;
         w.Put("ev", "open").OpenList("path");
         for (auto& p : o.path) { w.Open(nullptr).Put("page", p.at.page).Put("id", p.at.id).Put("first", p.first).Close(); }
         w.CloseList().Put("watching", o.watching).Put("sites", o.sites);
-        OrNull(w, "map", o.map); OrNull(w, "sure", o.sure ? o.sure->sure : MaybeText()); OrNull(w, "remove", o.remove); OrNull(w, "typed", o.typed); OrNull(w, "trust", o.trust); OrNull(w, "note", o.note); w.Put("log", o.log); OrNull(w, "logs", sites.Session().Logs()); OrNull(w, "beside", sites.Session().Can("beside") ? MaybeText(Beside::Word(Beside::Of(beside.Word()))) : MaybeText());
+        OrNull(w, "map", o.map); OrNull(w, "sure", o.sure ? o.sure->sure : MaybeText()); OrNull(w, "remove", o.remove); OrNull(w, "typed", o.typed); OrNull(w, "trust", o.trust); OrNull(w, "note", o.note); w.Put("log", o.log); OrNull(w, "logs", sites.Session().Logs()); w.Put("update", o.update); if (updates) { OrNull(w, "updates", updates->Choice()); OrNull(w, "newest", updates->Newest()); OrNull(w, "ready", updates->Ready()); } OrNull(w, "beside", sites.Session().Can("beside") ? MaybeText(Beside::Word(Beside::Of(beside.Word()))) : MaybeText());
         return w.Done();
     };
     /// The room's buttons, by their names.
@@ -437,6 +450,8 @@ int main(int argc, char** argv) {
         else if (what == "trust") around.Trust();
         else if (what == "asklogs") around.AskLogs();
         else if (what == "logs") around.Logs(on == "on");
+        else if (what == "askupdates") around.AskUpdates();
+        else if (what == "update") around.Update(on == "on");
         else if (what == "beside") beside.Set(Beside::Word(Beside::Next(Beside::Of(beside.Word()))));
         Out(open());
     };
@@ -486,6 +501,7 @@ int main(int argc, char** argv) {
         auto& session = sites.Session();
         sites.Tick();
         game.Frame();
+        if (updates) updates->Allow(!session.Busy() && !around.Now().watching);
         std::vector<Timer> due;
         std::erase_if(timers, [&, at = Clock::Local()](Timer& t) { if (t.at > at) return false; due.push_back(t); return true; });
         std::sort(due.begin(), due.end(), [](auto& a, auto& b) { return a.at < b.at; });

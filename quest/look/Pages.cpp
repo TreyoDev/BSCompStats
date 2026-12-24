@@ -429,13 +429,13 @@ namespace OneFifteen {
         static constexpr int Most = 3;
         struct Site {
             Group g;
-            Box ground{g, 0, 0, 70, 11, Look::Card, 1.6f};
-            Label host{g}, use{g, {3, 6.2f, 40, 4, 4}, Align::Left, Look::Good};
+            Box ground{g, 0, 0, 70, 9.8f, Look::Card, 1.6f};
+            Label host{g}, use{g, {3, 5.4f, 40, 4, 4}, Align::Left, Look::Good};
             Text shown;
             Touch touch;
             Push remove;
             Site(Group& on, float y, IRoom& room) : g(on, 4, y), touch(g, 1.6f, [this, &room] { room.Use(shown); }),
-                remove(g, "Remove", 50.6f, 1.2f, 18, 8.6f, false, [this, &room] { room.AskRemove(shown); }) {}
+                remove(g, "Remove", 50.6f, 0.6f, 18, 8.6f, false, [this, &room] { room.AskRemove(shown); }) {}
         };
         IRoom& room;
         Group g;
@@ -443,7 +443,8 @@ namespace OneFifteen {
         Label title{g, {5, 5, 20, 7, 7}}, note{g, {24, 5, 49, 7, 4.6f, 3.6f}, Align::Right, Look::Warn}, place{g, {53, 5, 20, 7, 4.8f}, Align::Right, Look::Muted};
         Group normal{g};
         Row<Site> rows;
-        std::unique_ptr<Push> logsOn, logsOff, scores, lanes, besideOff, back, add, up, down;
+        std::unique_ptr<Push> logsOn, logsOff, scores, lanes, besideOff, updates, updatesNot, back, add, up, down;
+        std::unique_ptr<Label> version;
         Group ask{g};
         Label question{ask, {5, 27, 68, 9, 8, 4}, Align::Center}, what{ask, {5, 37, 68, 6, 5.4f}, Align::Center, Look::Muted};
         Push remove{ask, "Remove", 9, 51, 28, 11, false, [this] { room.Remove(); }}, no{ask, "No", 41, 51, 28, 11, false, [this] { room.No(); }};
@@ -452,12 +453,15 @@ namespace OneFifteen {
         Things(Group& on, IRoom& room) : room(room), g(on) {
             title.Text("Sites");
             what.Text("Unlinks this game there");
-            for (auto i = 0; i < Most; i++) rows.push_back(std::make_unique<Site>(normal, 15 + i * 12.3f, room));
-            logsOn = std::make_unique<Push>(normal, "Send logs: on", 4, 53, 34, 10, true, [this] { this->room.AskLogs(); });
-            logsOff = std::make_unique<Push>(normal, "Send logs: off", 4, 53, 34, 10, false, [this] { this->room.AskLogs(); });
-            scores = std::make_unique<Push>(normal, "Opponents: scores", 40, 53, 34, 10, true, [this] { this->room.Beside(); });
-            lanes = std::make_unique<Push>(normal, "Opponents: lanes", 40, 53, 34, 10, true, [this] { this->room.Beside(); });
-            besideOff = std::make_unique<Push>(normal, "Opponents: off", 40, 53, 34, 10, false, [this] { this->room.Beside(); });
+            for (auto i = 0; i < Most; i++) rows.push_back(std::make_unique<Site>(normal, 15 + i * 10.9f, room));
+            logsOn = std::make_unique<Push>(normal, "Send logs: on", 4, 47.6f, 34, 8, true, [this] { this->room.AskLogs(); });
+            logsOff = std::make_unique<Push>(normal, "Send logs: off", 4, 47.6f, 34, 8, false, [this] { this->room.AskLogs(); });
+            scores = std::make_unique<Push>(normal, "Opponents: scores", 40, 47.6f, 34, 8, true, [this] { this->room.Beside(); });
+            lanes = std::make_unique<Push>(normal, "Opponents: lanes", 40, 47.6f, 34, 8, true, [this] { this->room.Beside(); });
+            besideOff = std::make_unique<Push>(normal, "Opponents: off", 40, 47.6f, 34, 8, false, [this] { this->room.Beside(); });
+            updates = std::make_unique<Push>(normal, "Update by itself: on", 4, 56.6f, 34, 8, true, [this] { this->room.AskUpdates(); });
+            updatesNot = std::make_unique<Push>(normal, "Update by itself: off", 4, 56.6f, 34, 8, false, [this] { this->room.AskUpdates(); });
+            version = std::make_unique<Label>(normal, Label::Place{40, 56.6f, 34, 8, 4.8f, 3.6f}, Align::Center, Look::Muted);
             back = std::make_unique<Push>(normal, "Back", 4, 66, 16.4f, 10, false, [this] { this->room.ShowSites(false); });
             add = std::make_unique<Push>(normal, "Add", 21.9f, 66, 16.4f, 10, false, [this] { this->room.StartTyping(); });
             up = std::make_unique<Push>(normal, "Up", 39.8f, 66, 16.4f, 10, false, [this] { this->room.ScrollSites(first - Most); });
@@ -470,6 +474,11 @@ namespace OneFifteen {
             if (v.open.remove) question.Text("Remove " + *v.open.remove + "?");
             logsOn->On(v.logs == "on"); logsOff->On(v.logs && v.logs != "on");
             scores->On(v.beside == "scores"); lanes->On(v.beside == "lanes"); besideOff->On(v.beside == "off");
+            updates->On(v.updates == "on"); updatesNot->On(v.updates && v.updates != "on");
+            // (one that cannot update itself still says that there is a newer one)
+            version->On(v.updates || v.newest);
+            version->Text(v.ready ? *v.ready + " at the next start" : v.newest ? *v.newest + " is out" : "Version " + v.version);
+            version->Color(v.ready ? Look::Good : v.newest ? Look::Ink : Look::Muted);
             auto n = static_cast<int>(v.sites.size());
             first = std::clamp(v.open.firstSite, 0, (std::max(1, n) - 1) / Most * Most);
             up->On(first > 0); down->On(first + Most < n);
@@ -488,10 +497,10 @@ namespace OneFifteen {
                 // ours stays for good, and the one in use as long as it is
                 auto stays = now || r.shown == Sites::Ours || going;
                 r.remove.On(!stays);
-                r.host.At(3, now || going ? 1.4f : 0, stays ? 64 : 46, now || going ? 5 : 11, 5.4f, 3.6f); r.host.Text(r.shown);
+                r.host.At(3, now || going ? 0.7f : 0, stays ? 64 : 46, now || going ? 5 : 9.8f, 5.4f, 3.6f); r.host.Text(r.shown);
                 r.use.On(now || going); r.use.Text(going ? "Removing" : "In use"); r.use.Color(going ? Look::Warn : Look::Good);
                 r.touch.On(!now && !going);
-                r.touch.At(0, 0, stays ? 70 : 49.4f, 11);
+                r.touch.At(0, 0, stays ? 70 : 49.4f, 9.8f);
             }
         }
     };
