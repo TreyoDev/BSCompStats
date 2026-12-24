@@ -14,7 +14,7 @@ namespace OneFifteen::Core {
     struct Open {
         std::vector<Step> path;
         bool watching = false;
-        /// The pool map an organiser has chosen.
+        /// The pool map an organiser or captain has chosen.
         MaybeText map;
         /// What was on when it was chosen: another pick, ban or start, and it is chosen no more.
         Text mapFor;
@@ -39,7 +39,9 @@ namespace OneFifteen::Core {
         bool update = false;
 
         /// For mapFor.
-        static Text For(const Page* p) { return p && p->manage ? std::to_string(p->manage->after) + " " + (p->run ? p->run->id : Text()) : Text(); }
+        static Text For(const std::optional<Manage>& m, const std::optional<Run>& r) { return m ? std::to_string(m->after) + " " + (r ? r->id : Text()) : Text(); }
+        static Text For(const Page* p) { return p ? For(p->manage, p->run) : Text(); }
+        static Text For(const State* s) { return s ? For(s->manage, s->run) : Text(); }
 
         const Step* Last() const { return path.empty() ? nullptr : &path.back(); }
         bool operator==(const Open&) const = default;
@@ -78,8 +80,8 @@ namespace OneFifteen::Core {
         /// Called when a page has come. What is watched may be gone, or not for this player any more: its stage does not stay either.
         void Tidy();
 
-        // ---- organisers
-        /// A map's tile: pressed again it is let go of.
+        // ---- organisers, and captains in their own match
+        /// A map's tile: pressed again it is let go of. In a captain's own match it asks at once whether that one is picked or banned.
         void Choose(const Text& map);
         void Press(const Can& what);
         void Yes();
@@ -112,6 +114,8 @@ namespace OneFifteen::Core {
     private:
         void Take();
         void To(const At& at);
+        /// What can be pressed now: on the page that is open, else in the player's own match. Null: nothing.
+        std::shared_ptr<const Manage> Offered() const;
 
         Sites& sites;
         std::function<void(const Text&, const MatchMap*)> watch;

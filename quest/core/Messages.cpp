@@ -67,6 +67,14 @@ namespace OneFifteen::Core {
         return n;
     }
 
+    static std::optional<Manage> ReadManage(Read r) {
+        constexpr size_t Most = 200;
+        if (!r) return {};
+        Manage m{r["after"].Int(), {}};
+        r["can"].Each([&](Read c) { if (m.can.size() < Most) m.can.push_back({c["action"].Text(), c["label"].Text(), c["mapId"].OptText(), c["runId"].OptText(), c["sure"].OptText()}); });
+        return m;
+    }
+
     static std::shared_ptr<const State> ReadState(Read r) {
         auto s = std::make_shared<State>();
         s->rev = r["rev"].Whole();
@@ -78,6 +86,7 @@ namespace OneFifteen::Core {
         if (auto m = r["match"]) if (auto match = ReadMatch(m); match.teams.size() == 2) s->match = std::move(match);
         if (auto n = r["run"]) s->run = ReadRun(n);
         s->stopped = r["stopped"].Texts();
+        if (s->match) s->manage = ReadManage(r["manage"]);
         return s;
     }
 
@@ -95,7 +104,7 @@ namespace OneFifteen::Core {
 
     static std::shared_ptr<const Page> ReadPage(Read at, Read r) {
         // no more than the protocol allows: another site's server is not ours to trust
-        constexpr size_t MostTournaments = 100, MostLive = 20, MostMatches = 200, MostCan = 200;
+        constexpr size_t MostTournaments = 100, MostLive = 20, MostMatches = 200;
         auto p = std::make_shared<Page>();
         p->at = {at["page"].Text(), at["id"].Text()};
         p->page = r["page"].Text();
@@ -117,12 +126,7 @@ namespace OneFifteen::Core {
             p->match = ReadMatch(r["match"]);
             if (p->match->teams.size() != 2) { p->match.reset(); p->page = "gone"; return p; }
             if (auto n = r["run"]) p->run = ReadRun(n);
-            if (auto m = r["manage"]) {
-                p->manage = Manage{m["after"].Int(), {}};
-                m["can"].Each([&](Read c) {
-                    if (p->manage->can.size() < MostCan) p->manage->can.push_back({c["action"].Text(), c["label"].Text(), c["mapId"].OptText(), c["runId"].OptText(), c["sure"].OptText()});
-                });
-            }
+            p->manage = ReadManage(r["manage"]);
         } else p->page = "gone";
         return p;
     }

@@ -77,14 +77,20 @@ namespace OneFifteen {
         if (Away()) return page && page->tournament ? page->tournament->name : Text();
         return state && state->event ? state->event->name : Text();
     }
+    const Core::Manage* View::Manage() const {
+        if (!Has("manage")) return nullptr;
+        if (Away()) return page && page->match && page->manage ? &*page->manage : nullptr;
+        return !busy && state && state->active && state->manage ? &*state->manage : nullptr;
+    }
     bool View::Offers(const Text& map) const {
         auto m = Manage();
         return m && std::any_of(m->can.begin(), m->can.end(), [&](auto& c) { return c.mapId == map; });
     }
 
+    Text View::ChosenFor() const { return Away() ? Open::For(page.get()) : Open::For(state.get()); }
     const MatchMap* View::Chosen() const {
         if (!Manage()) return nullptr;
-        if (auto own = Map(open.map); own && open.mapFor == Open::For(page.get()) && Offers(own->id) && (!Now() || Now() == own)) return own;
+        if (auto own = Map(open.map); own && open.mapFor == ChosenFor() && Offers(own->id) && (!Now() || Now() == own)) return own;
         if (Now()) return nullptr;
         for (auto m : {Match()->turn ? Map(Match()->turn->waitingForMapId) : nullptr, Next()}) if (m && Offers(m->id)) return m;
         return nullptr;
@@ -92,7 +98,7 @@ namespace OneFifteen {
     const MatchMap* View::Play() const {
         if (!Away() || !Match() || busy || Now()) return nullptr;
         auto has = [](const MatchMap* m) { return m && !m->plays.empty() && m->matchMapId; };
-        if (auto own = Map(open.map); has(own) && open.mapFor == Open::For(page.get())) return own;
+        if (auto own = Map(open.map); has(own) && open.mapFor == ChosenFor()) return own;
         auto last = Manage() ? nullptr : Last();
         return has(last) ? last : nullptr;
     }

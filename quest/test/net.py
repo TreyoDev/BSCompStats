@@ -424,6 +424,19 @@ check('asks before it goes', room('askremove x.test')['remove'] == 'x.test' and 
 room('match m1'); until('asked', lambda: m.of('look')[-1]['at']); p = page('match'); p['page']['run']['phase'] = 'playing'; n = count(s, 'page'); m.ws.say(**p); until('a page', lambda: count(s, 'page') > n); time.sleep(.05); check('watching', room('watch')['watching']); until('its line', lambda: m.watched)
 check('nothing else beside it', len(room('home')['path']) == 1); room('starttyping'); m.state('loading'); until('loaded', lambda: m.says('loaded')); o = room('home'); check('all closed, and stays so', o['path'] == [] and not o['watching'] and not o['sites'] and room('sites')['sites'] is False and room('starttyping')['typed'] is None, o); s.end()
 
+# a captain in their own match: asked first, sent once, let go of when their match shows it
+m = Site(); s = Sim(good, m); met(m); turn = json.load(open(examples + '/server.state.captain.json')); turn['run'] = None; bans = [c['mapId'] for c in turn['manage']['can']]
+def told(after=None, manage=True): t = json.loads(json.dumps(turn)); t['manage']['after'] = after or t['manage']['after']; None if manage else t.pop('manage'); n = count(s, 'seen'); m.ws.say(**t); until('told', lambda: count(s, 'seen') > n); time.sleep(.05)
+told(); o = room('choose ' + bans[0]); check('chosen, and asked first', o['map'] == bans[0] and o['sure'] == turn['manage']['can'][0]['sure'], o); o = room('no'); check('no', o['map'] is None and o['sure'] is None); room('yes'); time.sleep(.2); check('nothing is sent', not m.of('act'))
+check('one that is not offered', room('choose nothing')['map'] is None); room('choose ' + bans[0]); room('yes'); a = until('pressed', lambda: m.of('act'))[0]
+check('in their own match', (a['matchId'], a['action'], a['mapId'], a['after']) == (turn['match']['id'], 'ban', bans[0], turn['manage']['after']), a); check('one at a time', room('choose ' + bans[0])['sure'] is None and not answer(s, 'act ban', 'pressed'))
+m.ws.say(type='done', id=a['id'], ok=True, error=None); time.sleep(.2); check('done, and not to be pressed again', last(s, 'acting')['on']); told(manage=False); check('until their match shows it', not last(s, 'acting')['on'] and not answer(s, 'act ban', 'pressed'))
+told(); room('choose ' + bans[0]); room('yes'); until('again', lambda: len(m.of('act')) == 2); m.ws.say(type='done', id=m.of('act')[1]['id'], ok=False, error='No.'); until('refused', lambda: last(s, 'acting').get('error') == 'No.' and not last(s, 'acting')['on'])
+told(); check('still there', last(s, 'acting').get('error') == 'No.'); told(4); check('gone with the next step', last(s, 'acting').get('error') is None)
+room('choose ' + bans[0]); told(5); room('yes'); time.sleep(.2); check('a yes to what was before is none', len(m.of('act')) == 2)
+room('match m1'); until('asked', lambda: m.of('look')); check('not from under a page', not answer(s, 'act ban', 'pressed') and room('choose ' + bans[0])['sure'] is None); time.sleep(.2); check('nothing sent', len(m.of('act')) == 2)
+room('back'); room('choose ' + bans[0]); m.state('loading'); until('loads', lambda: s.has('load')); time.sleep(.1); o = room('nothing'); check('a run closes the question', o['sure'] is None and o['map'] is None); s.end()
+
 # maps that are over: only where there are plays, once, back at the match by themselves; and gone before a run of their own is loaded
 m = Site(); s = Sim(good, m); met(m); asked = []; hold_plays = threading.Event(); hold_plays.set()
 plays_bin = open(examples + '/plays.bin', 'rb').read(); batches = len(json.load(open(examples + '/plays.json')))

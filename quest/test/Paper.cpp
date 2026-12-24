@@ -546,6 +546,19 @@ static void Check() {
     Yes(w.Same(w), "the same"); { auto o = w; o.open.map = "7"; Yes(!w.Same(o), "a map chosen is something new"); o = w; o.site->can.pop_back(); Yes(!w.Same(o), "so is another site"); WatchNow n; o = w; o.watch = &n; Yes(!o.Same(o), "watching never stands still"); }
     w.open.watching = true; Is(w.Scene(), Scene::Watching, "watched"); w.open.typed = "x"; Is(w.Scene(), Scene::Typing, "typing"); w.open.trust = "x"; Is(w.Scene(), Scene::Trust, "the question");
     Is(with("done").Scene(), Scene::Pool, "a run that is over");
+    // a captain in their own match
+    {
+        auto own = std::make_shared<State>(*mine);
+        own->match = theirs; own->match->turn = Turn{"A", "BAN", {}}; own->match->maps[0].status = "open"; own->match->maps[0].order.reset();
+        own->manage = Manage{3, {Can{"ban", "Ban", "7", {}, "Ban Seventh?"}}};
+        View c{.linked = true, .connected = true, .state = own};
+        c.site = can;
+        Yes(c.Manage(), "their turn"); Yes(c.Offers("7") && !c.Chosen(), "none chosen by itself"); Is(c.Scene(), Scene::Pool, "the maps to choose from");
+        c.open.map = "7"; c.open.mapFor = "3 "; c.open.sure = own->manage->can[0]; c.open.after = 3; Yes(c.Chosen() && c.Asked(), "chosen, and asked about");
+        c.open.mapFor = "2 "; c.open.after = 2; Yes(!c.Chosen() && !c.Asked(), "before another step");
+        c.busy = true; Yes(!c.Manage(), "not with a run on"); c.busy = false; c.open.path = {{{"home", ""}}}; Yes(!c.Manage(), "not from under a page"); c.open.path.clear();
+        own->active = false; Yes(!c.Manage(), "not in another game"); own->active = true; c.site->can.pop_back(); Yes(!c.Manage(), "not where the site does not say so");
+    }
     // what an organiser's buttons go for
     Match pool;
     pool.id = "o"; pool.state = "PICKBAN"; pool.teams = m.teams;

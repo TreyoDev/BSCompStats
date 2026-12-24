@@ -49,6 +49,18 @@ namespace OneFifteen::Core {
         std::optional<int64_t> startAt;
         std::vector<RunPlayer> players;
     };
+    /// Something an organiser can press now. `label` is ready to show; `sure` is the question to ask first.
+    struct Can {
+        Text action, label;
+        MaybeText mapId, runId, sure;
+        bool operator==(const Can&) const = default;
+    };
+    struct Manage {
+        /// Picks and bans so far.
+        int after = 0;
+        std::vector<Can> can;
+        bool operator==(const Manage&) const = default;
+    };
     struct State {
         int64_t rev = 0;
         You you;
@@ -57,6 +69,8 @@ namespace OneFifteen::Core {
         std::optional<Match> match;
         std::optional<Run> run;
         std::vector<Text> stopped;
+        /// The picks or bans the player may press now, as their team's captain. None: none.
+        std::optional<Core::Manage> manage;
         bool Stopped(const Text& runId) const;
     };
 
@@ -91,19 +105,6 @@ namespace OneFifteen::Core {
         MaybeText picture;
         int live = 0, matches = 0;
         bool mine = false, manage = false, playable = false;
-    };
-
-    /// Something an organiser can press now. `label` is ready to show; `sure` is the question to ask first.
-    struct Can {
-        Text action, label;
-        MaybeText mapId, runId, sure;
-        bool operator==(const Can&) const = default;
-    };
-    struct Manage {
-        /// Picks and bans so far.
-        int after = 0;
-        std::vector<Can> can;
-        bool operator==(const Manage&) const = default;
     };
 
     /// `page`: as in At, or "gone": no such thing, or not for this player.

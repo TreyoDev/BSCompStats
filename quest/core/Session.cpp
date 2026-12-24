@@ -154,6 +154,12 @@ namespace OneFifteen::Core {
 
     void Session::Hear(const ServerMessage& m) {
         if (m.type == "state") {
+            // a captain's press shows in their own match. And what was wrong with one is no longer so once the step is another
+            if (!at) {
+                auto after = [](auto& s) { return s && s->manage ? std::optional(s->manage->after) : std::nullopt; };
+                if (acted) acting.clear();
+                if (after(m.state) != after(state)) actError.reset();
+            }
             state = m.state;
             // both become names of files, and not every site is ours
             if (state->run && !Fit(*state->run)) {
@@ -282,12 +288,16 @@ namespace OneFifteen::Core {
         return true;
     }
 
-    bool Session::Act(const Core::Page& on, const Core::Can& what) {
-        if (Acting() || !Can("manage") || !on.match || !on.manage || std::find(on.manage->can.begin(), on.manage->can.end(), what) == on.manage->can.end() || !at || *at != At{"match", on.match->id}) return false;
+    bool Session::Act(const Core::Manage& on, const Core::Can& what) {
+        const Core::Match* match = nullptr;
+        const std::optional<Core::Manage>* offered = nullptr;
+        if (!at) { if (state && state->match) { match = &*state->match; offered = &state->manage; } }
+        else if (page && page->match && *at == At{"match", page->match->id}) { match = &*page->match; offered = &page->manage; }
+        if (Acting() || !match || *offered != on || std::find(on.can.begin(), on.can.end(), what) == on.can.end() || !Can("manage")) return false;
         auto id = NewId();
         actError.reset();
-        Log::Info("Pressed: " + what.action + " " + what.mapId.value_or(what.runId.value_or("")) + " in match " + on.match->id);
-        if (connection.Say(Core::Act(id, on.match->id, what, on.manage->after))) {
+        Log::Info("Pressed: " + what.action + " " + what.mapId.value_or(what.runId.value_or("")) + " in match " + match->id);
+        if (connection.Say(Core::Act(id, match->id, what, on.after))) {
             acting = id;
             actedAt = Clock::Local();
             acted = false;

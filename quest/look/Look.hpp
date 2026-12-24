@@ -98,8 +98,10 @@ namespace OneFifteen {
         bool AsksUpdates() const { return updates && !AsksLogs() && (open.update || (updates == "ask" && linked && !tooOld && state && !busy && !open.sites)); }
         /// Something else than the player's own match is open.
         bool Away() const { return !open.path.empty(); }
-        /// What an organiser may press in the match that is open.
-        const Core::Manage* Manage() const { return Away() && page && page->match && page->manage && Has("manage") ? &*page->manage : nullptr; }
+        /// What an organiser may press in the match that is open, or a captain in their own when it is their turn.
+        const Core::Manage* Manage() const;
+        /// What a map has to be chosen for to be chosen still: see Open::mapFor.
+        Text ChosenFor() const;
         bool Offers(const Text& map) const;
         /// The map an organiser's buttons go for: the one chosen, for as long as it has any and nothing else has happened, else the one that is
         /// waited for or next. While a map is on, only that one, for no other is on screen, and only when chosen: the players come first then.

@@ -117,6 +117,7 @@ static void TestServerExamples(const fs::path& dir) {
                    R"({"type":"page","page":{"page":"tournament"}})", R"({"type":"welcome","site":[]})", R"({"type":"done"})"}) Seen(*ServerMessage::From(s));
     Yes("a page that makes no sense is gone", ServerMessage::From(R"({"type":"page","page":{"page":"match","match":{"teams":[]}}})")->page->page == "gone");
     Yes("a server says no more than it may", ServerMessage::From("{\"type\":\"page\",\"page\":{\"page\":\"home\",\"tournaments\":[" + [] { string s; for (int i = 0; i < 5000; i++) s += "{},"; return s; }() + "{}]}}")->page->tournaments.size() == 100);
+    Yes("nothing to press without a match", !ServerMessage::From(R"({"type":"state","manage":{"after":1,"can":[{"action":"ban"}]}})")->state->manage);
     Yes("a match without two teams is none", !ServerMessage::From(R"({"type":"state","match":{"teams":[]}})")->state->match);
     ServerMessage::From("{\"type\":" + string(200000, '['));
 }

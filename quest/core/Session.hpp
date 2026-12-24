@@ -80,8 +80,9 @@ namespace OneFifteen::Core {
         const std::optional<At>& LookingAt() const { return at; }
         /// What the server has said about that. Null: nothing yet.
         const std::shared_ptr<const Core::Page>& Page() const { return page; }
-        /// An organiser's press on what `on` offers. Sent once: whether it worked, `Done` says or the next page shows.
-        bool Act(const Core::Page& on, const Core::Can& what);
+        /// A press on what the open page offers an organiser, or the player's own match its captain. Sent once: whether it worked, `Done` says or
+        /// what comes next shows.
+        bool Act(const Core::Manage& on, const Core::Can& what);
         /// A press is on its way: nothing else is to be pressed until it is answered, or 8 seconds are over. When it worked, also until the
         /// page shows it: a second press on the old one would only get an error.
         bool Acting() const { return !acting.empty(); }

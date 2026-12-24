@@ -131,6 +131,16 @@ static void Put(Write& w, const At& at) {
     w.Close();
 }
 
+static void Put(Write& w, const Manage& m) {
+    w.Open("manage").Put("after", m.after).OpenList("can");
+    for (auto& c : m.can) {
+        w.Open(nullptr).Put("action", c.action).Put("label", c.label);
+        OrNull(w, "mapId", c.mapId); OrNull(w, "runId", c.runId); OrNull(w, "sure", c.sure);
+        w.Close();
+    }
+    w.CloseList().Close();
+}
+
 static void Put(Write& w, const Page& p) {
     Put(w, p.at);
     w.Open("page").Put("page", p.page);
@@ -147,13 +157,7 @@ static void Put(Write& w, const Page& p) {
         Put(w, p.match);
         Put(w, p.run);
         if (p.manage) {
-            w.Open("manage").Put("after", p.manage->after).OpenList("can");
-            for (auto& c : p.manage->can) {
-                w.Open(nullptr).Put("action", c.action).Put("label", c.label);
-                OrNull(w, "mapId", c.mapId); OrNull(w, "runId", c.runId); OrNull(w, "sure", c.sure);
-                w.Close();
-            }
-            w.CloseList().Close();
+            Put(w, *p.manage);
         } else w.Put("manage", nullptr);
     }
     w.Close();
@@ -168,6 +172,7 @@ static void Put(Write& w, const State& s) {
     else w.Put("event", nullptr);
     Put(w, s.match);
     Put(w, s.run);
+    if (s.manage) Put(w, *s.manage);
     w.Put("stopped", s.stopped).Close();
 }
 
@@ -426,6 +431,12 @@ int main(int argc, char** argv) {
         OrNull(w, "map", o.map); OrNull(w, "sure", o.sure ? o.sure->sure : MaybeText()); OrNull(w, "remove", o.remove); OrNull(w, "typed", o.typed); OrNull(w, "trust", o.trust); OrNull(w, "note", o.note); w.Put("log", o.log); OrNull(w, "logs", sites.Session().Logs()); w.Put("update", o.update); if (updates) { OrNull(w, "updates", updates->Choice()); OrNull(w, "newest", updates->Newest()); OrNull(w, "ready", updates->Ready()); } OrNull(w, "beside", sites.Session().Can("beside") ? MaybeText(Beside::Word(Beside::Of(beside.Word()))) : MaybeText());
         return w.Done();
     };
+    // of the page that is open, else of the player's own match
+    auto offered = [&]() -> std::optional<Manage> {
+        auto& s = sites.Session();
+        if (s.LookingAt()) return s.Page() ? s.Page()->manage : std::nullopt;
+        return s.State() ? s.State()->manage : std::nullopt;
+    };
     /// The room's buttons, by their names.
     auto press = [&](const string& what, const string& on) {
         if (what == "home") around.Home();
@@ -436,7 +447,7 @@ int main(int argc, char** argv) {
         else if (what == "watch") around.Watch(on.empty() ? MaybeText() : on);
         else if (what == "watched") around.Watched();
         else if (what == "choose") around.Choose(on);
-        else if (what == "press") { if (auto p = sites.Session().Page(); p && p->manage) for (auto& x : p->manage->can) if (x.action == on) { around.Press(x); break; } }
+        else if (what == "press") { if (auto m = offered()) for (auto& x : m->can) if (x.action == on) { around.Press(Can(x)); break; } }
         else if (what == "yes") around.Yes();
         else if (what == "no") around.No();
         else if (what == "sites") around.ShowSites(on != "off");
@@ -484,11 +495,11 @@ int main(int argc, char** argv) {
             else if (word == "raw" && a != string::npos) session.Line().Say(c.substr(a + 1));
             // look home, look tournament <id>, look match <id>, look nothing
             else if (word == "look") Out(Write().Put("ev", "look").Put("ok", session.Look(one == "nothing" ? std::nullopt : std::optional(At{one, two}))).Done());
-            // act <action> [mapId or runId]: what the page offers
+            // act <action> [mapId or runId]: what the page offers, or with none open the own match
             else if (word == "act") {
                 auto ok = false;
-                if (auto page = session.Page(); page && page->manage)
-                    for (auto& x : page->manage->can) if (x.action == one && (two.empty() || x.mapId == two || x.runId == two)) { ok = session.Act(*page, x); break; }
+                if (auto m = offered())
+                    for (auto& x : m->can) if (x.action == one && (two.empty() || x.mapId == two || x.runId == two)) { ok = session.Act(*m, x); break; }
                 Out(Write().Put("ev", "pressed").Put("ok", ok).Done());
             } else if (word == "add") Out(Write().Put("ev", "added").Put("ok", sites.Add(one)).Done());
             else if (word == "use") Out(Write().Put("ev", "used").Put("ok", sites.Use(one)).Done());

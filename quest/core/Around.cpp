@@ -91,10 +91,29 @@ namespace OneFifteen::Core {
         Changed();
     }
 
-    // ------------------------------------------------------------ organisers
+    // ------------------------------------------------------------ organisers, and captains in their own match
+
+    std::shared_ptr<const Manage> Around::Offered() const {
+        auto& s = sites.Session();
+        if (now.path.empty()) { auto& own = s.State(); return own && own->manage ? std::shared_ptr<const Manage>(own, &*own->manage) : nullptr; }
+        auto& p = s.Page();
+        return p && p->manage ? std::shared_ptr<const Manage>(p, &*p->manage) : nullptr;
+    }
 
     void Around::Choose(const Text& map) {
-        auto on = Open::For(sites.Session().Page().get());
+        auto& s = sites.Session();
+        if (now.path.empty()) {
+            auto on = Offered();
+            if (s.Acting() || !on) return;
+            auto it = std::find_if(on->can.begin(), on->can.end(), [&](auto& c) { return c.mapId == map; });
+            if (it == on->can.end()) return;
+            now.map = map;
+            now.mapFor = Open::For(s.State().get());
+            now.sure = *it;
+            now.after = on->after;
+            return Changed();
+        }
+        auto on = Open::For(s.Page().get());
         now.map = now.map == map && now.mapFor == on ? MaybeText() : map;
         now.mapFor = on;
         now.sure.reset();
@@ -103,18 +122,18 @@ namespace OneFifteen::Core {
 
     void Around::Press(const Can& what) {
         auto& s = sites.Session();
-        auto page = s.Page();
-        if (s.Acting() || !page || !page->manage) return;
+        auto on = Offered();
+        if (s.Acting() || !on) return;
         // (one that was asked about before another pick or ban is not on screen any more)
-        if (what.sure && (now.sure != what || now.after != page->manage->after)) {
+        if (what.sure && (now.sure != what || now.after != on->after)) {
             now.sure = what;
-            now.after = page->manage->after;
+            now.after = on->after;
             Changed();
         } else if (what.sure) Yes();
         else {
             auto press = what;
             if (now.sure) { now.sure.reset(); Changed(); }
-            s.Act(*page, press);
+            s.Act(*on, press);
         }
     }
 
@@ -124,13 +143,14 @@ namespace OneFifteen::Core {
         now.sure.reset();
         Changed();
         // the page may be a newer one than the question. "Take back the last ban?" was about the last one then
-        auto page = sites.Session().Page();
-        if (!page || !page->manage || page->manage->after != now.after) return;
-        for (auto& c : page->manage->can) if (c.action == what.action && c.mapId == what.mapId && c.runId == what.runId) { sites.Session().Act(*page, c); return; }
+        auto on = Offered();
+        if (!on || on->after != now.after) return;
+        for (auto& c : on->can) if (c.action == what.action && c.mapId == what.mapId && c.runId == what.runId) { sites.Session().Act(*on, c); return; }
     }
 
     void Around::No() {
         now.sure.reset();
+        if (now.path.empty()) now.map.reset();
         now.remove.reset();
         now.trust.reset();
         Changed();

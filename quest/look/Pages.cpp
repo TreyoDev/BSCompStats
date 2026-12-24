@@ -333,16 +333,17 @@ namespace OneFifteen {
         Box panel{g, 0, 0, 78, 80, Look::Panel, 4};
         Label title{g, {5, 5, 30, 7, 7}}, ready{g, {36, 5, 37, 7, 5}, Align::Right, Look::Muted}, error{g, {5, 13.4f, 68, 9, 4.6f, 3.8f, 2}, Align::Left, Look::Bad};
         Row<PlayerRow> players;
-        std::unique_ptr<Label> map, question;
+        std::unique_ptr<Label> map, choose, question;
         Row<Push> buttons;
         std::array<Can, Most> what;
         std::unique_ptr<Group> ask;
         std::unique_ptr<Push> yes, no;
 
         Things(Group& on, IRoom& room) : g(on) {
-            title.Text("Run it");
             for (size_t i = 0; i < Most; i++) players.push_back(std::make_unique<PlayerRow>(g));
             map = std::make_unique<Label>(g);
+            choose = std::make_unique<Label>(g, Label::Place{5, 33, 68, 12, 9}, Align::Center);
+            choose->Text("Choose a map");
             for (size_t i = 0; i < Most; i++) buttons.push_back(std::make_unique<Push>(g, "", 0, 0, 10, 9, false, [this, i, &room] { room.Press(what[i]); }));
             ask = std::make_unique<Group>(g);
             question = std::make_unique<Label>(*ask, Label::Place{5, 39.8f, 68, 22, 5.6f, 3.8f, 5}, Align::Center);
@@ -365,11 +366,17 @@ namespace OneFifteen {
 
         void Show(const View& v) {
             auto& can = v.Manage()->can;
+            // a captain in their own match
+            auto own = !v.Away();
+            title.Text(!own ? "Run it" : std::any_of(can.begin(), can.end(), [](auto& c) { return c.action == "ban"; }) ? "Your ban" : "Your pick");
             auto chosen = v.Chosen();
             auto always = RowsOf(can, {}), ofMap = chosen ? RowsOf(can, chosen->id) : Rows();
             auto asked = v.Asked();
             auto asks = asked != nullptr;
             ask->On(asks);
+            // who plays is on the left already: the question has the room
+            if (own) question->At(5, 24, 68, 34, 9, 4.6f, 5);
+            else question->At(5, 39.8f, 68, 22, 5.6f, 3.8f, 5);
             if (asks) question->Text(asked->sure ? *asked->sure : v.open.sure->sure.value_or(""));
 
             // from the bottom up: what is always there, above it what goes for the map, and the players in the room that is left
@@ -388,6 +395,7 @@ namespace OneFifteen {
                 return rows.empty() ? bottom : y;
             };
             auto top = asks ? 40 : put(always, Low);
+            choose->On(own && !asks && !chosen);
             map->On(!asks && chosen);
             if (!asks && chosen) {
                 top = put(ofMap, always.empty() ? Low : top - 3) - 7;
@@ -413,7 +421,7 @@ namespace OneFifteen {
             auto high = std::min(7.4f, (top - 3 - from + 1) / n - 1);
             for (size_t i = 0; i < Most; i++) {
                 auto& c = columns[i / 6];
-                auto on = i % 6 < c.size() && high >= 4.7f;
+                auto on = !own && i % 6 < c.size() && high >= 4.7f;
                 players[i]->g.On(on);
                 if (on) players[i]->Show(c[i % 6], sides[i / 6], false, 4 + i / 6 * 35.6f, from + i % 6 * (high + 1), 34.4f, high, run, false);
             }
