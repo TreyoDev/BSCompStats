@@ -47,3 +47,11 @@ ls -la "${files[@]}"
 # a draft until everything is there, so nobody gets half of it
 gh release create "v$version" --draft --target "$(git rev-parse HEAD)" --title "One Fifteen $version" --notes-file "${NOTES:?a file with what is new}" "${files[@]}"
 gh release edit "v$version" --draft=false --latest
+# what players get has to be what was built: GitHub has once lost one of the files of a release that was made anew
+got="$(mktemp -d)"
+for f in "${files[@]}"; do
+  n="$(basename "$f")"; at="download/v$version"; case "$n" in update.*) at=latest/download;; esac
+  for try in 1 2 3 4 5; do curl -fsSL -o "$got/$n" "https://github.com/TreyoDev/one-fifteen/releases/$at/$n" && break; sleep 3; done
+  cmp "$got/$n" "$f" || { echo "$n is not there as it was built: gh release upload v$version $f --clobber"; exit 1; }
+done
+echo "$version is out, and every file is there"
