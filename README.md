@@ -11,16 +11,16 @@ Take it from [the newest release](https://github.com/TreyoDev/one-fifteen/releas
 - **PC:** unpack the zip into your Beat Saber folder. You also need BSIPA, BeatSaberMarkupLanguage and SongCore.
 - **Quest:** install the qmod with your mod manager. It brings what it needs.
 
-Then open One Fifteen in the game's menu. It shows a code: type it on the site under Your game.
+Then open One Fifteen in the game's menu. It shows a code: type it on your tournament's Mod page on the site.
 
-The mod asks once whether it may update itself. If you say no, it only tells you when there is a newer version.
+The mod asks once whether it may update itself. If you say no, it tells you when there is a newer version and you can press Update now. Either way, the new version starts the next time you open the game.
 
 ## How a match goes
 
 1. The organiser sets up teams, map pools and matches on the site.
-2. Teams pick and ban. Everyone sees it on the site and in the game.
-3. The organiser loads the map, and it opens for every player by itself.
-4. The song starts at the same moment for everyone. It can't be paused.
+2. Captains pick and ban in the game or on the site, or the organisers do it for them.
+3. The picked map loads for every player by itself, and they press Ready.
+4. The organiser starts the song, or it starts by itself once everyone is ready. It starts at the same moment for everyone and can't be paused.
 5. Scores go to the site by themselves, with a replay of each player.
 
 Anyone who can see a match can watch it live, on the site or from inside the map in the game.
@@ -43,4 +43,8 @@ The stream overlay is its own repo: [BSOverlayKit](https://github.com/TreyoDev/B
 - **PC:** `GAME="/path/to/Beat Saber" pc/build.sh`. Needs mono and a modded game with BSML and SongCore.
 - **Quest:** `quest/build.sh`. Needs cmake, ninja and Android NDK 27.
 
-`release.sh` builds, signs and publishes both. The mods are in beta, and the Quest one hasn't been tried on a headset yet.
+`release.sh` builds, signs and publishes both.
+
+## Where it stands
+
+The mods are in beta. Both have been used in real matches, with PC and Quest 2 players in the same songs. Other Quest models haven't been tried yet.
