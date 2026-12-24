@@ -40,7 +40,7 @@ export default async function TournamentLayout({
       ? [{ href: `/t/${slug}/brackets`, label: 'Brackets', deep: true }]
       : []),
     ...(can(actor, 'CREATE_MATCH') ? [{ href: `/t/${slug}/custom`, label: 'Custom' }] : []),
-    ...(can(actor, 'MANAGE_TOURNAMENT') ? [tournament.modAllowed ? { href: `/t/${slug}/mod`, label: 'Mod' } : { href: `/t/${slug}/ta`, label: 'TA' }] : []),
+    ...(tournament.modAllowed ? [{ href: `/t/${slug}/mod`, label: 'Mod' }] : can(actor, 'MANAGE_TOURNAMENT') ? [{ href: `/t/${slug}/ta`, label: 'TA' }] : []),
     ...(can(actor, 'MANAGE_TOURNAMENT') ? [{ href: `/t/${slug}/settings`, label: 'Settings' }] : []),
   ];
 

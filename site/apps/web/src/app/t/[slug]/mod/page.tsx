@@ -4,6 +4,7 @@ import { prisma } from '@bscs/db';
 import { can } from '@bscs/core/match';
 import { LocalWhen } from '@/components/local-time';
 import { Button, Empty, PageHeader, Panel } from '@/components/ui';
+import { GetStarted } from '@/components/get-started';
 import { rosterGames } from '@/server/mod';
 import { setOrganisersPickDefault } from '@/server/mod-actions';
 import { getActorOrAnonymous } from '@/server/session';
@@ -12,13 +13,20 @@ export const dynamic = 'force-dynamic';
 
 export const metadata: Metadata = { title: 'Mod' };
 
-/** For organisers, where the One Fifteen mod is on: whose game is ready, who picks and bans, and how a player gets started. */
-export default async function ModPage({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<{ saved?: string }> }) {
+/**
+ * Made to be sent to a player: the download, and the box for the game's code, for anyone and before anything else. Under that, for
+ * organisers, whose game is ready and who picks and bans.
+ */
+export default async function ModPage({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<{ saved?: string; error?: string; done?: string }> }) {
   const { slug } = await params;
-  const { saved } = await searchParams;
-  const tournament = await prisma.tournament.findUnique({ where: { slug }, select: { id: true, name: true, modAllowed: true, organisersPickDefault: true } });
-  if (!tournament?.modAllowed) notFound();
-  if (!can(await getActorOrAnonymous(tournament.id), 'MANAGE_TOURNAMENT')) notFound();
+  const { saved, error, done } = await searchParams;
+  const tournament = await prisma.tournament.findUnique({ where: { slug }, select: { id: true, name: true, isPublic: true, modAllowed: true, organisersPickDefault: true } });
+  const actor = tournament && (await getActorOrAnonymous(tournament.id));
+  const start = <GetStarted back={`/t/${slug}/mod`} error={error} done={done} />;
+  // One they may not see, or none at all: the same page for both, with nothing in it of a tournament. The link in it works before they have an account.
+  if (!tournament || !actor || !can(actor, 'VIEW', { isPublic: tournament.isPublic })) return <div className="space-y-6"><PageHeader title="Play with One Fifteen" meta="The mod your matches run in" />{start}</div>;
+  if (!tournament.modAllowed) notFound();
+  if (!can(actor, 'MANAGE_TOURNAMENT')) return <div className="space-y-6"><PageHeader crumbs={[{ label: tournament.name, href: `/t/${slug}` }]} title="Mod" meta="Your matches here run in One Fifteen" />{start}</div>;
 
   const { teams, newest } = await rosterGames(tournament.id);
   // someone on two teams is one player
@@ -29,7 +37,8 @@ export default async function ModPage({ params, searchParams }: { params: Promis
 
   return (
     <div className="space-y-6">
-      <PageHeader crumbs={[{ label: tournament.name, href: `/t/${slug}` }]} title="Mod" meta="One Fifteen in the players' games" />
+      <PageHeader crumbs={[{ label: tournament.name, href: `/t/${slug}` }]} title="Mod" meta="Send players the link to this page: they see only the first part" />
+      {start}
 
       <Panel
         title="Players"
@@ -95,20 +104,6 @@ export default async function ModPage({ params, searchParams }: { params: Promis
           </label>
           <Button type="submit">Save</Button>
         </form>
-      </Panel>
-
-      <Panel title="How a player gets started">
-        <ol className="list-decimal space-y-1.5 pl-5 text-sm">
-          <li>
-            Install the <a href="https://github.com/TreyoDev/one-fifteen/releases/latest" className="underline decoration-faint underline-offset-2 hover:decoration-ink">One Fifteen mod</a>, for PC or Quest.
-            It can update itself after that, if the player says yes.
-          </li>
-          <li>Open One Fifteen in Beat Saber&apos;s menu. It shows a code.</li>
-          <li>
-            Sign in on this site and type the code under <a href="/account/game" className="underline decoration-faint underline-offset-2 hover:decoration-ink">Your game</a>, at the top.
-            Or an organiser types it on the team&apos;s page, under Games.
-          </li>
-        </ol>
       </Panel>
     </div>
   );

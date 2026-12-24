@@ -35,9 +35,11 @@ async function guess(userId: string, attempt: () => Promise<LinkOutcome>): Promi
 // ---- a player's own game
 
 export async function linkMyGame(formData: FormData): Promise<void> {
-  const back = '/account/game';
+  // from the page of their account, or a tournament's Mod page
+  const from = String(formData.get('back') ?? '');
+  const back = /^\/t\/[\w-]+\/mod$/.test(from) ? from : '/account/game';
   const user = await currentUser();
-  if (!user) redirect('/signin');
+  if (!user) redirect(`/signin?next=${encodeURIComponent(back)}`);
   const code = String(formData.get('code') ?? '');
   const mine = await prisma.player.findMany({ where: { userId: user.id }, select: { id: true } });
   // no player here, or several: an organiser says which. Nothing is worked out from names or ids.

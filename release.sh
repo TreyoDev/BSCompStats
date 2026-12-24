@@ -26,8 +26,8 @@ for f in dll, so:
     data = open(f, "rb").read()
     for home in {os.path.expanduser("~"), os.path.basename(os.path.expanduser("~"))}:
         if home.encode() in data or home.encode("utf-16-le") in data: sys.exit(f + " has a path of this computer in it")
-with zipfile.ZipFile(f"{out}/OneFifteen-PC-{version}.zip", "w", zipfile.ZIP_DEFLATED) as z: z.write(dll, "Plugins/OneFifteen.dll")
-shutil.copyfile("build/quest/OneFifteen.qmod", f"{out}/OneFifteen-Quest-{version}.qmod")
+with zipfile.ZipFile(f"{out}/OneFifteen-PC.zip", "w", zipfile.ZIP_DEFLATED) as z: z.write(dll, "Plugins/OneFifteen.dll")
+shutil.copyfile("build/quest/OneFifteen.qmod", f"{out}/OneFifteen-Quest.qmod")
 for f in dll, so: shutil.copyfile(f, f"{out}/{os.path.basename(f)}")
 with zipfile.ZipFile("build/quest/OneFifteen.qmod") as z:
     if z.read("libonefifteen.so") != open(so, "rb").read() or json.loads(z.read("mod.json"))["version"] != version: sys.exit("The qmod is not from this build")
@@ -41,7 +41,7 @@ json.dump({"version": version, "files": files}, open(f"{out}/update.json", "w"),
 PY
 openssl dgst -sha256 -sign "$key" -out "$out/update.sig" "$out/update.json"
 openssl dgst -sha256 -verify <(openssl rsa -in "$key" -pubout 2>/dev/null) -signature "$out/update.sig" "$out/update.json"
-files=("$out/OneFifteen-PC-$version.zip" "$out/OneFifteen-Quest-$version.qmod" "$out/OneFifteen.dll" "$out/libonefifteen.so" "$out/update.json" "$out/update.sig")
+files=("$out/OneFifteen-PC.zip" "$out/OneFifteen-Quest.qmod" "$out/OneFifteen.dll" "$out/libonefifteen.so" "$out/update.json" "$out/update.sig")
 ls -la "${files[@]}"
 [ "${1:-}" = publish ] || exit 0
 # a draft until everything is there, so nobody gets half of it

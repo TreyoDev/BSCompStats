@@ -27,7 +27,7 @@ export default async function SignInPage({ searchParams }: { searchParams: Promi
         <p className="mt-1 text-sm text-muted">
           {user
             ? `You are signed in as ${user.name ?? 'your account'}. Continuing with another provider attaches it to this account.`
-            : 'Captains and organisers sign in to pick, ban and set lineups. Viewing is open.'}
+            : 'New here? This makes your account too. You need one to link your game, pick, ban and set lineups; viewing is open.'}
         </p>
       </div>
 

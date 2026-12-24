@@ -459,26 +459,70 @@ describe('the Mod tab, and TA out of sight where the mod is on', () => {
     await redis.del(MOD_ONLINE_KEY);
   });
 
-  it('opens for organisers and site admins only, and only where the mod is on', async () => {
+  it('is for everyone who sees the tournament; the list of games and the settings for organisers only', async () => {
     const admin = await signIn(F.users.admin);
     for (const cookie of [organiser, admin]) {
-      expect((await page(tab, cookie)).status).toBe(200);
+      const { status, html } = await page(tab, cookie);
+      expect(status).toBe(200);
+      expect(html).toContain('organisersPickDefault');
+      expect(html.indexOf('OneFifteen-PC.zip')).toBeLessThan(html.indexOf('organisersPickDefault'));
       const bar = nav((await page(event, cookie)).html);
       expect(bar).toContain(`href="${tab}"`);
       expect(bar).not.toContain(`href="/t/${slug}/ta"`);
     }
-    // the player here captains Maroon
-    for (const cookie of [player, stranger, await signIn(F.users.viewer), '']) {
-      expect((await page(tab, cookie)).status).toBe(404);
-      expect(nav((await page(event, cookie)).html)).not.toContain(tab);
+    const isPublic = (on: boolean) => prisma.tournament.update({ where: { id }, data: { isPublic: on } });
+    const was = (await tournament()).isPublic;
+    try {
+      // the player here captains Maroon
+      for (const on of [true, false]) {
+        await isPublic(on);
+        for (const cookie of [player, stranger, '']) {
+          const { status, html } = await page(tab, cookie);
+          expect(status).toBe(200);
+          for (const there of ['OneFifteen-PC.zip', 'OneFifteen-Quest.qmod']) expect(html).toContain(there);
+          for (const theirs of ['organisersPickDefault', 'with no game linked', 'on an older version']) expect(html).not.toContain(theirs);
+          expect(forms(html).some(isCodeForm)).toBe(cookie !== '');
+          expect(html.includes(`/signin?next=${encodeURIComponent(tab)}`)).toBe(cookie !== player);
+          // nothing of a private tournament
+          expect(html.includes('MSU Winter Test Cup')).toBe(on);
+          expect(nav((await page(event, cookie)).html).includes(tab)).toBe(on);
+        }
+      }
+      // one that is not there looks the same as a private one
+      const bare = (html: string) => html.replace(/<script[\s\S]*?<\/script>/g, '').replaceAll('no-such-cup', slug).replace(/\?v=\d+/g, '');
+      expect(bare((await page('/t/no-such-cup/mod')).html)).toBe(bare((await page(tab)).html));
+      await isPublic(true);
+      await set({ modAllowed: false });
+      for (const cookie of [organiser, admin, player, '']) expect((await page(tab, cookie)).status).toBe(404);
+    } finally {
+      await isPublic(was);
+      await set({ modAllowed: false });
     }
     expect((await page(`/t/${slug}/ta`, organiser)).status).toBe(200);
-    await set({ modAllowed: false });
-    for (const cookie of [organiser, admin]) expect((await page(tab, cookie)).status).toBe(404);
     const bar = nav((await page(event, organiser)).html);
     expect(bar).toContain(`href="/t/${slug}/ta"`);
     expect(bar).not.toContain(tab);
     await set({ modAllowed: true });
+  });
+
+  it('links a game with the code typed there, and comes back to it; signing in does too', async () => {
+    await prisma.modDevice.deleteMany({});
+    const g = await newGame();
+    expect(await press(tab, player, isCodeForm, { code: g.code })).toContain(`${tab}?done=linked`);
+    expect((await linkStatus(g.linkId, g.secret)).status).toBe('linked');
+    expect((await page(tab, player)).html).toContain('You are linked');
+    expect(await press(tab, player, isCodeForm, { code: 'ZZZZZZ' })).toContain(`${tab}?error=`);
+    // signed out meanwhile
+    const form = forms((await page(tab, player)).html).find(isCodeForm)!;
+    const send = async (cookie: string, fields: object) => {
+      const body = new FormData();
+      for (const [k, v] of Object.entries({ ...form.fields, code: 'ZZZZZZ', ...fields })) body.append(k, v as string);
+      return decodeURIComponent((await fetch(BASE + tab, { method: 'POST', body, headers: { cookie, origin: BASE }, redirect: 'manual' })).headers.get('location') ?? '');
+    };
+    expect(await send('', {})).toContain(`/signin?next=${tab}`);
+    // nowhere else, whatever the form says
+    for (const back of ['https://example.org/t/x/mod', '//example.org', '/t/../mod', '/t/x/mod?y']) expect(await send(player, { back })).toContain('/account/game?error=');
+    await prisma.modDevice.deleteMany({});
   });
 
   it("shows each player's game, who is not ready first, and marks an old version", async () => {
