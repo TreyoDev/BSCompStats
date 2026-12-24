@@ -375,7 +375,7 @@ namespace OneFifteen
     sealed class Organiser
     {
         readonly Group g, ask;
-        readonly Label title, ready, error, map, question;
+        readonly Label title, ready, error, map, question, choose;
         readonly PlayerRow[] players = new PlayerRow[12];
         readonly Push[] buttons = new Push[12];
         readonly Can[] what = new Can[12];
@@ -388,6 +388,8 @@ namespace OneFifteen
             error = new Label(g, 5, 13.4f, 68, 9, 4.6f, Align.Left, Look.Bad, 3.8f, 2);
             for (var i = 0; i < players.Length; i++) players[i] = new PlayerRow(g);
             map = new Label(g);
+            choose = new Label(g, 5, 33, 68, 12, 9, Align.Center);
+            choose.Text = "Choose a map";
             for (var i = 0; i < buttons.Length; i++) { var n = i; buttons[i] = new Push(g, "", 0, 0, 10, 9, false, () => room.Press(what[n])); }
             ask = new Group(g);
             question = new Label(ask, 5, 39.8f, 68, 22, 5.6f, Align.Center, Look.Ink, 3.8f, 5);
@@ -423,6 +425,8 @@ namespace OneFifteen
             var asked = v.Asked;
             var asks = asked != null;
             ask.On = asks;
+            // who plays is on the left already: the question has the room
+            if (own) question.At(5, 24, 68, 34, 9, 4.6f); else question.At(5, 39.8f, 68, 22, 5.6f, 3.8f);
             if (asks) question.Text = asked.sure ?? v.open.sure.sure;
 
             // from the bottom up: what is always there, above it what goes for the map, and the players in the room that is left
@@ -443,9 +447,9 @@ namespace OneFifteen
                 return rows.Count == 0 ? bottom : y;
             }
             var top = asks ? 40 : Put(always, Low);
-            map.On = !asks && (chosen != null || own);
-            if (map.On && chosen == null) { top = 66; map.At(5, top, 68, 8, 6.4f, 3.8f); map.Text = "Choose a map"; }
-            else if (map.On)
+            choose.On = own && !asks && chosen == null;
+            map.On = !asks && chosen != null;
+            if (map.On)
             {
                 top = Put(ofMap, always.Count == 0 ? Low : top - 3) - 7;
                 map.At(5, top, 68, 6, 5.6f, 3.8f); map.Text = chosen.name;
@@ -466,7 +470,7 @@ namespace OneFifteen
             for (var i = 0; i < players.Length; i++)
             {
                 var c = columns[i / 6];
-                var on = i % 6 < c.Count && high >= 4.7f;
+                var on = !own && i % 6 < c.Count && high >= 4.7f;
                 players[i].On = on;
                 if (on) players[i].Show(c[i % 6], sides[i / 6], false, 4 + i / 6 * 35.6f, from + i % 6 * (high + 1), 34.4f, high, run != null, false);
             }
