@@ -101,7 +101,7 @@ export default async function MatchPage({
   if (!can(actor, 'VIEW', { isPublic: match.tournament.isPublic })) notFound();
 
   const canAct = match.pending
-    ? can(actor, 'MAKE_PICK_BAN', { teamId: match.pending.teamId, taMode: match.taMode })
+    ? can(actor, 'MAKE_PICK_BAN', { teamId: match.pending.teamId, taMode: match.taMode, organisersPick: match.organisersPick })
     : false;
   const pendingTeam =
     match.pending?.teamId === match.teamA.id ? match.teamA : match.teamB;
@@ -116,11 +116,15 @@ export default async function MatchPage({
     : captainedTeams.length > 0
       ? match.taMode
         ? `You captain ${captainedTeams.map((t) => t.name).join(' and ')}. This match runs through TournamentAssistant, so an organiser makes the picks and bans - tell them yours. You set your own team's lineups.`
-        : `You captain ${captainedTeams.map((t) => t.name).join(' and ')}. You can pick, ban and set lineups for your own team only, and only on its turn.`
+        : match.organisersPick
+          ? `You captain ${captainedTeams.map((t) => t.name).join(' and ')}. Only organisers pick and ban in this match, so tell one your choice. You set your own team's lineups.`
+          : `You captain ${captainedTeams.map((t) => t.name).join(' and ')}. You can pick, ban and set lineups for your own team only, and only on its turn.`
       : actor.userId
         ? match.taMode
           ? 'You are watching. This match runs through TournamentAssistant: organisers pick, ban and start each map, captains set lineups.'
-          : 'You are watching. Only team captains and organisers can pick, ban or set lineups.'
+          : match.organisersPick
+            ? 'You are watching. Only organisers can pick and ban in this match, and captains set lineups.'
+            : 'You are watching. Only team captains and organisers can pick, ban or set lineups.'
         : null;
 
   // Hidden lineups: until both teams have set every map, each side sees only
@@ -499,7 +503,9 @@ export default async function MatchPage({
                     <span className="text-muted">
                       {match.taMode
                         ? `Waiting for an organiser to enter ${pendingTeam.name}'s ${match.pending.type.toLowerCase()} (TournamentAssistant match).`
-                        : `Waiting for ${pendingTeam.name} to ${match.pending.type.toLowerCase()}.`}
+                        : match.organisersPick
+                          ? `Waiting for an organiser to enter ${pendingTeam.name}'s ${match.pending.type.toLowerCase()}.`
+                          : `Waiting for ${pendingTeam.name} to ${match.pending.type.toLowerCase()}.`}
                     </span>
                   )}
                 </p>

@@ -1,7 +1,8 @@
 import { Button, Empty, Field, Panel, inputClass } from './ui';
 import { createMatch } from '@/server/match-actions';
 import { PlayOrderSelect } from '@/components/play-order-select';
-import { TaModeToggle } from '@/components/ta-mode-toggle';
+import { PickModeToggle } from '@/components/pick-mode-toggle';
+import type { PickRules } from '@/lib/pick-rules';
 
 const SCORING_NAMES: Record<string, string> = { ACCURACY: 'Average accuracy', MATCH_POINTS: 'Match points' };
 
@@ -13,7 +14,7 @@ export function NewMatchForm({
   from,
   scoring,
   ownTeamIds,
-  taModeDefault,
+  picks,
 }: {
   tournamentId: string;
   teams: Array<{ id: string; name: string }>;
@@ -24,8 +25,8 @@ export function NewMatchForm({
   scoring: { mode: string; locked: boolean };
   /** For a captain setting up their own match: the teams they may put down as Team A. Everyone else: absent. */
   ownTeamIds?: string[];
-  /** New matches run through TournamentAssistant unless unticked here. */
-  taModeDefault: boolean;
+  /** Who picks and bans unless chosen otherwise here. */
+  picks: PickRules;
 }) {
   const sideA = ownTeamIds ? teams.filter((t) => ownTeamIds.includes(t.id)) : teams;
   const sideB = ownTeamIds ? teams.filter((t) => !ownTeamIds.includes(t.id) || sideA.length > 1) : teams;
@@ -113,7 +114,7 @@ export function NewMatchForm({
             </span>
           </span>
         </label>
-        <TaModeToggle defaultOn={taModeDefault} />
+        <PickModeToggle picks={picks} />
         <Button type="submit">Create match</Button>
       </form>
     </Panel>

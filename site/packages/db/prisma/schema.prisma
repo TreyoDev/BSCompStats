@@ -531,6 +531,8 @@ model Tournament {
   doubleFailedRuns Boolean @default(false)
   /// New matches run through TournamentAssistant unless whoever sets one up says otherwise.
   taModeDefault Boolean @default(false)
+  /// In new matches only organisers pick and ban, unless whoever sets one up says otherwise. Asked and used where the mod is on.
+  organisersPickDefault Boolean @default(false)
 
   /// Set while the replays shown on stream are locked (stream day): players and
   /// captains can no longer change theirs for this tournament, and what each
@@ -887,6 +889,9 @@ model Match {
   /// map, the worker starts it in TA (see TaLink), and the scores come from TA
   /// rather than BeatLeader. Fixed when the match is made.
   taMode Boolean @default(false)
+
+  /// Only organisers pick and ban, for both teams; captains still set their lineups. Fixed when the match is made.
+  organisersPick Boolean @default(false)
 
   scheduledAt DateTime?
   startedAt   DateTime?

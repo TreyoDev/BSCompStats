@@ -320,7 +320,8 @@ export async function setMatchRules(formData: FormData): Promise<void> {
       doubleFailedRuns: formData.get('doubleFailedRuns') === 'on',
       scoringLocked: formData.get('scoringLocked') === 'on',
       perfectFromBeatLeader: formData.get('perfectFromBeatLeader') === 'on',
-      taModeDefault: formData.get('taModeDefault') === 'on',
+      // not asked where our own mod is on: what is stored stays
+      ...(formData.has('taModeDefaultShown') ? { taModeDefault: formData.get('taModeDefault') === 'on' } : {}),
     },
     select: { slug: true, replayCounting: true, doubleFailedRuns: true },
   });

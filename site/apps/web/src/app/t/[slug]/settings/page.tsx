@@ -60,6 +60,7 @@ export default async function SettingsPage({
       doubleFailedRuns: true,
       perfectFromBeatLeader: true,
       taModeDefault: true,
+      modAllowed: true,
       pointsCurve: true,
       scorePull: true,
       pools: {
@@ -269,17 +270,21 @@ export default async function SettingsPage({
               <Note>Perfect % only sizes a map&apos;s points; it never decides who wins it. Set it per map on the pool page.</Note>
             </RuleBox>
           </fieldset>
-          <fieldset className="space-y-2 border-t border-edge pt-3">
-            <legend className="mb-1 text-xs font-medium text-faint">TournamentAssistant</legend>
-            <RuleBox name="taModeDefault" checked={tournament.taModeDefault}>
-              Run matches through TournamentAssistant
-              <Note>
-                Organisers pick and ban for both teams and start each map in TA for every player at once; captains still set
-                their lineups. Scores come from TA instead of BeatLeader. Whoever sets up a match can still turn it off for that
-                match. Matches already made keep theirs.
-              </Note>
-            </RuleBox>
-          </fieldset>
+          {!tournament.modAllowed && (
+            <fieldset className="space-y-2 border-t border-edge pt-3">
+              <legend className="mb-1 text-xs font-medium text-faint">TournamentAssistant</legend>
+              {/* Says the box was there: a save without it leaves the setting alone. */}
+              <input type="hidden" name="taModeDefaultShown" value="1" />
+              <RuleBox name="taModeDefault" checked={tournament.taModeDefault}>
+                Run matches through TournamentAssistant
+                <Note>
+                  Organisers pick and ban for both teams and start each map in TA for every player at once; captains still set
+                  their lineups. Scores come from TA instead of BeatLeader. Whoever sets up a match can still turn it off for that
+                  match. Matches already made keep theirs.
+                </Note>
+              </RuleBox>
+            </fieldset>
+          )}
           <Button type="submit">Save rules</Button>
         </form>
       </Panel>
@@ -341,7 +346,7 @@ export default async function SettingsPage({
           <p className="basis-full text-xs text-faint">
             Copied: teams and rosters, the player pool, each player&apos;s nickname, picture, saber colours and replays, team logos, map pools with
             their map types and pick/ban orders, scoring and format settings, staff and captains, and the brackets (empty of results). Not copied:
-            matches, the TournamentAssistant link and API keys. The copy is private and yours; this tournament is not changed. Scores on the maps
+            matches, {tournament.modAllowed ? 'the mod (a site admin allows it for each tournament)' : 'the TournamentAssistant link'} and API keys. The copy is private and yours; this tournament is not changed. Scores on the maps
             belong to the players, so the copy&apos;s pool boards fill in by themselves.
           </p>
         </form>

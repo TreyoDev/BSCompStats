@@ -2,6 +2,7 @@
 
 import { parsePlayOrder } from '@/lib/play-order';
 import { parseTaMode } from '@/lib/ta-mode';
+import { parseOrganisersPick } from '@/lib/pick-rules';
 
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
@@ -105,6 +106,7 @@ export async function createCustomMatch(formData: FormData): Promise<void> {
       blindLineups: formData.get('blindLineups') === 'on',
       playOrder: parsePlayOrder(formData.get('playOrder')),
       taMode: parseTaMode(formData),
+      organisersPick: parseOrganisersPick(formData),
       name: String(formData.get('name') ?? ''),
     });
   } catch (err) {
@@ -332,6 +334,7 @@ export async function startDraftMatch(formData: FormData): Promise<void> {
     blindLineups: formData.get('blindLineups') === 'on',
     playOrder: parsePlayOrder(formData.get('playOrder')),
     taMode: parseTaMode(formData),
+    organisersPick: parseOrganisersPick(formData),
   });
   if ('error' in opened) failBack(back, opened.error);
 

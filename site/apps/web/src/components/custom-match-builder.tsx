@@ -1,7 +1,8 @@
 'use client';
 
 import { PlayOrderSelect } from '@/components/play-order-select';
-import { TaModeToggle } from '@/components/ta-mode-toggle';
+import { PickModeToggle } from '@/components/pick-mode-toggle';
+import type { PickRules } from '@/lib/pick-rules';
 
 import { useState } from 'react';
 import { draftSequence, draftTeamSizes, type DraftOrder } from '@bscs/core/match';
@@ -36,13 +37,12 @@ export function CustomMatchBuilder({
   tournamentId,
   players: initialPlayers,
   pools,
-  taModeDefault,
+  picks,
 }: {
   tournamentId: string;
   players: BuilderPlayer[];
   pools: Array<{ id: string; name: string }>;
-  /** The tournament's default for running matches through TournamentAssistant. */
-  taModeDefault: boolean;
+  picks: PickRules;
 }) {
   const [mode, setMode] = useState<'manual' | 'draft'>('manual');
   const [players, setPlayers] = useState(initialPlayers);
@@ -228,7 +228,7 @@ export function CustomMatchBuilder({
 
           <Panel title="The match">
             <div className="space-y-3">
-              <MatchOptions pools={pools} sideNames={['Side A', 'Side B']} taModeDefault={taModeDefault} />
+              <MatchOptions pools={pools} sideNames={['Side A', 'Side B']} picks={picks} />
               <Button type="submit" disabled={onSide('A').length === 0 || onSide('B').length === 0}>
                 Create match
               </Button>
@@ -451,11 +451,11 @@ function PlayerLine({ player }: { player: BuilderPlayer }) {
 export function MatchOptions({
   pools,
   sideNames,
-  taModeDefault,
+  picks,
 }: {
   pools: Array<{ id: string; name: string }>;
   sideNames: [string, string];
-  taModeDefault: boolean;
+  picks: PickRules;
 }) {
   return (
     <>
@@ -487,7 +487,7 @@ export function MatchOptions({
           </span>
         </span>
       </label>
-      <TaModeToggle defaultOn={taModeDefault} />
+      <PickModeToggle picks={picks} />
     </>
   );
 }

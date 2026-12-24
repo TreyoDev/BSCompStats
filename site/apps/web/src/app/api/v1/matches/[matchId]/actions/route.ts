@@ -89,15 +89,15 @@ export async function POST(request: Request, { params }: { params: Promise<{ mat
     const ta = (outcome: TaOutcome) => {
       if ('error' in outcome) throw new ApiError(outcome.status, outcome.error);
     };
-    const { taMode } = (await prisma.match.findUnique({ where: { id: matchId }, select: { taMode: true } })) ?? { taMode: false };
+    const { taMode, organisersPick } = (await prisma.match.findUnique({ where: { id: matchId }, select: { taMode: true, organisersPick: true } })) ?? { taMode: false, organisersPick: false };
 
     let extra: Record<string, unknown> = {};
     switch (body.action) {
       case 'pick':
       case 'ban': {
         const actor = await getActorOrAnonymous(t.id);
-        if (taMode && !can(actor, 'MAKE_PICK_BAN', { teamId: typeof body.teamId === 'string' ? body.teamId : null, taMode })) {
-          throw new ApiError(403, 'This match runs through TournamentAssistant, so only an organiser picks and bans.');
+        if ((taMode || organisersPick) && !can(actor, 'MAKE_PICK_BAN', { teamId: typeof body.teamId === 'string' ? body.teamId : null, taMode, organisersPick })) {
+          throw new ApiError(403, taMode ? 'This match runs through TournamentAssistant, so only an organiser picks and bans.' : 'Only an organiser picks and bans in this match.');
         }
         const before = await matchForApi(matchId, actor);
         const step = before.pending;

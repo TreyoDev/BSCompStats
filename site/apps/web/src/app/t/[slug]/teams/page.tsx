@@ -1,3 +1,4 @@
+import { PICK_RULES, pickRules } from '@/lib/pick-rules';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
@@ -76,7 +77,7 @@ export default async function TeamsPage({
       captainsCreateMatches: true,
       matchScoring: true,
       scoringLocked: true,
-      taModeDefault: true,
+      ...PICK_RULES,
       divisions: {
         orderBy: { order: 'asc' },
         select: {
@@ -327,6 +328,7 @@ export default async function TeamsPage({
                             member={member}
                             alias={alias}
                             canManage={canManage}
+                            taId={!tournament.modAllowed}
                             indent={canManage ? 'pl-7' : ''}
                             when="when they are about to play, once they are on a team"
                           />
@@ -480,6 +482,7 @@ export default async function TeamsPage({
                         member={member}
                         alias={alias}
                         canManage={canManage}
+                        taId={!tournament.modAllowed}
                         indent="pl-11 sm:pl-12"
                         when="while this team is up next"
                       />
@@ -636,7 +639,7 @@ export default async function TeamsPage({
               pools={tournament.pools}
               from="teams"
               scoring={{ mode: tournament.matchScoring, locked: tournament.scoringLocked }}
-              taModeDefault={tournament.taModeDefault}
+              picks={pickRules(tournament)}
               ownTeamIds={can(actor, 'CREATE_MATCH') ? undefined : [...(actor.captainOfTeamIds ?? [])]}
             />
           )}
@@ -666,6 +669,7 @@ function PlayerSettings({
   member,
   alias,
   canManage,
+  taId,
   indent,
   when,
 }: {
@@ -675,6 +679,8 @@ function PlayerSettings({
   };
   alias: Awaited<ReturnType<typeof tournamentAliases>> extends Map<string, infer A> ? A | undefined : never;
   canManage: boolean;
+  /** Whether the id TournamentAssistant knows them by can be set here: not where our own mod is on. */
+  taId: boolean;
   /** Lines these blocks up under the player's name in the row they belong to. */
   indent: string;
   /** When the replays are shown, for the hint: "while this team is up next". */
@@ -684,7 +690,7 @@ function PlayerSettings({
   const replays = alias?.replays ?? [];
   return (
     <>
-    {canManage && (
+    {canManage && taId && (
       // TournamentAssistant finds players by platform id: Steam64 is the BeatLeader id, a Quest player's is not.
       <details className={`basis-full pb-1 text-xs ${indent}`}>
         <summary className="cursor-pointer text-faint hover:text-ink">

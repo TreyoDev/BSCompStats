@@ -26,7 +26,7 @@ export async function TeamGames({ teamId, players }: { teamId: string; players: 
     </span>
   );
   return (
-    <section className="mt-5 space-y-3 border-t border-edge pt-4 text-sm">
+    <section id="games" className="scroll-mt-20 mt-5 space-y-3 border-t border-edge pt-4 text-sm">
       <h3 className="font-head text-base">Games</h3>
       <p className="text-xs text-muted">The One Fifteen mod shows a code in the game. Type it here to say whose game that is.</p>
       <form action={linkPlayerGame} className="flex flex-wrap items-center gap-2">

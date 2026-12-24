@@ -1,3 +1,4 @@
+import { PICK_RULES, pickRules } from '@/lib/pick-rules';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
@@ -72,7 +73,7 @@ export default async function DraftPage({
           slug: true,
           name: true,
           isPublic: true,
-          taModeDefault: true,
+          ...PICK_RULES,
           pools: { orderBy: { createdAt: 'asc' }, select: { id: true, name: true } },
         },
       },
@@ -337,7 +338,7 @@ export default async function DraftPage({
               <MatchOptions
                 pools={draft.tournament.pools}
                 sideNames={[draft.teamA.name, draft.teamB.name]}
-                taModeDefault={draft.tournament.taModeDefault}
+                picks={pickRules(draft.tournament)}
               />
               <Button type="submit">Create match</Button>
             </form>

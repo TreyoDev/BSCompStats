@@ -1,5 +1,6 @@
+import { PICK_RULES, pickRules, type PickRules } from '@/lib/pick-rules';
 import { PlayOrderSelect } from '@/components/play-order-select';
-import { TaModeToggle } from '@/components/ta-mode-toggle';
+import { PickModeToggle } from '@/components/pick-mode-toggle';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
@@ -56,7 +57,7 @@ export default async function BracketPage({
       captainsCreateMatches: true,
       matchScoring: true,
       scoringLocked: true,
-      taModeDefault: true,
+      ...PICK_RULES,
       pools: { orderBy: { createdAt: 'asc' }, select: { id: true, name: true } },
     },
   });
@@ -70,7 +71,7 @@ export default async function BracketPage({
     );
 
   // What a match started here is scored on unless whoever starts it says otherwise.
-  const scoring: StartScoring = { mode: tournament.matchScoring, locked: tournament.scoringLocked, taModeDefault: tournament.taModeDefault };
+  const scoring: StartScoring = { mode: tournament.matchScoring, locked: tournament.scoringLocked, picks: pickRules(tournament) };
   const champion = bracket.teams.find((t) => t.id === bracket.championId);
 
   return (
@@ -313,11 +314,11 @@ function Tree({
   );
 }
 
-/** The tournament's default scoring, and whether every match must use it. Also its TournamentAssistant default. */
+/** The tournament's default scoring, and whether every match must use it. Also who picks and bans. */
 interface StartScoring {
   mode: string;
   locked: boolean;
-  taModeDefault: boolean;
+  picks: PickRules;
 }
 
 const SCORING_NAMES: Record<string, string> = { ACCURACY: 'Average accuracy', MATCH_POINTS: 'Match points' };
@@ -444,7 +445,7 @@ function SlotCard({
                         <span className="block text-faint">Each team sees only its own picks of players until every map is set.</span>
                       </span>
                     </label>
-                    <TaModeToggle compact defaultOn={scoring.taModeDefault} />
+                    <PickModeToggle compact picks={scoring.picks} />
                     <Button type="submit" className="h-9 w-full">
                       Start match
                     </Button>

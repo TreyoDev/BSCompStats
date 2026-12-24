@@ -116,6 +116,19 @@ export async function unlinkPlayerGame(formData: FormData): Promise<void> {
   revalidatePath(back);
 }
 
+/** Whether only organisers pick and ban in new matches, unless whoever sets one up says otherwise. */
+export async function setOrganisersPickDefault(formData: FormData): Promise<void> {
+  const id = String(formData.get('tournamentId'));
+  const actor = await getActor(id);
+  if (!actor || !can(actor, 'MANAGE_TOURNAMENT')) throw new Error('Only organisers can change this.');
+  const tournament = await prisma.tournament.findUniqueOrThrow({ where: { id }, select: { slug: true, modAllowed: true } });
+  // the Mod page is not there without the mod; Settings can say why
+  if (!tournament.modAllowed) failBack(`/t/${tournament.slug}/settings`, NOT_ALLOWED);
+  await prisma.tournament.update({ where: { id }, data: { organisersPickDefault: formData.get('organisersPickDefault') === 'on' } });
+  revalidatePath('/t', 'layout');
+  redirect(`/t/${tournament.slug}/mod?saved=picks`);
+}
+
 // ---- a site admin, for anyone (the Users page)
 
 async function forAnyone(formData: FormData) {

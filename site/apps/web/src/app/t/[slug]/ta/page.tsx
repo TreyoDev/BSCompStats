@@ -75,6 +75,7 @@ export default async function TaPage({
       id: true,
       name: true,
       taModeDefault: true,
+      modAllowed: true,
       storeReplays: true,
       taLink: { select: { enabled: true, host: true, port: true, token: true, tokenName: true, tokenUserId: true, signedInBy: true, taTournamentName: true, options: true } },
     },
@@ -397,7 +398,7 @@ export default async function TaPage({
                 </FieldAction>
               </form>
             </div>
-            {!tournament.taModeDefault && (
+            {!tournament.taModeDefault && !tournament.modAllowed && (
               <p className="mt-3 text-xs text-warn">
                 New matches here do not run through TournamentAssistant by default. Tick &quot;Run matches through TournamentAssistant&quot; under
                 Settings, Match rules, or tick it when you set a match up.

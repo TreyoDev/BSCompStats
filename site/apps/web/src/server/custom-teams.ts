@@ -3,6 +3,7 @@ import { randomInt } from 'node:crypto';
 import { prisma, type Prisma } from '@bscs/db';
 import { parsePickBanSequence, withPickBanSequence } from '@bscs/core/match';
 import { assertPoolIsBigEnough, parseFormat, PickBanError, setAsideTiebreaker } from './match-helpers';
+import type { TaModeChoice } from '@/lib/ta-mode';
 import { parsePointsCurve, parseReplayCounting, parseScoringMode } from '@bscs/core/match';
 
 /**
@@ -127,8 +128,10 @@ export async function openMatch(input: {
   scoring?: string | null;
   /** PICKS_FIRST or PLAY_EACH_PICK for this match only; the tournament's default where not given. */
   playOrder?: PlayOrder | null;
-  /** Run through TournamentAssistant; the tournament's default where not given. */
-  taMode?: boolean | null;
+  /** Run through TournamentAssistant; the tournament's default where not given. Where our own mod is on, only when asked for by name. */
+  taMode?: TaModeChoice;
+  /** Only organisers pick and ban; where not given, the tournament's default if our own mod is on, else no. */
+  organisersPick?: boolean | null;
 }): Promise<{ matchId: string } | { error: string }> {
   const { tournamentId, poolId, teamAId, teamBId } = input;
   if (teamAId === teamBId) return { error: 'A team cannot play itself - choose two different teams.' };
@@ -140,7 +143,7 @@ export async function openMatch(input: {
     }),
     prisma.tournament.findUnique({
       where: { id: tournamentId },
-      select: { defaultFormat: true, matchScoring: true, scoringLocked: true, pointsCurve: true, replayCounting: true, doubleFailedRuns: true, taModeDefault: true },
+      select: { defaultFormat: true, matchScoring: true, scoringLocked: true, pointsCurve: true, replayCounting: true, doubleFailedRuns: true, taModeDefault: true, modAllowed: true, organisersPickDefault: true },
     }),
     prisma.team.findMany({
       where: { id: { in: [teamAId, teamBId] }, division: { tournamentId }, playerPool: false },
@@ -205,7 +208,8 @@ export async function openMatch(input: {
       // Kept with the match too, so the result it was played under stands.
       replayCounting: parseReplayCounting(tournament.replayCounting),
       doubleFailedRuns: tournament.doubleFailedRuns,
-      taMode: input.taMode ?? tournament.taModeDefault,
+      taMode: tournament.modAllowed ? input.taMode === 'asked' : (input.taMode ?? tournament.taModeDefault) !== false,
+      organisersPick: input.organisersPick ?? (tournament.modAllowed && tournament.organisersPickDefault),
     },
     select: { id: true },
   });

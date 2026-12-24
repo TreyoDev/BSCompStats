@@ -61,6 +61,7 @@ export async function duplicateTournament(formData: FormData): Promise<void> {
           replayCounting: source.replayCounting,
           doubleFailedRuns: source.doubleFailedRuns,
           taModeDefault: source.taModeDefault,
+          organisersPickDefault: source.organisersPickDefault,
         },
         select: { id: true, slug: true },
       });

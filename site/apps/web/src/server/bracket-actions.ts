@@ -2,6 +2,7 @@
 
 import { parsePlayOrder } from '@/lib/play-order';
 import { parseTaMode } from '@/lib/ta-mode';
+import { parseOrganisersPick } from '@/lib/pick-rules';
 
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
@@ -175,6 +176,7 @@ export async function startBracketMatch(formData: FormData): Promise<void> {
     scoring: formData.get('scoring') ? String(formData.get('scoring')) : null,
     playOrder: parsePlayOrder(formData.get('playOrder')),
     taMode: parseTaMode(formData),
+    organisersPick: parseOrganisersPick(formData),
   });
   if ('error' in opened) failBack(back, opened.error);
 

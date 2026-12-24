@@ -4,6 +4,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { Redis } from 'ioredis';
 import { replayPath } from '@bscs/core/match';
 import { PrismaClient } from '@prisma/client';
+import { generateBracket } from '@bscs/core';
 import { createLink, deviceOf, linkStatus, loadMap, MOD_ONLINE_KEY, startRun } from '@bscs/mod';
 
 const BASE = process.env.TEST_APP_URL ?? 'http://127.0.0.1:3110';
@@ -403,5 +404,198 @@ describe('running a map', () => {
     expect(await prisma.modRun.count({ where: { matchMap: { matchId: match.id } } })).toBe(3);
     expect(forms((await page(path, player)).html).some((f) => f.has('do'))).toBe(false);
     await prisma.match.delete({ where: { id: match.id } });
+  });
+});
+
+describe('the Mod tab, and TA out of sight where the mod is on', () => {
+  type Form = ReturnType<typeof forms>[number];
+  const id = F.tournament.id as string;
+  const [tab, event, settings, custom] = [`/t/${slug}/mod`, `/t/${slug}`, `/t/${slug}/settings`, `/t/${slug}/custom`];
+  const nav = (html: string) => /<nav aria-label="Tournament sections"[\s\S]*?<\/nav>/.exec(html)?.[0] ?? '';
+  const set = (data: { modAllowed?: boolean; taModeDefault?: boolean; organisersPickDefault?: boolean }) => prisma.tournament.update({ where: { id }, data });
+  const tournament = () => prisma.tournament.findUniqueOrThrow({ where: { id } });
+  const ticked = (html: string, name: string) => /checked=""/.test(new RegExp(`<input[^>]*name="${name}"[^>]*>`).exec(html)![0]);
+  const isNewMatch = (f: Form) => f.has('teamAId') && f.has('coinFlip');
+  const isRules = (f: Form) => f.has('captainsPullScores');
+  const isPicks = (f: Form) => f.has('organisersPickDefault');
+  const pair = { teamAId: Maroon.id, teamBId: White.id, poolId: F.pools.group, coinFlip: 'A' };
+  const made: string[] = [];
+  /** The match a form or the API made. */
+  const matchAt = async (where: string) => {
+    const matchId = /\/match\/([^/?]+)/.exec(where)?.[1];
+    if (!matchId) throw new Error(`no match: ${where}`);
+    made.push(matchId);
+    return prisma.match.findUniqueOrThrow({ where: { id: matchId } });
+  };
+  const byApi = async (path: string, body: object) => {
+    const res = await fetch(`${BASE}/api/v1${path}`, { method: 'POST', headers: { authorization: `Bearer ${F.keys.organiser}`, 'content-type': 'application/json' }, body: JSON.stringify(body) });
+    const json = (await res.json()) as any;
+    if (!json.match) throw new Error(JSON.stringify(json));
+    return matchAt(`/match/${json.match.id}`);
+  };
+  /** A page's form as someone else sends it. */
+  const sendAs = async (cookie: string, path: string, form: Form, fill: Record<string, string>) => {
+    const body = new FormData();
+    for (const [k, v] of Object.entries({ ...form.fields, ...fill })) body.append(k, v);
+    await fetch(BASE + path, { method: 'POST', body, headers: { cookie, origin: BASE }, redirect: 'manual' });
+  };
+  let bracketId = '';
+
+  beforeAll(async () => {
+    const bracket = await prisma.bracket.create({
+      data: {
+        tournamentId: id, name: 'Mod bracket', format: 'SINGLE_ELIM', poolId: F.pools.group,
+        entries: { create: [Maroon.id, White.id, F.teams.Cowbell.id, F.teams.Bulldogs.id].map((teamId, i) => ({ teamId, seed: i + 1 })) },
+        nodes: { create: generateBracket('SINGLE_ELIM', 4).map((n) => ({ key: n.key, section: n.section, round: n.round, position: n.position, sources: { a: n.a, b: n.b } })) },
+      },
+    });
+    bracketId = bracket.id;
+  });
+  afterAll(async () => {
+    await set({ modAllowed: true, taModeDefault: false, organisersPickDefault: false });
+    await prisma.bracket.delete({ where: { id: bracketId } });
+    await prisma.match.deleteMany({ where: { id: { in: made } } });
+    await prisma.modDevice.deleteMany({});
+    await redis.del(MOD_ONLINE_KEY);
+  });
+
+  it('opens for organisers and site admins only, and only where the mod is on', async () => {
+    const admin = await signIn(F.users.admin);
+    for (const cookie of [organiser, admin]) {
+      expect((await page(tab, cookie)).status).toBe(200);
+      const bar = nav((await page(event, cookie)).html);
+      expect(bar).toContain(`href="${tab}"`);
+      expect(bar).not.toContain(`href="/t/${slug}/ta"`);
+    }
+    // the player here captains Maroon
+    for (const cookie of [player, stranger, await signIn(F.users.viewer), '']) {
+      expect((await page(tab, cookie)).status).toBe(404);
+      expect(nav((await page(event, cookie)).html)).not.toContain(tab);
+    }
+    expect((await page(`/t/${slug}/ta`, organiser)).status).toBe(200);
+    await set({ modAllowed: false });
+    for (const cookie of [organiser, admin]) expect((await page(tab, cookie)).status).toBe(404);
+    const bar = nav((await page(event, organiser)).html);
+    expect(bar).toContain(`href="/t/${slug}/ta"`);
+    expect(bar).not.toContain(tab);
+    await set({ modAllowed: true });
+  });
+
+  it("shows each player's game, who is not ready first, and marks an old version", async () => {
+    await prisma.modDevice.deleteMany({});
+    const add = (playerId: string, platform: string, modVersion: string, lastSeenAt: Date | null, activeAt: Date | null = null) =>
+      prisma.modDevice.create({ data: { playerId, keyHash: `tab ${Math.random()}`, platform, modVersion, gameVersion: '0', lastSeenAt, activeAt } });
+    const erins = await add(Erin, 'pc', '0.1.10', new Date());
+    // the one she used last is off, the other is on: that one counts
+    await add(Erin, 'quest', '0.1.9', new Date(), new Date());
+    await add(Trey, 'quest', '0.1.9', new Date('2026-01-02T03:04:05Z'));
+    await add(White.players.Kaiden, 'pc', '0.1.10', null);
+    await redis.del(MOD_ONLINE_KEY);
+    await redis.hset(MOD_ONLINE_KEY, erins.id, 1);
+
+    const html = (await page(tab, organiser)).html.replace(/<!-- -->/g, '');
+    const all = Object.keys(F.players).length;
+    expect(html).toContain(`1 of ${all} online · 2 offline · ${all - 3} with no game linked · 1 on an older version`);
+    const rows = (html.match(/<tr>[\s\S]*?<\/tr>/g) ?? []).map((r) => ({ html: r, text: r.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim() }));
+    const row = (name: string) => rows.find((r) => r.text.startsWith(`${name} `))!;
+    expect(row('Erin').text).toBe('Erin Online , PC 0.1.10 Now');
+    expect(row('Trey').text).toBe('Trey Offline , Quest 0.1.9 (older)');
+    expect(row('Trey').html).toContain('2026-01-02T03:04:05.000Z');
+    expect(row('Kaiden').text).toBe('Kaiden Offline , PC 0.1.10 Never');
+    expect(row('Mia').text).toBe('Mia No game linked');
+    expect(row('Mia').html).toContain(`href="/t/${slug}/teams?team=${Maroon.id}#games"`);
+    const order = rows.map((r) => r.text.split(' ')[0]);
+    expect(order.indexOf('Mia')).toBeLessThan(order.indexOf('Trey'));
+    expect(order.indexOf('Trey')).toBeLessThan(order.indexOf('Erin'));
+    expect((await page(teamPage, organiser)).html).toContain('id="games"');
+  });
+
+  it('keeps "Only organisers pick and ban" as the default of new matches; a captain cannot change it', async () => {
+    expect(ticked((await page(tab, organiser)).html, 'organisersPickDefault')).toBe(false);
+    const form = forms((await page(tab, organiser)).html).find(isPicks)!;
+    await sendAs(player, tab, form, { organisersPickDefault: 'on' });
+    expect((await tournament()).organisersPickDefault).toBe(false);
+    expect(await press(tab, organiser, isPicks, { organisersPickDefault: 'on' })).toContain('/mod?saved=picks');
+    expect((await tournament()).organisersPickDefault).toBe(true);
+    for (const path of [event, `/t/${slug}/teams`, custom]) {
+      const { html } = await page(path, organiser);
+      expect(ticked(html, 'organisersPick'), path).toBe(true);
+      expect(html, path).not.toContain('name="taMode"');
+      expect(html, path).not.toContain('Run through TournamentAssistant');
+    }
+    // the bracket's form opens in the browser: the page only brings it along
+    const bracket = (await page(`/t/${slug}/bracket/${bracketId}`, organiser)).html;
+    expect(bracket).toContain('organisersPickShown');
+    expect(bracket).not.toContain('taModeShown');
+    // the form's own answer counts, ticked or not; the API without one takes the default
+    expect((await matchAt(await press(event, organiser, isNewMatch, pair))).organisersPick).toBe(false);
+    expect((await matchAt(await press(event, organiser, isNewMatch, { ...pair, organisersPick: 'on' }))).organisersPick).toBe(true);
+    expect((await byApi(`/tournaments/${slug}/matches`, pair)).organisersPick).toBe(true);
+    expect((await byApi(`/tournaments/${slug}/matches`, { ...pair, organisersPick: false })).organisersPick).toBe(false);
+    await press(tab, organiser, isPicks);
+    expect((await tournament()).organisersPickDefault).toBe(false);
+    expect((await byApi(`/tournaments/${slug}/matches`, pair)).organisersPick).toBe(false);
+  });
+
+  it('makes no match in TA mode by itself, whatever the stored default says', async () => {
+    await set({ taModeDefault: true });
+    expect((await matchAt(await press(event, organiser, isNewMatch, pair))).taMode).toBe(false);
+    // a form left open since before the mod was switched on
+    expect((await matchAt(await press(event, organiser, isNewMatch, { ...pair, taModeShown: '1', taMode: 'on' }))).taMode).toBe(false);
+    expect((await byApi(`/tournaments/${slug}/matches`, pair)).taMode).toBe(false);
+    const slots = await prisma.bracketNode.findMany({ where: { bracketId, round: 1 }, orderBy: { position: 'asc' } });
+    expect((await byApi(`/brackets/${bracketId}/start`, { key: slots[0]!.key })).taMode).toBe(false);
+    expect((await byApi(`/brackets/${bracketId}/start`, { key: slots[1]!.key, taMode: true })).taMode).toBe(true);
+    // asked for by name it still is, and such a match can be finished: it keeps its badge
+    const ta = await byApi(`/tournaments/${slug}/matches`, { ...pair, taMode: true });
+    expect(ta.taMode).toBe(true);
+    expect((await page(`/t/${slug}/match/${ta.id}`, organiser)).html).toContain('Run through TournamentAssistant: organisers pick');
+  });
+
+  it('a save of the settings keeps the stored TA default, which is not shown', async () => {
+    await set({ taModeDefault: true });
+    const { html } = await page(settings, organiser);
+    expect(html).not.toContain('TournamentAssistant');
+    expect(await press(settings, organiser, isRules)).toContain('saved=rules');
+    expect(await tournament()).toMatchObject({ taModeDefault: true, captainsPullScores: false });
+    await press(settings, organiser, isRules, { captainsPullScores: 'on' });
+    expect((await page(teamPage, organiser)).html).not.toContain('name="taPlatformId"');
+  });
+
+  it('a captain is told, and refused, where only organisers pick', async () => {
+    const match = await matchAt(await press(event, organiser, isNewMatch, { ...pair, organisersPick: 'on' }));
+    const path = `/t/${slug}/match/${match.id}`;
+    const isPick = (f: Form) => f.has('poolMapId') && f.has('teamId');
+    const { html } = await page(path, player);
+    expect(html).toContain('Only organisers pick and ban in this match');
+    expect(html.replace(/<!-- -->/g, '')).toContain('Waiting for an organiser to enter Maroon');
+    expect(html).not.toContain('TournamentAssistant');
+    const form = forms(html).find(isPick)!;
+    expect(form.html).toContain('disabled=""');
+    await sendAs(player, path, form, {});
+    expect(await prisma.matchAction.count({ where: { matchId: match.id } })).toBe(0);
+    await press(path, organiser, isPick);
+    expect(await prisma.matchAction.count({ where: { matchId: match.id } })).toBe(1);
+    // the same match without it: hers to pick
+    await prisma.match.update({ where: { id: match.id }, data: { organisersPick: false } });
+    await prisma.matchAction.deleteMany({ where: { matchId: match.id } });
+    await sendAs(player, path, forms((await page(path, player)).html).find(isPick)!, {});
+    expect(await prisma.matchAction.count({ where: { matchId: match.id } })).toBe(1);
+  });
+
+  it('changes nothing where the mod is not on', async () => {
+    await set({ modAllowed: false, taModeDefault: true, organisersPickDefault: true });
+    const { html } = await page(event, organiser);
+    expect(ticked(html, 'taMode')).toBe(true);
+    expect(html).not.toContain('name="organisersPick"');
+    expect(await byApi(`/tournaments/${slug}/matches`, pair)).toMatchObject({ taMode: true, organisersPick: false });
+    expect(await matchAt(await press(event, organiser, isNewMatch, { ...pair, taMode: 'on' }))).toMatchObject({ taMode: true, organisersPick: false });
+    expect(await matchAt(await press(event, organiser, isNewMatch, pair))).toMatchObject({ taMode: false, organisersPick: false });
+    expect((await page(teamPage, organiser)).html).toContain('name="taPlatformId"');
+    expect((await page(settings, organiser)).html).toContain('Run matches through TournamentAssistant');
+    await press(settings, organiser, isRules, { captainsPullScores: 'on' });
+    expect((await tournament()).taModeDefault).toBe(false);
+    await press(settings, organiser, isRules, { captainsPullScores: 'on', taModeDefault: 'on' });
+    expect((await tournament()).taModeDefault).toBe(true);
   });
 });

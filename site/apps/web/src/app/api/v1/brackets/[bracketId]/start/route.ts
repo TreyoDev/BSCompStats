@@ -8,8 +8,9 @@ export const dynamic = 'force-dynamic';
 
 /**
  * Start the match for a bracket slot that is ready, on the slot's pool.
- * Body: { key: "W1-1", coinFlip?: "A" | "B" | "RANDOM", blindLineups?, playOrder?, scoring?, taMode? }
- * taMode: run it through TournamentAssistant; the tournament's default where left out.
+ * Body: { key: "W1-1", coinFlip?: "A" | "B" | "RANDOM", blindLineups?, playOrder?, scoring?, taMode?, organisersPick? }
+ * taMode: run it through TournamentAssistant; the tournament's default where left out, or false where the One Fifteen mod is on.
+ * organisersPick: only organisers pick and ban; left out, the tournament's default where the mod is on, else false.
  */
 export async function POST(request: Request, { params }: { params: Promise<{ bracketId: string }> }) {
   const { bracketId } = await params;
@@ -25,10 +26,11 @@ export async function POST(request: Request, { params }: { params: Promise<{ bra
     fd.set('coinFlip', typeof b.coinFlip === 'string' ? (b.coinFlip as string) : 'A');
     for (const k of ['playOrder', 'scoring', 'name'] as const) if (typeof b[k] === 'string') fd.set(k, b[k] as string);
     if (b.blindLineups === true) fd.set('blindLineups', 'on');
-    if (b.taMode !== undefined) {
-      if (typeof b.taMode !== 'boolean') throw new ApiError(400, '"taMode" is true or false.');
-      fd.set('taModeShown', '1');
-      if (b.taMode) fd.set('taMode', 'on');
+    for (const k of ['taMode', 'organisersPick'] as const) {
+      if (b[k] === undefined) continue;
+      if (typeof b[k] !== 'boolean') throw new ApiError(400, `"${k}" is true or false.`);
+      fd.set(`${k}Shown`, 'api');
+      if (b[k]) fd.set(k, 'on');
     }
     const path = await runRedirectingAction(() => startBracketMatch(fd));
     const matchId = path?.match(/\/match\/([^/]+)$/)?.[1];

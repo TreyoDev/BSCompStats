@@ -20,6 +20,7 @@
  * match is run from TA's side, where one person presses start for everyone,
  * so the captains say what they want and an organiser enters it. Lineups stay
  * with the captains - TA only needs to know who plays, not who chose them.
+ * A match can have that rule without TA too: "Only organisers pick and ban".
  */
 
 export type GlobalRole = 'USER' | 'ADMIN';
@@ -74,6 +75,8 @@ export interface ActionContext {
   matchTeamIds?: readonly string[];
   /** The match runs through TournamentAssistant: organisers pick and ban. */
   taMode?: boolean;
+  /** Only organisers pick and ban in this match, TA or not. */
+  organisersPick?: boolean;
 }
 
 /** Roles that administer a tournament rather than compete in it. */
@@ -144,8 +147,8 @@ export function can(actor: Actor, action: Action, context: ActionContext = {}): 
       );
 
     case 'MAKE_PICK_BAN':
-      // In TA mode the organisers run pick and ban, even for a captain's own team.
-      if (context.taMode === true) return staff;
+      // In TA mode, or where the match says so, the organisers run pick and ban, even for a captain's own team.
+      if (context.taMode === true || context.organisersPick === true) return staff;
       return staff || isCaptainOf(actor, context.teamId);
 
     case 'SET_LINEUP':

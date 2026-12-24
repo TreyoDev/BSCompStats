@@ -1,6 +1,8 @@
 import { prisma } from '@bscs/db';
 import { managed, MOD_CHANNEL, MOD_ONLINE_KEY } from '@bscs/mod';
+import { compareVersions } from '@/lib/mod-version';
 import { getPublisher } from '@/lib/redis';
+import { tournamentAliases } from './aliases';
 
 /** Tell the game server something changed, so games hear of it now rather than at its next look. */
 export const pokeGames = () => getPublisher().publish(MOD_CHANNEL, '{}').catch(() => {});
@@ -35,6 +37,38 @@ export async function gamesOf(playerIds: string[]) {
   }));
 }
 export type LinkedGame = Awaited<ReturnType<typeof gamesOf>>[number];
+
+/**
+ * Every team entered in a tournament, with each player's game: the connected one in use, else the one last used. Who is
+ * not connected comes first. `newest` is the newest version among all these players' games.
+ */
+export async function rosterGames(tournamentId: string) {
+  const [teams, aliases] = await Promise.all([
+    prisma.team.findMany({
+      where: { division: { tournamentId }, adHoc: false, playerPool: false },
+      orderBy: [{ division: { order: 'asc' } }, { name: 'asc' }],
+      select: { id: true, name: true, members: { orderBy: { order: 'asc' }, select: { player: { select: { id: true, name: true } } } } },
+    }),
+    tournamentAliases(tournamentId),
+  ]);
+  const games = await gamesOf([...new Set(teams.flatMap((t) => t.members.map((m) => m.player.id)))]);
+  const newest = games.map((g) => g.modVersion).sort(compareVersions).at(-1) ?? null;
+  const rank = (g: LinkedGame | null) => (!g ? 0 : g.online ? 2 : 1);
+  return {
+    newest,
+    teams: teams.map((t) => ({
+      id: t.id,
+      name: t.name,
+      players: t.members
+        .map(({ player }) => {
+          const theirs = games.filter((g) => g.playerId === player.id);
+          const game = theirs.find((g) => g.online) ?? theirs[0] ?? null;
+          return { id: player.id, name: aliases.get(player.id)?.nickname || player.name, game, older: !!game && compareVersions(game.modVersion, newest!) < 0 };
+        })
+        .sort((a, b) => rank(a.game) - rank(b.game)),
+    })),
+  };
+}
 
 /** For a match's page: each map's newest run, and which of these players have a game linked and connected. */
 export async function matchRuns(matchId: string, playerIds: string[]) {

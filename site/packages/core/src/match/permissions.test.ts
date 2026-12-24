@@ -121,3 +121,23 @@ describe('TournamentAssistant mode', () => {
     expect(can(stranger, 'START_MAP')).toBe(false);
   });
 });
+
+describe('only organisers pick and ban', () => {
+  it('leaves pick and ban to staff, even for a captain\'s own team', () => {
+    expect(can(captain, 'MAKE_PICK_BAN', { teamId: 'maroon', organisersPick: true })).toBe(false);
+    expect(can(captain, 'MAKE_PICK_BAN', { teamId: 'maroon', taMode: false, organisersPick: true })).toBe(false);
+    expect(can(organizer, 'MAKE_PICK_BAN', { teamId: 'maroon', organisersPick: true })).toBe(true);
+    expect(can(admin, 'MAKE_PICK_BAN', { teamId: 'maroon', organisersPick: true })).toBe(true);
+    expect(can(playerCaptainWhoRunsTheEvent, 'MAKE_PICK_BAN', { teamId: 'white', organisersPick: true })).toBe(true);
+    expect(can(captain, 'MAKE_PICK_BAN', { teamId: 'maroon', organisersPick: false })).toBe(true);
+    // TA mode has the rule by itself
+    expect(can(captain, 'MAKE_PICK_BAN', { teamId: 'maroon', taMode: true, organisersPick: false })).toBe(false);
+  });
+
+  it('changes nothing else', () => {
+    expect(can(captain, 'SET_LINEUP', { teamId: 'maroon', organisersPick: true })).toBe(true);
+    expect(can(captain, 'OVERRIDE_RULES', { teamId: 'maroon', organisersPick: true })).toBe(true);
+    expect(can(captain, 'PULL_SCORES', { matchTeamIds: ['maroon'], captainsPullScores: true, organisersPick: true })).toBe(true);
+    expect(can(captain, 'ENTER_SCORE', { teamId: 'maroon', captainsEnterScores: true, organisersPick: true })).toBe(true);
+  });
+});

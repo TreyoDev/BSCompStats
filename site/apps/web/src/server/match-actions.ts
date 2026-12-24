@@ -2,6 +2,7 @@
 
 import { parsePlayOrder } from '@/lib/play-order';
 import { parseTaMode } from '@/lib/ta-mode';
+import { parseOrganisersPick } from '@/lib/pick-rules';
 
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
@@ -76,6 +77,7 @@ export async function createMatch(formData: FormData): Promise<void> {
     scoring: formData.get('scoring') ? String(formData.get('scoring')) : null,
     playOrder: parsePlayOrder(formData.get('playOrder')),
     taMode: parseTaMode(formData),
+    organisersPick: parseOrganisersPick(formData),
   });
   if ('error' in opened) failBack(back, opened.error);
 
@@ -92,9 +94,9 @@ export async function submitPickBan(formData: FormData): Promise<void> {
   if (!actor) throw new Error('Sign in first.');
 
   // A captain may act for their own team; staff may act for either. In TA
-  // mode only staff may, for both.
-  if (!can(actor, 'MAKE_PICK_BAN', { teamId, taMode: match.taMode })) {
-    throw new Error(match.taMode ? TA_PICKS : 'It is not your place to make this pick.');
+  // mode, or where only organisers pick, only staff may, for both.
+  if (!can(actor, 'MAKE_PICK_BAN', { teamId, taMode: match.taMode, organisersPick: match.organisersPick })) {
+    throw new Error(match.taMode ? TA_PICKS : match.organisersPick ? ORGANISERS_PICK : 'It is not your place to make this pick.');
   }
 
   // While an admin is viewing as someone, the record should still say who was
@@ -849,6 +851,7 @@ export async function reopenMapScores(formData: FormData): Promise<void> {
 
 const TA_PICKS =
   'This match runs through TournamentAssistant, so only an organiser picks and bans. Tell them your choice.';
+const ORGANISERS_PICK = 'Only an organiser picks and bans in this match. Tell them your choice.';
 const TA_NO_PULL =
   'This match runs through TournamentAssistant: its scores come from TA, not BeatLeader. An organiser can type them in if TA did not report them.';
 

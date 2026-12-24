@@ -1,3 +1,4 @@
+import { PICK_RULES, pickRules } from '@/lib/pick-rules';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
@@ -26,7 +27,7 @@ export default async function CustomMatchPage({
     select: {
       id: true,
       name: true,
-      taModeDefault: true,
+      ...PICK_RULES,
       pools: { orderBy: { createdAt: 'asc' }, select: { id: true, name: true } },
       drafts: {
         where: { matchId: null },
@@ -105,7 +106,7 @@ export default async function CustomMatchPage({
           tournamentId={tournament.id}
           players={[...players.values()]}
           pools={tournament.pools}
-          taModeDefault={tournament.taModeDefault}
+          picks={pickRules(tournament)}
         />
       )}
     </div>

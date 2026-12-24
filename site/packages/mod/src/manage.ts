@@ -57,7 +57,7 @@ export async function actorOf(user: { id: string; role: string }, tournamentId: 
 export async function manageOf(match: LoadedMatch, account: { id: string; role: string }, presence: Presence, once: <T>(key: string, read: () => Promise<T>) => Promise<T>): Promise<Manage | null> {
   const actor = await once(`actor ${account.id} ${match.tournamentId}`, () => actorOf(account, match.tournamentId));
   const mayRun = can(actor, 'START_MAP');
-  const picksFor = [match.teamAId, match.teamBId].filter((teamId) => can(actor, 'MAKE_PICK_BAN', { teamId, taMode: match.taMode }));
+  const picksFor = [match.teamAId, match.teamBId].filter((teamId) => can(actor, 'MAKE_PICK_BAN', { teamId, taMode: match.taMode, organisersPick: match.organisersPick }));
   const closes = mayClose(actor, match);
   const mayUndo = can(actor, 'UNDO_ACTION');
   if (!mayRun && !picksFor.length && !closes && !mayUndo) return null;
@@ -133,7 +133,7 @@ export async function press(deviceId: string, act: Act, hears: (deviceId: string
       const step = currentStep(buildPickBanContext(match, parseFormat(match.format ?? match.tournament.defaultFormat)));
       // (over, or every step taken: the refusal says which, and is the same for either team)
       const teamId = step?.teamId ?? match.teamAId;
-      if (!can(actor, 'MAKE_PICK_BAN', { teamId, taMode: match.taMode })) return no(NOT_THEIRS);
+      if (!can(actor, 'MAKE_PICK_BAN', { teamId, taMode: match.taMode, organisersPick: match.organisersPick })) return no(NOT_THEIRS);
       return said(await pickOrBan(match, { teamId, poolMapId: act.mapId, saw: { after: act.after, type } }, { actor, operatorId: user.id }));
     }
     case 'undo':

@@ -569,6 +569,39 @@ async function followMatch(key: string, matchId: string) {
   return { next, close: () => controller.abort() };
 }
 
+describe('only organisers pick and ban', () => {
+  const path = `/api/v1/tournaments/${F.tournament.slug}/matches`;
+  const [maroon, white] = [team('Maroon').id, team('White').id];
+
+  it('refuses a captain on their own turn, takes an organiser, and leaves lineups to the captains', async () => {
+    const made = await api(K.organiser!, 'POST', path, { poolId: F.pools.group, teamAId: maroon, teamBId: white, coinFlip: 'A', playOrder: 'PLAY_EACH_PICK', organisersPick: true });
+    expect(made.status, JSON.stringify(made.json)).toBe(201);
+    let match = made.json.match;
+    expect(match).toMatchObject({ organisersPick: true, taMode: false });
+    const step = { action: match.pending.type.toLowerCase(), teamId: match.pending.teamId, poolMapId: match.pending.availableMapIds[0] };
+    for (const key of [K.captainMaroon!, K.captainWhite!]) {
+      const refused = await act(key, match.id, step);
+      expect(refused.status).toBe(403);
+      expect(refused.json.error).toBe('Only an organiser picks and bans in this match.');
+    }
+    const taken = await act(K.organiser!, match.id, step);
+    expect(taken.status, JSON.stringify(taken.json)).toBe(200);
+    match = taken.json.match;
+    expect(match.actions).toHaveLength(1);
+    const lineup = await act(K.captainMaroon!, match.id, { action: 'lineup', matchMapId: match.plannedMaps[0].matchMapId, teamId: maroon, playerIds: players('Maroon').slice(0, 2) });
+    expect(lineup.status, JSON.stringify(lineup.json)).toBe(200);
+    await prisma.match.delete({ where: { id: match.id } });
+  });
+
+  it('is off unless asked for, and only true or false', async () => {
+    const made = await api(K.organiser!, 'POST', path, { poolId: F.pools.group, teamAId: maroon, teamBId: white });
+    expect(made.json.match.organisersPick).toBe(false);
+    await prisma.match.delete({ where: { id: made.json.match.id } });
+    expect((await api(K.organiser!, 'POST', path, { poolId: F.pools.group, teamAId: maroon, teamBId: white, organisersPick: 'yes' })).status).toBe(400);
+    expect((await api(K.organiser!, 'POST', `/api/v1/brackets/${F.bracket.id}/start`, { key: 'x', organisersPick: 1 })).status).toBe(400);
+  });
+});
+
 describe('TournamentAssistant mode', () => {
   let match: Json;
   let map1: Json;

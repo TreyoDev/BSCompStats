@@ -57,6 +57,7 @@ The **match** object is what the match page shows:
   another; it is `null` when unset. `coinFlipWinnerId`, `winnerId`.
 - `taMode`: the match runs through TournamentAssistant (see [TA mode](#ta-mode)). `ta`: `{ host, port, liveUrl }`
   for such a match when the tournament is connected to TA, else `null`.
+- `organisersPick`: only organisers pick and ban in this match, for both teams. Captains still set their lineups.
 - `pool.maps[]`: every map, with name, cover, difficulty, `category`, max score, tiebreaker flag. `category` is the
   map's type as an organiser typed it on the pool page ("Tech Acc", "Midspeed", "Speed Tech"…), or `null`.
 - `format.pickBanSequence` is the order this match is picked and banned in. A pool may have its own (pool page,
@@ -87,16 +88,20 @@ The events stream needs the key in a header, so connect from a server (an overla
 ```
 
 `coinFlip`: `A`, `B` or `RANDOM` (the server flips it). `playOrder` is optional and defaults to the tournament's.
-`taMode` (`true`/`false`) is optional and defaults to the tournament's "Run matches through TournamentAssistant".
+`taMode` (`true`/`false`) is optional and defaults to the tournament's "Run matches through TournamentAssistant". Where
+the One Fifteen mod is on, it defaults to `false` whatever that setting says; `true` still works.
+`organisersPick` (`true`/`false`) is optional: only organisers pick and ban, for both teams. Where the mod is on it
+defaults to the tournament's "Only organisers pick and ban" (its Mod page), elsewhere to `false`.
 
 `POST /api/v1/brackets/:bracketId/start` with `{ "key": "W1-1", "coinFlip": "RANDOM" }`: start a bracket match
-that's ready. It's played on the slot's own pool if it has one, else the bracket's. Takes `taMode` too.
+that's ready. It's played on the slot's own pool if it has one, else the bracket's. Takes `taMode` and
+`organisersPick` too.
 
 `POST /api/v1/matches/:matchId/actions` with `{ "action": …, …fields }`. Answers `{ ok: true, match }`.
 
 | action | fields | does |
 |---|---|---|
-| `pick` / `ban` | `teamId`, `poolMapId` | take the pending step (must be that type, and that team's turn) |
+| `pick` / `ban` | `teamId`, `poolMapId` | take the pending step (must be that type, and that team's turn). A captain is refused, 403, where `organisersPick` or `taMode` is `true` |
 | `undo` | | take back the last pick/ban (staff) |
 | `lineup` | `matchMapId`, `teamId`, `playerIds` | who plays a map |
 | `scores` | `matchMapId`, `teamId`, `scores: [{ playerId, score, attempt?, failed?, accuracy?, misses? }]`, `source?` | results-screen scores. Send every fielded player of the team: one left out has that run removed |
@@ -129,7 +134,8 @@ the tournament once on its **TA** page (which TA server, a sign-in, the TA tourn
 is no separate bridge program and nothing to report over this API: you ask for a map to be loaded or started, and
 read how it goes.
 
-TA mode is set per match when the match is made (`taMode`), defaulting to the tournament's setting. In a TA-mode match:
+TA mode is set per match when the match is made (`taMode`), defaulting to the tournament's setting (to `false` where the
+One Fifteen mod is on). In a TA-mode match:
 
 - Only organisers pick and ban, for both teams. A captain's `pick`/`ban` is refused with **403**. Captains still set
   their own lineups.

@@ -93,6 +93,24 @@ describe('whose buttons', () => {
     await pressed(mine.act(kind, free));
     expect((await live()).at(-1)).toMatchObject({ seq: 3, poolMapId: free, teamId: p.match.turn!.teamId, actingUserId: theirTurn ? fixture.users.captainMaroon : fixture.users.captainWhite });
   });
+
+  it('where only organisers pick, a captain has no pick or ban buttons and is refused; an organiser picks for them', async () => {
+    await prisma.match.update({ where: { id: matchId }, data: { organisersPick: true } });
+    const { game: hers } = await managingGame(erin, fixture.users.captainMaroon);
+    const { game: his } = await managingGame(kaiden, fixture.users.captainWhite);
+    const { game: g } = await managingGame(mia, organiser);
+    const p = await open(g);
+    const kind = p.match.turn!.action.toLowerCase() as 'pick' | 'ban';
+    const free = p.match.maps.find((m) => m.status === 'open')!.id;
+    for (const captain of [hers, his]) {
+      const { manage } = await open(captain);
+      expect((manage?.can ?? []).filter((b) => b.action === 'pick' || b.action === 'ban')).toEqual([]);
+      expect(await captain.press(act({ action: kind, mapId: free, after: 3 }))).toMatchObject({ ok: false, error: NOT_THEIRS });
+    }
+    expect(await live()).toHaveLength(3);
+    await pressed(g.act(kind, free));
+    expect((await live()).at(-1)).toMatchObject({ seq: 3, poolMapId: free, teamId: p.match.turn!.teamId, actingUserId: organiser });
+  });
 });
 
 describe('running a map', () => {

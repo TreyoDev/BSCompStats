@@ -1,3 +1,4 @@
+import { PICK_RULES, pickRules } from '@/lib/pick-rules';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
@@ -88,7 +89,7 @@ export default async function TournamentPage({
       captainsCreateMatches: true,
       matchScoring: true,
       scoringLocked: true,
-      taModeDefault: true,
+      ...PICK_RULES,
       pools: {
         orderBy: { createdAt: 'asc' },
         select: {
@@ -317,7 +318,7 @@ export default async function TournamentPage({
               pools={tournament.pools}
               from="tournament"
               scoring={{ mode: tournament.matchScoring, locked: tournament.scoringLocked }}
-              taModeDefault={tournament.taModeDefault}
+              picks={pickRules(tournament)}
               ownTeamIds={can(actor, 'CREATE_MATCH') ? undefined : [...(actor.captainOfTeamIds ?? [])]}
             />
             {can(actor, 'CREATE_MATCH') && (
