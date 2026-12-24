@@ -13,7 +13,7 @@
 #include "Messages.hpp"
 
 namespace OneFifteen::Core {
-    /// Newer versions of this mod. It looks whether there is one; only when the player wants that is it fetched, and used from the next start of the game on. All of
+    /// Newer versions of this mod. It looks whether there is one; only when the player wants that, always or this once, is it fetched, and used from the next start of the game on. All of
     /// it on a thread of its own and only while the game is in its menu with no run on: anything else stops it at once. What is not signed by us is never written
     /// anywhere.
     ///
@@ -45,7 +45,7 @@ namespace OneFifteen::Core {
             std::string key = Ours;
             /// In milliseconds: between tries that failed, between looks when nothing did, and from the menu until a new version counts as one that works.
             std::vector<int> waits = {60000, 600000, 3600000};
-            double every = 3 * 3600000.0, settle = 5000;
+            double every = 600000, settle = 5000, fresh = 30000;
         };
 
         /// First of all in a start of the game. `off`: this version did not get to the menu twice, and the one before is back for the next start: this one stays off.
@@ -69,7 +69,13 @@ namespace OneFifteen::Core {
         MaybeText Ready() const { std::lock_guard lock(gate); return ready; }
         const Text& Version() const { return it.version; }
 
+        /// "now": it is being fetched. "failed": the player asked for it and it did not come. None: neither.
+        MaybeText Doing() const;
         void Set(bool on);
+        /// The newest one, this once, whatever the answer to always is.
+        void Now();
+        /// The player may be about to look at it: whether there is one is asked anew, if that was not just now.
+        void Peek();
         /// Said by the game's thread, with every frame: whether anything may go on now.
         void Allow(bool now);
 
@@ -79,6 +85,8 @@ namespace OneFifteen::Core {
         std::string Get(const Text& path, size_t most, Net::Stop& stop) const;
         void Install(const Text& version, std::string_view data);
         void Write();
+        void Fetching(bool on);
+        bool Wanted() const { return choice == "on" || once; }
         void TakeBack();
 
         const Setup it;
@@ -86,7 +94,8 @@ namespace OneFifteen::Core {
         std::condition_variable news;
         MaybeText choice, newest, ready;
         std::atomic<bool> allowed = false;
-        bool dirty = false, over = false, again = false;
+        bool dirty = false, over = false, again = false, once = false, fetching = false, failed = false;
+        double looked = -1e9;
         /// One that did not work here, or could not be written: not fetched again until the player says yes anew.
         Text refused;
         std::shared_ptr<Net::Stop> going;

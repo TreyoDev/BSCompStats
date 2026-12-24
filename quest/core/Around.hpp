@@ -109,6 +109,8 @@ namespace OneFifteen::Core {
         /// None: it cannot. Set once.
         Core::Updates* Updates = nullptr;
         void AskUpdates();
+        /// The newest version, this once, without being asked about always.
+        void UpdateNow();
         void Update(bool on);
 
     private:

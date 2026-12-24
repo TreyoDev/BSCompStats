@@ -812,6 +812,15 @@ r.put('0.1.3'); m = updater(r, d, version='0.1.2'); until('ready', lambda: now('
 for i in range(2): updater(r, d, version='0.1.3', SIM_SETTLE='60000'); check('it tries', 'first start of 0.1.3' in ''.join(s.err) and its() == new); s.end()
 p = subprocess.run([*run_with, os.path.join(build, 'core-sim'), 'wss://localhost:1/mod/ws', d], env={**os.environ, 'SIM_VERSION': '0.1.3'}, capture_output=True, text=True); check('off, and the one before is back', p.returncode == 3 and its() == mod, p.stderr)
 n = r.count('download/'); m = updater(r, d, version='0.1.2'); until('it says so', lambda: now('newest') == '0.1.3'); time.sleep(.6); check('not again', r.count('download/') == n and its() == mod); room('sites'); room('askupdates'); yes(); until('until they say so', lambda: now('ready') == '0.1.3'); s.end()
+# this once, whatever the answer to always is
+for no in (False, True):
+    r = Releases(); r.slow = .3; m = updater(r, SIM_EVERY='60000'); until('it has looked', lambda: r.count('latest/') > 0); time.sleep(.3); mod = r.put('0.1.1')
+    if no: room('sites'); room('askupdates'); room('update off')
+    room('sites'); until('looked at again', lambda: now('newest') == '0.1.1'); check('it only says there is one', now('updating') is None and r.count('download/') == 0)
+    check('said at once', room('updatenow')['updating'] == 'now'); room('updatenow'); until('there for the next start', lambda: now('ready') == '0.1.1'); until('done', lambda: now('updating') is None); time.sleep(.3)
+    check('once, and the answer is what it was', its() == mod and its('update-before.bin') == OLD and r.count('download/') == 1 and now('updates') == ('off' if no else None)); s.end()
+r = Releases(); r.put('0.1.1', instead=bytes(100000)); m = updater(r); until('there is one', lambda: now('newest') == '0.1.1'); room('updatenow'); until('it did not come, and that is said', lambda: now('updating') == 'failed'); check('the old one stays', its() == OLD and now('ready') is None)
+mod = r.put('0.1.1'); room('updatenow'); until('and it comes', lambda: now('ready') == '0.1.1'); check('whole', its() == mod and now('updating') is None); s.end()
 # what must never be taken
 def changed(x): x.put('0.1.1'); k = 'latest/download/update.json'; x.there[k] = x.there[k].replace(b'0.1.1', b'0.1.2')
 def without(x, sig): x.put('0.1.1'); x.there['latest/download/update.sig'] = sig

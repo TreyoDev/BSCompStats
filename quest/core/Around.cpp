@@ -160,6 +160,7 @@ namespace OneFifteen::Core {
 
     void Around::ShowSites(bool on) {
         if (on && sites.Session().Busy()) return;
+        if (on && Updates) Updates->Peek();
         now.sites = on;
         now.firstSite = 0;
         now.remove.reset();
@@ -250,6 +251,8 @@ namespace OneFifteen::Core {
         now.note.reset();
         Changed();
     }
+
+    void Around::UpdateNow() { if (Updates && !sites.Session().Busy()) Updates->Now(); }
 
     void Around::Update(bool on) {
         now.update = false;

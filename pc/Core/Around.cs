@@ -187,11 +187,15 @@ namespace OneFifteen.Core
             Set(o => o.update = false);
         }
 
+        /// <summary>The newest version, this once, without being asked about always.</summary>
+        public void UpdateNow() { if (!session.Busy) Updates?.Now(); }
+
         // ---- sites
 
         public void ShowSites(bool on)
         {
             if (on && session.Busy) return;
+            if (on) Updates?.Peek();
             Set(o => { o.sites = on; o.remove = o.trust = o.typed = o.note = null; o.log = o.update = false; o.firstSite = 0; });
         }
         public void ScrollSites(int first) => Set(o => o.firstSite = Math.Max(0, first));

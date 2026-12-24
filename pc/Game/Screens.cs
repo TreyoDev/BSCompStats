@@ -597,8 +597,8 @@ namespace OneFifteen
     {
         readonly Group g, sure, cards, site;
         readonly Box panel, dark;
-        readonly Label @event, you, question, siteName, siteHost;
-        readonly Push notYou, siteButton;
+        readonly Label @event, you, question, siteName, siteHost, updating;
+        readonly Push notYou, siteButton, update;
         readonly SiteList list;
         readonly TeamNote[] notes = new TeamNote[2];
         readonly Label[] teams = new Label[2];
@@ -612,6 +612,8 @@ namespace OneFifteen
             g = new Group(on);
             panel = new Box(g, 0, 0, 78, 80, Look.Panel, 4);
             @event = new Label(g, 5, 5, 68, 5, 5, c: Look.Muted, min: 3.8f);
+            update = new Push(g, "Update now", 44, 3.2f, 28, 8.6f, true, room.UpdateNow);
+            updating = new Label(g, 42, 5, 31, 5, 4.6f, Align.Right, min: 3.6f);
             you = new Label(g, 5, 12.5f, 37, 11, 12, min: 5);
             notYou = new Push(g, "Not you?", 44, 13, 28, 10, false, () => Ask(true));
             site = new Group(g);
@@ -652,6 +654,11 @@ namespace OneFifteen
             if (!g.On) return;
             panel.At(0, known ? 0 : 29, 78, known ? 80 : 22);
             @event.On = you.On = known;
+            // a newer version, where everyone sees it
+            update.On = known && v.CanUpdate; update.Text = v.updating == "failed" ? "Try again" : "Update now";
+            updating.On = known && (v.ready != null || v.updating == "now");
+            updating.Text = v.ready != null ? "Restart to update" : "Updating"; updating.Color = v.ready != null ? Look.Good : Look.Muted;
+            @event.At(5, 5, update.On || updating.On ? 36 : 68, 5, 5, 3.8f);
             site.On = v.HasSites;
             if (site.On)
             {

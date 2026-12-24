@@ -149,6 +149,41 @@ static class UpdateTests
         Tests.Is(Soon(() => b.u.Ready == "0.1.1") && b.New.SequenceEqual(mod), "and goes on after it");
         b.u.Stop();
 
+        // this once, whatever the answer to always is
+        foreach (var answer in new bool?[] { null, false })
+        {
+            r = new Releases { Slow = 300 };
+            var c = Make(r);
+            c.u.Every = 60; c.u.Fresh = 0;
+            if (answer is bool no) c.u.Set(no);
+            c.u.Allow(true);
+            Tests.Is(Soon(() => r.Count("latest/") > 0), "it has looked");
+            Thread.Sleep(300);
+            mod = r.Put("0.1.1");
+            c.u.Peek();
+            Tests.Is(Soon(() => c.u.Newest == "0.1.1") && c.u.Doing == null && r.Count("download/") == 0, "looked at again: it only says there is one");
+            var changes = 0;
+            c.u.Changed += () => changes++;
+            c.u.Now();
+            Tests.Is(c.u.Doing == "now" && changes == 1, "said at once");
+            c.u.Now();
+            Tests.Is(Soon(() => c.u.Ready == "0.1.1") && c.New.SequenceEqual(mod) && Soon(() => c.u.Doing == null), "there for the next start");
+            Tests.Is(r.Count("download/") == 1 && c.u.Choice == (answer == null ? null : "off"), "once, and the answer is what it was");
+            c.u.Stop();
+        }
+        r = new Releases();
+        r.Put("0.1.1", instead: new byte[100000]);
+        b = Make(r);
+        b.u.Waits = new[] { 60.0 };
+        b.u.Allow(true);
+        Soon(() => b.u.Newest == "0.1.1");
+        b.u.Now();
+        Tests.Is(Soon(() => b.u.Doing == "failed") && b.u.Ready == null && b.New == null, "it did not come, and that is said");
+        mod = r.Put("0.1.1");
+        b.u.Now();
+        Tests.Is(b.u.Doing == "now" && Soon(() => b.u.Ready == "0.1.1") && b.New.SequenceEqual(mod) && b.u.Doing == null, "tried again at once");
+        b.u.Stop();
+
         // the key in the mod is one of ours in form
         Tests.Is(Convert.FromBase64String(Updates.Ours).Length == 384, "the key");
     }

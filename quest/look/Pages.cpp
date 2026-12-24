@@ -451,7 +451,7 @@ namespace OneFifteen {
         Label title{g, {5, 5, 20, 7, 7}}, note{g, {24, 5, 49, 7, 4.6f, 3.6f}, Align::Right, Look::Warn}, place{g, {53, 5, 20, 7, 4.8f}, Align::Right, Look::Muted};
         Group normal{g};
         Row<Site> rows;
-        std::unique_ptr<Push> logsOn, logsOff, scores, lanes, besideOff, updates, updatesNot, back, add, up, down;
+        std::unique_ptr<Push> logsOn, logsOff, scores, lanes, besideOff, updates, updatesNot, fetch, back, add, up, down;
         std::unique_ptr<Label> version;
         Group ask{g};
         Label question{ask, {5, 27, 68, 9, 8, 4}, Align::Center}, what{ask, {5, 37, 68, 6, 5.4f}, Align::Center, Look::Muted};
@@ -470,6 +470,7 @@ namespace OneFifteen {
             updates = std::make_unique<Push>(normal, "Update by itself: on", 4, 56.6f, 34, 8, true, [this] { this->room.AskUpdates(); });
             updatesNot = std::make_unique<Push>(normal, "Update by itself: off", 4, 56.6f, 34, 8, false, [this] { this->room.AskUpdates(); });
             version = std::make_unique<Label>(normal, Label::Place{40, 56.6f, 34, 8, 4.8f, 3.6f}, Align::Center, Look::Muted);
+            fetch = std::make_unique<Push>(normal, "Update now", 40, 56.6f, 34, 8, true, [this] { this->room.UpdateNow(); });
             back = std::make_unique<Push>(normal, "Back", 4, 66, 16.4f, 10, false, [this] { this->room.ShowSites(false); });
             add = std::make_unique<Push>(normal, "Add", 21.9f, 66, 16.4f, 10, false, [this] { this->room.StartTyping(); });
             up = std::make_unique<Push>(normal, "Up", 39.8f, 66, 16.4f, 10, false, [this] { this->room.ScrollSites(first - Most); });
@@ -484,8 +485,9 @@ namespace OneFifteen {
             scores->On(v.beside == "scores"); lanes->On(v.beside == "lanes"); besideOff->On(v.beside == "off");
             updates->On(v.updates == "on"); updatesNot->On(v.updates && v.updates != "on");
             // (one that cannot update itself still says that there is a newer one)
-            version->On(v.updates || v.newest);
-            version->Text(v.ready ? *v.ready + " at the next start" : v.newest ? *v.newest + " is out" : "Version " + v.version);
+            fetch->On(v.CanUpdate()); fetch->Text(v.updating == "failed" ? "Try again" : "Update to " + v.newest.value_or(""));
+            version->On((v.updates || v.newest) && !v.CanUpdate());
+            version->Text(v.ready ? *v.ready + " at the next start" : v.updating == "now" ? "Updating" : v.newest ? *v.newest + " is out" : "Version " + v.version);
             version->Color(v.ready ? Look::Good : v.newest ? Look::Ink : Look::Muted);
             auto n = static_cast<int>(v.sites.size());
             first = std::clamp(v.open.firstSite, 0, (std::max(1, n) - 1) / Most * Most);

@@ -9,7 +9,7 @@ using System.Threading.Tasks;
 namespace OneFifteen.Core
 {
     /// <summary>
-    /// Newer versions of this mod. It looks whether there is one; only when the player wants that is it fetched, and used from the next start of the game on. All of it on
+    /// Newer versions of this mod. It looks whether there is one; only when the player wants that, always or this once, is it fetched, and used from the next start of the game on. All of it on
     /// other threads and only while the game is in its menu with no run on: anything else stops it at once. What is not signed by us is never written anywhere.
     /// </summary>
     public sealed class Updates
@@ -29,14 +29,15 @@ namespace OneFifteen.Core
         readonly SemaphoreSlim signal = new SemaphoreSlim(0);
         readonly object gate = new object();
         CancellationTokenSource going = new CancellationTokenSource();
-        volatile bool allowed, stopped, started;
+        volatile bool allowed, stopped, started, once, again, fetching, failed;
+        long looked;
         volatile string choice, newest, ready;
         /// <summary>One of the three has changed. On any thread.</summary>
         public event Action Changed;
 
         /// <summary>Seconds: between tries that failed, and between looks when nothing did.</summary>
         public double[] Waits = { 60, 600, 3600 };
-        public double Every = 3 * 3600, Answer = 120;
+        public double Every = 600, Answer = 120, Fresh = 30;
 
         /// <summary>"on", "off", or null: never asked.</summary>
         public string Choice => choice;
@@ -44,6 +45,9 @@ namespace OneFifteen.Core
         public string Newest => newest;
         /// <summary>The version the next start of the game will have. Null: this one.</summary>
         public string Ready => ready;
+
+        /// <summary>"now": it is being fetched. "failed": the player asked for it and it did not come. Null: neither.</summary>
+        public string Doing => ready != null && ready == newest ? null : fetching ? "now" : once && failed ? "failed" : null;
 
         /// <param name="dir">The mod's own folder.</param>
         /// <param name="pending">The file the game's loader takes at its next start.</param>
@@ -65,6 +69,7 @@ namespace OneFifteen.Core
             var now = on ? "on" : "off";
             if (choice == now) return;
             choice = now;
+            if (!on) once = fetching = false;
             Log.Info("Updates by itself: " + now);
             Task.Run(() =>
             {
@@ -79,6 +84,25 @@ namespace OneFifteen.Core
                     catch (Exception e) { Log.Warn("Whether to update could not be written: " + e.Message); }
             });
             if (on) signal.Release(); else Break();
+        }
+
+        /// <summary>The newest one, this once, whatever the answer to always is.</summary>
+        public void Now()
+        {
+            if (Doing == "now" || (ready != null && ready == newest)) return;
+            Log.Info("Pressed: update now");
+            once = fetching = again = true;
+            failed = false;
+            Changed?.Invoke();
+            signal.Release();
+        }
+
+        /// <summary>The player may be about to look at it: whether there is one is asked anew, if that was not just now.</summary>
+        public void Peek()
+        {
+            if ((DateTime.UtcNow - new DateTime(Interlocked.Read(ref looked))).TotalSeconds < Fresh) return;
+            again = true;
+            signal.Release();
         }
 
         public void Start()
@@ -107,13 +131,14 @@ namespace OneFifteen.Core
 
         async Task Run()
         {
-            int failed = 0;
+            int tries = 0;
             var next = DateTime.MinValue;
             string wanted = null;
             while (!stopped)
             {
                 // the answer has changed: at once
                 if (choice != wanted) { wanted = choice; if (wanted == "on") next = DateTime.MinValue; }
+                if (again) { again = false; next = DateTime.MinValue; tries = 0; }
                 var wait = (next - DateTime.UtcNow).TotalSeconds;
                 if (!allowed || wait > 0)
                 {
@@ -125,18 +150,33 @@ namespace OneFifteen.Core
                 try
                 {
                     await Look(token).ConfigureAwait(false);
-                    failed = 0;
+                    tries = 0;
+                    Interlocked.Exchange(ref looked, DateTime.UtcNow.Ticks);
+                    // (unless it was asked for in the meantime)
+                    if (!again) Fetching(false);
                     next = DateTime.UtcNow.AddSeconds(Every);
                 }
                 catch (Exception e)
                 {
                     // it was told to stop, and goes on when it may
                     if (token.IsCancellationRequested) continue;
-                    if (failed == 0) Log.Info("No update: " + e.GetBaseException().Message);
-                    next = DateTime.UtcNow.AddSeconds(Waits[Math.Min(failed++, Waits.Length - 1)]);
+                    if (tries == 0) Log.Info("No update: " + e.GetBaseException().Message);
+                    next = DateTime.UtcNow.AddSeconds(Waits[Math.Min(tries++, Waits.Length - 1)]);
+                    if (again) continue;
+                    failed = true;
+                    Fetching(false);
                 }
             }
         }
+
+        void Fetching(bool on)
+        {
+            if (fetching == on) return;
+            fetching = on;
+            Changed?.Invoke();
+        }
+
+        bool Wanted => choice == "on" || once;
 
         async Task Look(CancellationToken token)
         {
@@ -149,14 +189,16 @@ namespace OneFifteen.Core
                 if (!Newer(r.version, version)) return;
                 if (r.files == null || !r.files.TryGetValue(platform, out var piece) || piece == null) { Log.Info("Version " + r.version + " is not for this game"); return; }
                 if (newest != r.version) { newest = r.version; Log.Info("There is a newer version: " + newest); Changed?.Invoke(); }
-                if (choice != "on" || ready == r.version) return;
+                if (!Wanted || ready == r.version) return;
+                Fetching(true);
                 if (piece.size <= 0 || piece.size > Most || piece.name != Path.GetFileName(piece.name)) throw new InvalidDataException("a file that cannot be right");
                 var data = await Get(http, "download/v" + r.version + "/" + piece.name, piece.size, token).ConfigureAwait(false);
                 if (data.Length != piece.size || Hash(data) != piece.sha256) throw new InvalidDataException("the file is not the one that was signed");
                 lock (file)
                 {
-                    if (choice != "on" || token.IsCancellationRequested) return;
+                    if (!Wanted || token.IsCancellationRequested) return;
                     // whole on the disk first: the loader takes whatever lies there
+                    Directory.CreateDirectory(Path.GetDirectoryName(aside));
                     using (var f = new FileStream(aside, FileMode.Create, FileAccess.Write)) { f.Write(data, 0, data.Length); f.Flush(true); }
                     Directory.CreateDirectory(Path.GetDirectoryName(pending));
                     if (File.Exists(pending)) File.Delete(pending);

@@ -121,6 +121,9 @@ namespace OneFifteen
         public string updates;
         /// <summary>This one, a newer one there is, and the one the next start will have.</summary>
         public string version = "", newest, ready;
+        /// <summary>"now": the newer one is being fetched. "failed": it was asked for and did not come.</summary>
+        public string updating;
+        public bool CanUpdate => updates != null && newest != null && ready == null && updating != "now" && !busy;
         /// <summary>The question is on the left: asked for, or once by itself.</summary>
         public bool AskLogs => logs != null && (open.log || (logs == "ask" && linked && tooOld == null && state?.you != null && !busy && !open.sites));
 
@@ -248,7 +251,7 @@ namespace OneFifteen
         public MatchMap Next => (Map(Match.turn?.waitingForMapId) is MatchMap w && !Done(w) ? w : null) ?? Match.maps.Where(m => !Done(m) && m.order != null).OrderBy(m => m.order).FirstOrDefault();
         /// <summary>Watching goes on changing in the same objects: that is never the same.</summary>
         public bool Same(View v) => v != null && v.state == state && v.linked == linked && v.connected == connected && v.steppedOut == steppedOut && v.tooOld == tooOld && v.code == code && v.askedBy == askedBy && v.news == news
-            && v.host == host && v.site == site && v.sites.SequenceEqual(sites) && v.removing == removing && v.busy == busy && v.open == open && v.page == page && watch == null && v.watch == null && v.sound == sound && v.acting == acting && v.actError == actError && v.logs == logs && v.updates == updates && v.version == version && v.newest == newest && v.ready == ready && v.beside == beside && v.setup == setup;
+            && v.host == host && v.site == site && v.sites.SequenceEqual(sites) && v.removing == removing && v.busy == busy && v.open == open && v.page == page && watch == null && v.watch == null && v.sound == sound && v.acting == acting && v.actError == actError && v.logs == logs && v.updates == updates && v.version == version && v.newest == newest && v.ready == ready && v.updating == updating && v.beside == beside && v.setup == setup;
     }
 
     /// <summary>Notices a map's result when it comes in. What was known before the first state is no news.</summary>

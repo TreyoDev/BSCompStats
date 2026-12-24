@@ -235,7 +235,7 @@ namespace OneFifteen
         public void Choose(string map) { } public void Press(Can what) { } public void Yes() { } public void No() { }
         public void ShowSites(bool on) { } public void ScrollSites(int first) { } public void Use(string host) { } public void AskRemove(string host) { } public void Remove() { }
         public void StartTyping() { } public void Type(string what) { } public void Erase() { } public void Typed() { } public void Trust() { }
-        public void AskLogs() { } public void Logs(bool on) { } public void AskUpdates() { } public void Updates(bool on) { } public void Beside() { }
+        public void AskLogs() { } public void Logs(bool on) { } public void AskUpdates() { } public void Updates(bool on) { } public void UpdateNow() { } public void Beside() { }
     }
 
     static class Paper

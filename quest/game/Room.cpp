@@ -138,6 +138,7 @@ namespace OneFifteen {
         void Logs(bool on) override { A().Logs(on); }
         void AskUpdates() override { A().AskUpdates(); }
         void Updates(bool on) override { A().Update(on); }
+        void UpdateNow() override { A().UpdateNow(); }
         void Beside() override {
             auto& b = Game::Instance->beside;
             b.Set(Core::Beside::Word(Core::Beside::Next(Core::Beside::Of(b.Word()))));
@@ -200,6 +201,7 @@ namespace OneFifteen {
             room.drawn = false;
             OneFifteen::Log.info("The room is open");
             Bar(false);
+            Game::Instance->updates.Peek();
         });
         ShowRoom(true);
     }
@@ -244,7 +246,7 @@ namespace OneFifteen {
             if (s.Can("beside")) v.beside = Core::Beside::Word(Core::Beside::Of(g.beside.Word()));
             auto& u = g.updates;
             if (u.Can()) v.updates = u.Choice().value_or("ask");
-            v.version = u.Version(); v.newest = u.Newest(); v.ready = u.Ready();
+            v.version = u.Version(); v.newest = u.Newest(); v.ready = u.Ready(); v.updating = u.Doing();
             v.watch = v.open.watching ? g.watcher.Now() : nullptr; v.sound = g.watcher.Sound();
             v.setup = room.setup;
             if (room.setup && !v.CanSetup()) {

@@ -154,7 +154,7 @@ namespace OneFifteen {
         auto site_ = site.has_value() == v.site.has_value() && (!site || (site->name == v.site->name && site->can == v.site->can));
         return !watch && !v.watch && site_ && linked == v.linked && connected == v.connected && steppedOut == v.steppedOut && tooOld == v.tooOld && code == v.code && askedBy == v.askedBy && news == v.news && state == v.state &&
             host == v.host && sites == v.sites && removing == v.removing && busy == v.busy && open == v.open && page == v.page && sound == v.sound && acting == v.acting && actError == v.actError && logs == v.logs && beside == v.beside &&
-            updates == v.updates && version == v.version && newest == v.newest && ready == v.ready && setup == v.setup;
+            updates == v.updates && version == v.version && newest == v.newest && ready == v.ready && updating == v.updating && setup == v.setup;
     }
 
     const MatchMap* View::Last() const {

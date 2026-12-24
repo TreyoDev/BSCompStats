@@ -282,6 +282,7 @@ struct Pressed : IRoom {
     void Logs(bool on) override { did = on ? "Logs on" : "Logs off"; }
     void AskUpdates() override { did = "AskUpdates"; }
     void Updates(bool on) override { did = on ? "Updates on" : "Updates off"; }
+    void UpdateNow() override { did = "UpdateNow"; }
     void Beside() override { did = "Beside"; }
     void Remove() override { did = "Remove"; }
     void StartTyping() override { did = "StartTyping"; }
@@ -329,7 +330,7 @@ static View ReadView(const rapidjson::Value& v, std::optional<WatchNow>& watch) 
     to.removing = r["removing"].Text();
     to.busy = r["busy"].Yes(); to.sound = r["sound"].Yes(); to.acting = r["acting"].Yes();
     to.actError = r["actError"].OptText(); to.logs = r["logs"].OptText(); to.beside = r["beside"].OptText();
-    to.updates = r["updates"].OptText(); to.version = r["version"].Text(); to.newest = r["newest"].OptText(); to.ready = r["ready"].OptText();
+    to.updates = r["updates"].OptText(); to.version = r["version"].Text(); to.newest = r["newest"].OptText(); to.ready = r["ready"].OptText(); to.updating = r["updating"].OptText();
     auto o = r["open"];
     o["path"].Each([&](Read s) { to.open.path.push_back({ReadAt(s["at"]), s["first"].Int()}); });
     to.open.watching = o["watching"].Yes(); to.open.sites = o["sites"].Yes(); to.open.firstSite = o["firstSite"].Int();
@@ -356,7 +357,7 @@ static View ReadView(const rapidjson::Value& v, std::optional<WatchNow>& watch) 
 /// What each word on a button does, wherever it stands. "*": what was pressed has more to say, and `Press` is an organiser's own word.
 static bool Does(const string& word, const string& did) {
     static const std::map<string, std::vector<string>> all{
-        {"Back", {"Back", "HideSites"}}, {"Send logs: on", {"AskLogs"}}, {"Send logs: off", {"AskLogs"}}, {"Opponents: scores", {"Beside"}}, {"Opponents: lanes", {"Beside"}}, {"Opponents: off", {"Beside"}}, {"Update by itself: on", {"AskUpdates"}}, {"Update by itself: off", {"AskUpdates"}}, {"Matches", {"Home"}}, {"Watch", {"Watch"}}, {"Use this game", {"Take"}}, {"Go back in", {"GoIn"}}, {"Ready", {"ReadyUp"}}, {"Not ready", {"ReadyUp not"}}, {"Settings", {"Setup"}}, {"Site", {"ShowSites"}}, {"Unlink", {"Unlink"}}, {"Not you?", {""}}, {"Keep", {""}},
+        {"Back", {"Back", "HideSites"}}, {"Send logs: on", {"AskLogs"}}, {"Send logs: off", {"AskLogs"}}, {"Opponents: scores", {"Beside"}}, {"Opponents: lanes", {"Beside"}}, {"Opponents: off", {"Beside"}}, {"Update by itself: on", {"AskUpdates"}}, {"Update by itself: off", {"AskUpdates"}}, {"Update now", {"UpdateNow"}}, {"Update to 0.1.1", {"UpdateNow"}}, {"Try again", {"UpdateNow"}}, {"Matches", {"Home"}}, {"Watch", {"Watch"}}, {"Use this game", {"Take"}}, {"Go back in", {"GoIn"}}, {"Ready", {"ReadyUp"}}, {"Not ready", {"ReadyUp not"}}, {"Settings", {"Setup"}}, {"Site", {"ShowSites"}}, {"Unlink", {"Unlink"}}, {"Not you?", {""}}, {"Keep", {""}},
         {"Go in", {"Inside"}}, {"Sound on", {"Sound"}}, {"Sound off", {"Sound"}}, {"Yes", {"Yes", "Logs on", "Updates on"}}, {"No", {"No", "Logs off", "Updates off"}}, {"Delete", {"Erase"}}, {"Add", {"Typed", "Trust", "StartTyping"}}, {"Remove", {"Remove", "AskRemove *"}},
         {"Up", {"Scroll *", "ScrollSites *"}}, {"Down", {"Scroll *", "ScrollSites *"}}, {"(a row or tile)", {"Match *", "Tournament *", "Choose *", "Use *"}}};
     if (word == "Port") return did == "Type :";

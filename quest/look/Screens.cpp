@@ -431,7 +431,9 @@ namespace OneFifteen {
         IRoom& room;
         Group g;
         Box panel{g, 0, 0, 78, 80, Look::Panel, 4};
-        Label event{g, {5, 5, 68, 5, 5, 3.8f}, Align::Left, Look::Muted}, you{g, {5, 12.5f, 37, 11, 12, 5}};
+        Label event{g, {5, 5, 68, 5, 5, 3.8f}, Align::Left, Look::Muted};
+        Push updateNow{g, "Update now", 44, 3.2f, 28, 8.6f, true, [this] { room.UpdateNow(); }};
+        Label updating{g, {42, 5, 31, 5, 4.6f, 3.6f}, Align::Right}, you{g, {5, 12.5f, 37, 11, 12, 5}};
         Push notYou{g, "Not you?", 44, 13, 28, 10, false, [this] { Ask(true); }};
         Group site{g};
         Label siteName{site}, siteHost{site, Align::Left, Look::Muted};
@@ -495,6 +497,11 @@ namespace OneFifteen {
             if (!known && !v.HasSites()) return;
             panel.At(0, known ? 0 : 29, 78, known ? 80 : 22);
             event.On(known); you.On(known);
+            // a newer version, where everyone sees it
+            auto fetch = known && v.CanUpdate(), says = known && (v.ready || v.updating == "now");
+            updateNow.On(fetch); updateNow.Text(v.updating == "failed" ? "Try again" : "Update now");
+            updating.On(says); updating.Text(v.ready ? "Restart to update" : "Updating"); updating.Color(v.ready ? Look::Good : Look::Muted);
+            event.At(5, 5, fetch || says ? 36 : 68, 5, 5, 3.8f);
             auto sites = v.HasSites();
             site.On(sites);
             if (sites) {

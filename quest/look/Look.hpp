@@ -88,6 +88,9 @@ namespace OneFifteen {
         /// This one, a newer one there is, and the one the next start will have.
         Text version;
         MaybeText newest, ready;
+        /// "now": the newer one is being fetched. "failed": it was asked for and did not come.
+        MaybeText updating;
+        bool CanUpdate() const { return updates && newest && !ready && updating != "now" && !busy; }
 
         /// Whether it would all look the same. Never while something is watched.
         bool Same(const View& v) const;
@@ -195,7 +198,7 @@ namespace OneFifteen {
         virtual void ShowSites(bool on) = 0; virtual void ScrollSites(int first) = 0; virtual void Use(Text host) = 0; virtual void AskRemove(Text host) = 0; virtual void Remove() = 0;
         virtual void StartTyping() = 0; virtual void Type(Text what) = 0; virtual void Erase() = 0; virtual void Typed() = 0; virtual void Trust() = 0;
         virtual void AskLogs() = 0; virtual void Logs(bool on) = 0;
-        virtual void AskUpdates() = 0; virtual void Updates(bool on) = 0;
+        virtual void AskUpdates() = 0; virtual void Updates(bool on) = 0; virtual void UpdateNow() = 0;
         /// The others beside the player while they play: the next of off, scores and lanes.
         virtual void Beside() = 0;
     };

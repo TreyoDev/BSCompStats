@@ -419,7 +419,7 @@ int main(int argc, char** argv) {
     std::unique_ptr<Updates> updates;
     if (auto home = env("SIM_RELEASES", ""); !home.empty()) {
         updates = std::make_unique<Updates>(Updates::Setup{.dir = argv[2], .installed = env("SIM_FIXED", "").empty() ? installed : std::filesystem::path(), .version = version, .platform = "quest 1.40.8", .home = home, .key = env("SIM_RELEASE_KEY", Updates::Ours),
-            .waits = {100}, .every = 200, .settle = std::atof(env("SIM_SETTLE", "50").c_str())});
+            .waits = {100}, .every = std::atof(env("SIM_EVERY", "200").c_str()), .settle = std::atof(env("SIM_SETTLE", "50").c_str()), .fresh = 0});
         around.Updates = updates.get();
         updates->Go();
     }
@@ -429,7 +429,7 @@ int main(int argc, char** argv) {
         w.Put("ev", "open").OpenList("path");
         for (auto& p : o.path) { w.Open(nullptr).Put("page", p.at.page).Put("id", p.at.id).Put("first", p.first).Close(); }
         w.CloseList().Put("watching", o.watching).Put("sites", o.sites);
-        OrNull(w, "map", o.map); OrNull(w, "sure", o.sure ? o.sure->sure : MaybeText()); OrNull(w, "remove", o.remove); OrNull(w, "typed", o.typed); OrNull(w, "trust", o.trust); OrNull(w, "note", o.note); w.Put("log", o.log); OrNull(w, "logs", sites.Session().Logs()); w.Put("update", o.update); if (updates) { OrNull(w, "updates", updates->Choice()); OrNull(w, "newest", updates->Newest()); OrNull(w, "ready", updates->Ready()); } OrNull(w, "beside", sites.Session().Can("beside") ? MaybeText(Beside::Word(Beside::Of(beside.Word()))) : MaybeText());
+        OrNull(w, "map", o.map); OrNull(w, "sure", o.sure ? o.sure->sure : MaybeText()); OrNull(w, "remove", o.remove); OrNull(w, "typed", o.typed); OrNull(w, "trust", o.trust); OrNull(w, "note", o.note); w.Put("log", o.log); OrNull(w, "logs", sites.Session().Logs()); w.Put("update", o.update); if (updates) { OrNull(w, "updates", updates->Choice()); OrNull(w, "newest", updates->Newest()); OrNull(w, "ready", updates->Ready()); OrNull(w, "updating", updates->Doing()); } OrNull(w, "beside", sites.Session().Can("beside") ? MaybeText(Beside::Word(Beside::Of(beside.Word()))) : MaybeText());
         return w.Done();
     };
     // of the page that is open, else of the player's own match
@@ -463,6 +463,7 @@ int main(int argc, char** argv) {
         else if (what == "asklogs") around.AskLogs();
         else if (what == "logs") around.Logs(on == "on");
         else if (what == "askupdates") around.AskUpdates();
+        else if (what == "updatenow") around.UpdateNow();
         else if (what == "update") around.Update(on == "on");
         else if (what == "beside") beside.Set(Beside::Word(Beside::Next(Beside::Of(beside.Word()))));
         Out(open());

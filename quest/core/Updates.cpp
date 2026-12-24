@@ -120,10 +120,50 @@ namespace OneFifteen::Core {
             choice = now;
             dirty = true;
             if (on) { again = true; refused.clear(); }
-            else if (going) going->Now();
+            else {
+                once = fetching = false;
+                if (going) going->Now();
+            }
         }
         news.notify_all();
         Log::Info(Text("Updates by itself: ") + (on ? "on" : "off"));
+    }
+
+    MaybeText Updates::Doing() const {
+        std::lock_guard lock(gate);
+        if (ready && ready == newest) return {};
+        return fetching ? MaybeText("now") : once && failed ? MaybeText("failed") : MaybeText();
+    }
+
+    void Updates::Now() {
+        {
+            std::lock_guard lock(gate);
+            if (!Can() || fetching || (ready && ready == newest)) return;
+            once = fetching = again = true;
+            failed = false;
+            refused.clear();
+        }
+        news.notify_all();
+        Log::Info("Pressed: update now");
+        Changed();
+    }
+
+    void Updates::Peek() {
+        {
+            std::lock_guard lock(gate);
+            if (Clock::Local() - looked < it.fresh) return;
+            again = true;
+        }
+        news.notify_all();
+    }
+
+    void Updates::Fetching(bool on) {
+        {
+            std::lock_guard lock(gate);
+            if (fetching == on) return;
+            fetching = on;
+        }
+        Changed();
     }
 
     void Updates::Allow(bool now) {
@@ -153,7 +193,7 @@ namespace OneFifteen::Core {
                 continue;
             }
             if (over) return;
-            if (std::exchange(again, false) && settled) next = 0;
+            if (std::exchange(again, false) && settled) { next = 0; failures = 0; }
             auto now = Clock::Local();
             if (!allowed || now < next) {
                 if (!allowed) news.wait(lock);
@@ -180,6 +220,13 @@ namespace OneFifteen::Core {
             if (why.empty()) failures = 0;
             else if (!failures++) Log::Info("No update: " + why);
             next = Clock::Local() + (failures ? it.waits[std::min(failures, it.waits.size()) - 1] : it.every);
+            if (why.empty()) looked = Clock::Local();
+            // (unless it was asked for in the meantime)
+            if (again) continue;
+            failed = !why.empty() || (newest && refused == *newest);
+            lock.unlock();
+            Fetching(false);
+            lock.lock();
         }
     }
 
@@ -218,16 +265,17 @@ namespace OneFifteen::Core {
             std::lock_guard lock(gate);
             fresh = newest != r.version;
             newest = r.version;
-            wanted = Can() && choice == "on" && ready != r.version && refused != r.version;
+            wanted = Can() && Wanted() && ready != r.version && refused != r.version;
         }
         if (fresh) { Log::Info("There is a newer version: " + r.version); Changed(); }
         if (!wanted) return;
+        Fetching(true);
         if (p.size <= 0 || p.size > Most || p.name.empty() || p.name.find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789._-") != Text::npos) throw std::runtime_error("a file that cannot be right");
         auto data = Get("download/v" + r.version + "/" + p.name, static_cast<size_t>(p.size), stop);
         if (static_cast<int64_t>(data.size()) != p.size || Net::Sha256(Span(data)) != p.sha256) throw std::runtime_error("the file is not the one that was signed");
         {
             std::lock_guard lock(gate);
-            if (choice != "on" || stop.Is()) throw std::runtime_error("stopped");
+            if (!Wanted() || stop.Is()) throw std::runtime_error("stopped");
         }
         try { Install(r.version, data); }
         catch (const std::exception& e) {

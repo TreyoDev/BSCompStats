@@ -486,7 +486,7 @@ namespace OneFifteen
         readonly Label note, question, place;
         readonly Push up, down, add;
         readonly Label host;
-        readonly Push sends, sendsNot, besideNot, scores, lanes, updates, updatesNot;
+        readonly Push sends, sendsNot, besideNot, scores, lanes, updates, updatesNot, fetch;
         readonly Label version;
         int first;
         public SiteList(Group on, IRoom room)
@@ -513,6 +513,7 @@ namespace OneFifteen
             updates = new Push(normal, "Update by itself: on", 4, 56.6f, 34, 8, true, room.AskUpdates);
             updatesNot = new Push(normal, "Update by itself: off", 4, 56.6f, 34, 8, false, room.AskUpdates);
             version = new Label(normal, 40, 56.6f, 34, 8, 4.8f, Align.Center, Look.Muted, 3.6f);
+            fetch = new Push(normal, "Update now", 40, 56.6f, 34, 8, true, room.UpdateNow);
             new Push(normal, "Back", 4, 66, 16.4f, 10, false, () => room.ShowSites(false));
             add = new Push(normal, "Add", 21.9f, 66, 16.4f, 10, false, room.StartTyping);
             up = new Push(normal, "Up", 39.8f, 66, 16.4f, 10, false, () => room.ScrollSites(first - rows.Length));
@@ -552,8 +553,9 @@ namespace OneFifteen
             sends.On = v.logs == "on"; sendsNot.On = v.logs != null && v.logs != "on";
             scores.On = v.beside == "scores"; lanes.On = v.beside == "lanes"; besideNot.On = v.beside == "off";
             updates.On = v.updates == "on"; updatesNot.On = v.updates != null && v.updates != "on";
-            version.On = v.updates != null;
-            version.Text = v.ready != null ? v.ready + " at the next start" : v.newest != null ? v.newest + " is out" : "Version " + v.version;
+            fetch.On = v.CanUpdate; fetch.Text = v.updating == "failed" ? "Try again" : "Update to " + v.newest;
+            version.On = v.updates != null && !v.CanUpdate;
+            version.Text = v.ready != null ? v.ready + " at the next start" : v.updating == "now" ? "Updating" : v.newest != null ? v.newest + " is out" : "Version " + v.version;
             version.Color = v.ready != null ? Look.Good : v.newest != null ? Look.Ink : Look.Muted;
             normal.On = v.open.remove == null;
             ask.On = !normal.On;
