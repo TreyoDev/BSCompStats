@@ -29,10 +29,12 @@ export const replayDir = process.env.REPLAY_DIR || mkdtempSync(join(tmpdir(), 'm
 export const disk = { minFreeGb: 0 };
 /** Read each time. */
 export const allowed = { pictureFor };
+/** Maps load when a test says so. Read each time. */
+export const timing = { loadAfterMs: Infinity };
 export const redis = new Redis(redisUrl);
 export const poke = () => redis.publish(MOD_CHANNEL, '{}');
 export const url = () => `ws://127.0.0.1:${server.port}/mod/ws`;
-export const start = (port = 0) => startServer({ port, host: '127.0.0.1', redisUrl, filesDir, replays: { dir: replayDir, minFreeGb: disk.minFreeGb }, pictureFor: (...a) => allowed.pictureFor(...a) });
+export const start = (port = 0) => startServer({ port, host: '127.0.0.1', redisUrl, filesDir, replays: { dir: replayDir, minFreeGb: disk.minFreeGb }, pictureFor: (...a) => allowed.pictureFor(...a), get loadAfterMs() { return timing.loadAfterMs; } });
 
 export function game(key: string | null, name = 'game', account?: { id: string; name: string }) {
   const g = makeGame(FakeGame, url(), key, name, account);

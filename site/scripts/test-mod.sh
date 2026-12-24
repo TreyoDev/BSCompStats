@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The One Fifteen server against fake games: throwaway Postgres + Redis, migrations, the fixture tournament, then
 # apps/mod/test. Every test file gets its own copy of the database, so they run side by side.
-#   scripts/test-mod.sh [who|playing|ready|drops|leaving|crash|mistakes|live|replays|pictures|chaos|browse|manage|watch3|plays ...]     who_2, who_3... are the same file again, at the same time
+#   scripts/test-mod.sh [who|playing|ready|next|drops|leaving|crash|mistakes|live|replays|pictures|chaos|browse|manage|watch3|plays ...]     who_2, who_3... are the same file again, at the same time
 # With a real mod's code instead of the pretend game: SIM="mono ../build/sim/sim.exe" scripts/test-mod.sh
 # Two at once: give the second TEST_PG_PORT, TEST_REDIS_PORT and COMPOSE_PROJECT_NAME of its own.
 # With real games: REAL=1 scripts/test-mod.sh real (see the test for what it needs)
@@ -21,7 +21,7 @@ npm run build --workspace @bscs/core >/dev/null
 npx tsc -b packages/db/tsconfig.json packages/mod/tsconfig.json
 node --experimental-strip-types --no-warnings apps/web/test/fixture.ts "$FIXTURE_FILE"
 if [ $# -eq 0 ]; then
-  set -- who playing ready drops leaving crash chaos mistakes live replays pictures browse manage watch3 plays logs
+  set -- who playing ready next drops leaving crash chaos mistakes live replays pictures browse manage watch3 plays logs
 fi
 n=0; pids=()
 for name in "$@"; do

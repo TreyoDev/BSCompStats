@@ -10,7 +10,7 @@ import {
   advance, buildPage, buildState, createLink, deviceInSong, deviceOf, deviceSeen, fromGame, hasRunOn, keepModReplay, linkStatus, lookersOf, loadMatch, looksLikeDeviceKey, matchOf, MAX_REPLAY_BYTES,
   MOD_CHANNEL, MOD_LIVE_CHANNEL, MOD_ONLINE_KEY, OLDEST_PROTOCOL, PageCache, pictureFor, pictureRun, playFor, press, PROTOCOL, readyUp, reconcile, recordProgress, recordResult, replayWanted, tryAgain,
   unlinkDevice, useDevice, type Act, type Answer, type FromGame, type FromServer, type Game, type Hello, type Live, type LookAt, type MatchCache, type PictureSource, type State,
-  dropOldLogs, keepLog, turnOf, looksLikeLogId, MAX_LOG_BYTES,
+  dropOldLogs, keepLog, LOAD_AFTER_MS, loadNext, turnOf, looksLikeLogId, MAX_LOG_BYTES,
 } from '@bscs/mod';
 import { serveFile } from './files.js';
 import { servePicture } from './images.js';
@@ -103,6 +103,8 @@ export interface Options {
   site?: { name: string; host: string };
   /** Whose pictures a game may have. Another one only in tests that show made-up matches. */
   pictureFor?: typeof pictureFor;
+  /** How long after a pick the map loads by itself. Another time, or never (Infinity), only in tests. */
+  loadAfterMs?: number;
 }
 
 export async function startServer(options: Options): Promise<{ port: number; stop: () => Promise<void> }> {
@@ -483,6 +485,8 @@ export async function startServer(options: Options): Promise<{ port: number; sto
   async function step(): Promise<void> {
     // looked up at the moment of deciding, not before: a connection can go while this waits its turn
     const changed = await advance((id) => linked().some((c) => c.active && c.device!.id === id));
+    const after = options.loadAfterMs ?? LOAD_AFTER_MS;
+    if (after < Infinity) changed.push(...(await loadNext((id) => linked().some((c) => c.active && c.device!.playerId === id), after)));
     for (const matchId of new Set(changed)) tell(SITE_MATCH_CHANNEL, { matchId, at: Date.now() });
     if (!changed.length) return;
     await settleIdle();

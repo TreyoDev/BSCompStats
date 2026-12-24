@@ -63,6 +63,7 @@ export function ModRun({
             press('restart', 'Restart', button, `Restart ${mapName}?\n\nEveryone loads it again and plays it from the beginning. Every score of this go is taken back, typed ones too.`)}
         </span>
       </div>
+      {!run && isNext && <p className="text-muted">Loads by itself a few seconds after the pick, once both lineups are set and somebody&apos;s game is connected.</p>}
       {!scoresClosed && !matchOver && (isNext || run?.phase === 'loading') && (
         <form action={setAutoStart} className="flex flex-wrap items-center gap-2 text-muted">
           <input type="hidden" name="matchId" value={matchId} />

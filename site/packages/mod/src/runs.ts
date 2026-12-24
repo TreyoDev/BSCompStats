@@ -4,7 +4,8 @@ import { FINAL_STATES, OPEN_PHASES, type PlayerState, type Progress, type Result
 /**
  * A run: one start of a match map, from "load it" to everyone's result.
  *
- *   loading   every game downloads the map and gets it into memory
+ *   loading   by itself some seconds after the pick (next.ts), or by an
+ *             organiser: every game downloads the map and gets it into memory
  *   entering  an organiser pressed Start, or everyone Ready where the match
  *             starts by itself: every game goes into the song and
  *             holds it before the first note
