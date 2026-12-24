@@ -10,7 +10,7 @@ quest="$(python3 -c 'import json; print(json.load(open("quest/qpm.json"))["info"
 [ "$version" = "$quest" ] || { echo "PC is $version and Quest is $quest"; exit 1; }
 if [ "${1:-}" = publish ]; then
   [ -z "$(git status --porcelain)" ] || { echo "Commit first"; exit 1; }
-  git fetch -q origin; [ "$(git rev-parse HEAD)" = "$(git rev-parse origin/master)" ] || { echo "Push first"; exit 1; }
+  git fetch -q --tags origin; [ "$(git rev-parse HEAD)" = "$(git rev-parse origin/master)" ] || { echo "Push first"; exit 1; }
   ! gh release view "v$version" >/dev/null 2>&1 || { echo "$version is out already"; exit 1; }
 fi
 modulus="$(openssl rsa -in "$key" -noout -modulus | cut -d= -f2 | xxd -r -p | base64 -w0)"
@@ -18,7 +18,7 @@ grep -qF "$modulus" pc/Core/Updates.cs || { echo "The mods would not take what t
 
 pc/build.sh >/dev/null; quest/build.sh >/dev/null
 python3 - "$version" "$out" <<'PY'
-import hashlib, json, os, shutil, sys, zipfile
+import hashlib, json, os, shutil, subprocess, sys, zipfile
 version, out = sys.argv[1:]
 os.makedirs(out, exist_ok=True)
 dll, so = "build/pc/Plugins/OneFifteen.dll", "build/quest/libonefifteen.so"
@@ -32,7 +32,12 @@ for f in dll, so: shutil.copyfile(f, f"{out}/{os.path.basename(f)}")
 with zipfile.ZipFile("build/quest/OneFifteen.qmod") as z:
     if z.read("libonefifteen.so") != open(so, "rb").read() or json.loads(z.read("mod.json"))["version"] != version: sys.exit("The qmod is not from this build")
 def piece(f): data = open(f, "rb").read(); return {"name": os.path.basename(f), "size": len(data), "sha256": hashlib.sha256(data).hexdigest()}
-json.dump({"version": version, "files": {"pc 1.40.8": piece(dll), "quest 1.40.8": piece(so)}}, open(f"{out}/update.json", "w"), indent=2)
+files = {"pc 1.40.8": piece(dll), "quest 1.40.8": piece(so)}
+# the mod on Quest replaces only its own file: with other libraries than the release before had, players need the new qmod
+before = subprocess.run(["git", "describe", "--tags", "--abbrev=0", "--match", "v*"], capture_output=True, text=True).stdout.strip()
+if before and json.loads(subprocess.check_output(["git", "show", before + ":quest/mod.json"]))["dependencies"] != json.load(open("quest/mod.json"))["dependencies"]:
+    del files["quest 1.40.8"]; print("Other libraries than " + before + ": Quest does not update by itself to this one")
+json.dump({"version": version, "files": files}, open(f"{out}/update.json", "w"), indent=2)
 PY
 openssl dgst -sha256 -sign "$key" -out "$out/update.sig" "$out/update.json"
 openssl dgst -sha256 -verify <(openssl rsa -in "$key" -pubout 2>/dev/null) -signature "$out/update.sig" "$out/update.json"
