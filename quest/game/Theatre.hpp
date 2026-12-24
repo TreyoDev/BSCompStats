@@ -3,6 +3,7 @@
 #include <memory>
 #include <optional>
 
+#include "../core/Beside.hpp"
 #include "../core/HallNow.hpp"
 #include "../look/Look.hpp"
 

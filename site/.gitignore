@@ -17,3 +17,5 @@ packages/db/generated/
 
 # built by hand for the live test
 apps/mod/test/.live-*.mjs
+# the mod page's link picture with real players in it
+apps/web/public/mod-room.local.png
