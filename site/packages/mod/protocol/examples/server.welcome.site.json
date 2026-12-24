@@ -9,7 +9,8 @@
       "look",
       "watch",
       "manage",
-      "logs"
+      "logs",
+      "ready"
     ]
   }
 }

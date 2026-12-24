@@ -533,6 +533,8 @@ model Tournament {
   taModeDefault Boolean @default(false)
   /// In new matches only organisers pick and ban, unless whoever sets one up says otherwise. Asked and used where the mod is on.
   organisersPickDefault Boolean @default(false)
+  /// In new matches a loaded map starts by itself once every player has pressed Ready, unless whoever sets one up says otherwise.
+  autoStartDefault Boolean @default(false)
 
   /// Set while the replays shown on stream are locked (stream day): players and
   /// captains can no longer change theirs for this tournament, and what each
@@ -892,6 +894,9 @@ model Match {
 
   /// Only organisers pick and ban, for both teams; captains still set their lineups. Fixed when the match is made.
   organisersPick Boolean @default(false)
+
+  /// A loaded map starts by itself once every player has pressed Ready in the mod. Can be changed at any time.
+  autoStart Boolean @default(false)
 
   scheduledAt DateTime?
   startedAt   DateTime?
@@ -1501,6 +1506,8 @@ model ModRunPlayer {
   state   String   @default("waiting")
   error   String?
   stateAt DateTime @default(now())
+  /// They have the map and pressed Ready. Gone when the map is.
+  readied Boolean  @default(false)
   /// An organiser chose not to wait for them.
   waived  Boolean  @default(false)
   /// The game they are playing this run on: nothing may displace it during the song.

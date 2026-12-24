@@ -115,6 +115,8 @@ namespace OneFifteen
         public string logs;
         /// <summary>Whether the others are shown beside the player while they play: "off", "scores", "lanes", or null: this site cannot.</summary>
         public string beside;
+        /// <summary>The game's own player options are on the left.</summary>
+        public bool setup;
         /// <summary>Whether this mod updates itself: "on", "off", "ask" (never answered), or null: it cannot.</summary>
         public string updates;
         /// <summary>This one, a newer one there is, and the one the next start will have.</summary>
@@ -135,6 +137,10 @@ namespace OneFifteen
         public Manage Manage => !Has("manage") ? null : Away ? (page?.match != null ? page.manage : null) : !busy && state?.active == true ? state.manage : null;
         string At => Away ? Open.For(page) : Open.For(state?.manage, state?.run);
         public bool CanLook => linked && tooOld == null && Has("look") && !busy && !Away;
+        /// <summary>The game's player options can be changed: in the player's own match, or with none, and for as long as no song has begun.</summary>
+        public bool CanSetup => !Away && !open.sites && (Scene == Scene.NoMatch || Scene >= Scene.Out);
+        /// <summary>The player in the run that waits for its players, with the map there: Ready can be pressed, or taken back. Null: it cannot.</summary>
+        public RunPlayer Readying => Away || !Has("ready") || Scene != Scene.Run || !Run.mine || Run.phase != "loading" ? null : Run.players.FirstOrDefault(p => p.id == You && p.state == "loaded" && p.readied != null);
         public bool CanWatch => Opened?.match != null && Has("watch") && !busy && page.run?.phase == "playing";
 
         /// <summary>The map that is over and would be watched: the one pointed out, else the last one. An organiser's buttons are for the next, so for them only one pointed out.</summary>
@@ -242,7 +248,7 @@ namespace OneFifteen
         public MatchMap Next => (Map(Match.turn?.waitingForMapId) is MatchMap w && !Done(w) ? w : null) ?? Match.maps.Where(m => !Done(m) && m.order != null).OrderBy(m => m.order).FirstOrDefault();
         /// <summary>Watching goes on changing in the same objects: that is never the same.</summary>
         public bool Same(View v) => v != null && v.state == state && v.linked == linked && v.connected == connected && v.steppedOut == steppedOut && v.tooOld == tooOld && v.code == code && v.askedBy == askedBy && v.news == news
-            && v.host == host && v.site == site && v.sites.SequenceEqual(sites) && v.removing == removing && v.busy == busy && v.open == open && v.page == page && watch == null && v.watch == null && v.sound == sound && v.acting == acting && v.actError == actError && v.logs == logs && v.updates == updates && v.version == version && v.newest == newest && v.ready == ready && v.beside == beside;
+            && v.host == host && v.site == site && v.sites.SequenceEqual(sites) && v.removing == removing && v.busy == busy && v.open == open && v.page == page && watch == null && v.watch == null && v.sound == sound && v.acting == acting && v.actError == actError && v.logs == logs && v.updates == updates && v.version == version && v.newest == newest && v.ready == ready && v.beside == beside && v.setup == setup;
     }
 
     /// <summary>Notices a map's result when it comes in. What was known before the first state is no news.</summary>
@@ -330,7 +336,7 @@ namespace OneFifteen
             if (run.phase == "playing") return "Playing now";
             // an older server does not say who is no longer waited for, only that nobody is
             if (run.waitingFor == null && run.players.All(p => p.waived == null)) return "Starting";
-            var late = run.players.Where(p => p.waived != true && (!p.online || !(p.state == "ready" || (run.phase == "loading" && p.state == "loaded")))).ToList();
+            var late = run.players.Where(p => p.waived != true && (!p.online || !(p.state == "ready" || (run.phase == "loading" && p.state == "loaded" && p.readied != false)))).ToList();
             if (late.Count == 0) return run.phase == "loading" ? "Everyone ready" : "Starting";
             // their own game is still settling: nothing they could do about it
             if (run.phase == "entering" && late.Count == 1 && late[0].id == you && late[0].online) return "Getting ready";
@@ -348,6 +354,7 @@ namespace OneFifteen
             switch (p.state)
             {
                 case "downloading": return p.percent != null ? p.percent + "%" : "Loading";
+                case "loaded" when p.readied == false: return "Loaded";
                 case "loaded": case "ready": c = Look.Good; return "Ready";
                 case "playing": return "Playing";
                 case "left": return "Left";

@@ -86,6 +86,8 @@ namespace OneFifteen.Core
         public bool online;
         /// <summary>Started without them. Older servers do not say.</summary>
         public bool? waived;
+        /// <summary>Has pressed Ready, once the map is there. Null: an older server, which knows of no such button.</summary>
+        public bool? readied;
         public int? percent;
     }
 
@@ -94,6 +96,8 @@ namespace OneFifteen.Core
         public string id, mapId, hash, difficulty, mode, phase, waitingFor;
         public int attempt;
         public bool mine, enter, noFail;
+        /// <summary>It begins by itself once everyone has pressed Ready.</summary>
+        public bool? autoStart;
         public long? startAt;
         public List<RunPlayer> players = new List<RunPlayer>();
     }

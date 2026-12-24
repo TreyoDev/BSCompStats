@@ -12,10 +12,11 @@ w('game.link.resume',{'type':'link.resume','linkId':'link_1','secret':'not-a-rea
 w('game.take',{'type':'take'}); w('game.unlink',{'type':'unlink'}); w('game.ping',{'type':'ping','t':123456.5})
 w('game.progress.downloading',{'type':'progress','runId':R,'state':'downloading','percent':42})
 w('game.progress.loaded',{'type':'progress','runId':R,'state':'loaded'})
+w('game.ready',{'type':'ready','runId':R,'ready':True})
 w('game.progress.failed',{'type':'progress','runId':R,'state':'failed','error':'The map could not be downloaded.'})
 w('game.live',{'type':'live','runId':R,'songTime':61.25,'score':402113,'maxSoFar':431250,'combo':118,'misses':2,'health':0.93,'failed':False,'paused':False})
 w('game.result',{'type':'result','id':U,'runId':R,'end':'clear','hash':H,'score':851234,'maxScore':900000,'shownScore':851234,'failed':False,'modifiers':['NF'],'goodCuts':798,'badCuts':1,'misses':1,'bombs':0,'walls':0,'maxCombo':512,'pauses':0,'songTime':150.2,'startedAt':1767999600000,'endedAt':1767999750200})
-w('server.welcome.site',{'type':'welcome','protocol':3,'linked':True,'time':1767999590000,'site':{'name':'One Fifteen','can':['look','watch','manage','logs']}})
+w('server.welcome.site',{'type':'welcome','protocol':3,'linked':True,'time':1767999590000,'site':{'name':'One Fifteen','can':['look','watch','manage','logs','ready']}})
 w('server.welcome',{'type':'welcome','protocol':2,'linked':True,'time':1767999590000})
 w('server.update',{'type':'update','message':'This version of One Fifteen is too old for the tournament. Get the new one at bs.treyo.dev.'})
 w('server.link.code',{'type':'link.code','linkId':'link_1','secret':'not-a-real-secret','code':'K7PX4M','expiresAt':1768000200000})
@@ -42,6 +43,9 @@ s=copy.deepcopy(s); s['rev']=3; s['match']['turn']={'teamId':'A','action':'BAN',
 pl=lambda i,n,t,st,on=True,pc=None,e=None:{'id':i,'name':n,'teamId':t,'state':st,'online':on,'percent':pc,'error':e}
 s['run']={'id':R,'mapId':'pm2','hash':H,'difficulty':'ExpertPlus','mode':'Standard','attempt':1,'phase':'loading','mine':True,'enter':False,'startAt':None,'noFail':True,'players':[pl('p1','Erin','A','loaded'),pl('p2','Trey','A','downloading',pc=42),pl('p3','Kaiden','B','waiting',False),pl('p4','Žofie 音','B','failed',e='The map could not be downloaded.')],'waitingFor':'The map did not load for Žofie 音'}
 w('server.state.loading',s)
+r=copy.deepcopy(s); r['run'].update(autoStart=True,waitingFor='Waiting for Trey to press Ready')
+for p in r['run']['players']: p.update(state='loaded',online=True,percent=None,error=None,waived=False,readied=p['id']!='p2')
+w('server.state.readied',r)
 s=copy.deepcopy(s); s['rev']=4; s['run'].update(phase='entering',enter=True,waitingFor='Waiting for Trey to be ready')
 for p,st in zip(s['run']['players'],['ready','entering','ready','ready']): p.update(state=st,online=True,percent=None,error=None)
 w('server.state.entering',s)

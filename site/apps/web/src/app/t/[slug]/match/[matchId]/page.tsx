@@ -699,6 +699,8 @@ export default async function MatchPage({
                         <div className="space-y-3 border-t border-edge p-3">
                           {modRuns && (
                             <ModRun
+                              matchId={match.id}
+                              autoStart={match.autoStart}
                               matchMapId={planned.matchMapId}
                               mapName={planned.map.name}
                               attempt={1 + planned.replayCalledByTeamIds.length}

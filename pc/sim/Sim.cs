@@ -139,6 +139,7 @@ static class Sim
                 else if (w[0] == "look") session.Look(w[1] == "nothing" ? null : new At { page = w[1], id = w.Length > 2 ? w[2] : null });
                 // act <action> [mapId or runId]: what the page offers
                 else if (w[0] == "act") session.Act(session.LookingAt == null ? session.State?.manage : session.Page?.manage, (session.LookingAt == null ? session.State?.manage : session.Page?.manage)?.can.FirstOrDefault(x => x.action == w[1] && (w.Length < 3 || x.mapId == w[2] || x.runId == w[2])));
+                else if (w[0] == "ready") session.ReadyUp(w[1] == "on");
                 else if (w[0] == "raw") session.Connection.Say(new Newtonsoft.Json.Linq.JRaw(c.Substring(4)));
             }
             session.Tick();

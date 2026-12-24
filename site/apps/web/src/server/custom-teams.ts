@@ -132,6 +132,7 @@ export async function openMatch(input: {
   taMode?: TaModeChoice;
   /** Only organisers pick and ban; where not given, the tournament's default if our own mod is on, else no. */
   organisersPick?: boolean | null;
+  autoStart?: boolean | null;
 }): Promise<{ matchId: string } | { error: string }> {
   const { tournamentId, poolId, teamAId, teamBId } = input;
   if (teamAId === teamBId) return { error: 'A team cannot play itself - choose two different teams.' };
@@ -143,7 +144,7 @@ export async function openMatch(input: {
     }),
     prisma.tournament.findUnique({
       where: { id: tournamentId },
-      select: { defaultFormat: true, matchScoring: true, scoringLocked: true, pointsCurve: true, replayCounting: true, doubleFailedRuns: true, taModeDefault: true, modAllowed: true, organisersPickDefault: true },
+      select: { defaultFormat: true, matchScoring: true, scoringLocked: true, pointsCurve: true, replayCounting: true, doubleFailedRuns: true, taModeDefault: true, modAllowed: true, organisersPickDefault: true, autoStartDefault: true },
     }),
     prisma.team.findMany({
       where: { id: { in: [teamAId, teamBId] }, division: { tournamentId }, playerPool: false },
@@ -210,6 +211,7 @@ export async function openMatch(input: {
       doubleFailedRuns: tournament.doubleFailedRuns,
       taMode: tournament.modAllowed ? input.taMode === 'asked' : (input.taMode ?? tournament.taModeDefault) !== false,
       organisersPick: input.organisersPick ?? (tournament.modAllowed && tournament.organisersPickDefault),
+      autoStart: input.autoStart ?? (tournament.modAllowed && tournament.autoStartDefault),
     },
     select: { id: true },
   });

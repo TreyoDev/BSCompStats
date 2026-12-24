@@ -6,7 +6,7 @@ import { LocalWhen } from '@/components/local-time';
 import { Button, Empty, PageHeader, Panel } from '@/components/ui';
 import { GetStarted } from '@/components/get-started';
 import { rosterGames } from '@/server/mod';
-import { setOrganisersPickDefault } from '@/server/mod-actions';
+import { setMatchDefaults } from '@/server/mod-actions';
 import { getActorOrAnonymous } from '@/server/session';
 
 export const dynamic = 'force-dynamic';
@@ -20,7 +20,7 @@ export const metadata: Metadata = { title: 'Mod' };
 export default async function ModPage({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<{ saved?: string; error?: string; done?: string }> }) {
   const { slug } = await params;
   const { saved, error, done } = await searchParams;
-  const tournament = await prisma.tournament.findUnique({ where: { slug }, select: { id: true, name: true, isPublic: true, modAllowed: true, organisersPickDefault: true } });
+  const tournament = await prisma.tournament.findUnique({ where: { slug }, select: { id: true, name: true, isPublic: true, modAllowed: true, organisersPickDefault: true, autoStartDefault: true } });
   const actor = tournament && (await getActorOrAnonymous(tournament.id));
   const start = <GetStarted back={`/t/${slug}/mod`} error={error} done={done} />;
   // One they may not see, or none at all: the same page for both, with nothing in it of a tournament. The link in it works before they have an account.
@@ -90,15 +90,24 @@ export default async function ModPage({ params, searchParams }: { params: Promis
         )}
       </Panel>
 
-      <Panel title="Pick and ban" actions={saved === 'picks' ? <span role="status" className="text-xs font-medium text-win">✓ Saved</span> : undefined}>
-        <form action={setOrganisersPickDefault} className="space-y-3 text-sm" key={String(tournament.organisersPickDefault)}>
+      <Panel title="New matches" subtitle="Whoever sets one up can choose otherwise for it" actions={saved === 'matches' ? <span role="status" className="text-xs font-medium text-win">✓ Saved</span> : undefined}>
+        <form action={setMatchDefaults} className="space-y-3 text-sm" key={`${tournament.organisersPickDefault} ${tournament.autoStartDefault}`}>
           <input type="hidden" name="tournamentId" value={tournament.id} />
           <label className="flex items-start gap-2">
             <input type="checkbox" name="organisersPickDefault" defaultChecked={tournament.organisersPickDefault} className="mt-1" />
             <span>
               Only organisers pick and ban
               <span className="block text-xs text-faint">
-                For new matches. Captains still set their own lineups. Whoever sets up a match can choose otherwise for that match.
+                Captains still set their own lineups.
+              </span>
+            </span>
+          </label>
+          <label className="flex items-start gap-2">
+            <input type="checkbox" name="autoStartDefault" defaultChecked={tournament.autoStartDefault} className="mt-1" />
+            <span>
+              Start when everyone is ready
+              <span className="block text-xs text-faint">
+                A loaded map starts by itself once every player has pressed Ready in the game. Can also be switched on a match&apos;s page.
               </span>
             </span>
           </label>

@@ -85,7 +85,7 @@ export async function matchOf(playerId: string, now = Date.now()): Promise<strin
   return best?.id ?? null;
 }
 
-function waitingFor(run: { phase: RunPhase; players: Array<{ name: string; state: PlayerState; online: boolean; waived: boolean }> }): string | null {
+function waitingFor(run: { phase: RunPhase; autoStart: boolean; players: Array<{ name: string; state: PlayerState; online: boolean; waived: boolean; readied: boolean }> }): string | null {
   if (run.phase !== 'loading' && run.phase !== 'entering') return null;
   const waited = run.players.filter((p) => !p.waived);
   const list = (who: typeof waited) => {
@@ -98,7 +98,10 @@ function waitingFor(run: { phase: RunPhase; players: Array<{ name: string; state
   if (gone.length) return `Waiting for ${list(gone)} to connect`;
   const late = waited.filter((p) => p.state !== 'ready' && (run.phase === 'entering' || p.state !== 'loaded'));
   if (late.length) return `Waiting for ${list(late)} to ${run.phase === 'loading' ? 'load the map' : 'be ready'}`;
-  return run.phase === 'loading' ? 'Everyone has the map. An organiser starts it' : null;
+  if (run.phase !== 'loading') return null;
+  if (!run.autoStart) return 'Everyone has the map. An organiser starts it';
+  const sitting = waited.filter((p) => !p.readied);
+  return sitting.length ? `Waiting for ${list(sitting)} to press Ready` : null;
 }
 
 /** The run a viewer of a match shows: the newest that was not stopped, also once it is over. Null when there is none, or no such match. */
@@ -175,7 +178,7 @@ export function viewOf(match: LoadedMatch, playerId: string, presence: Presence,
     const phase = current.phase as RunPhase;
     const players = current.players.map((p) => ({
       id: p.playerId, name: show({ ...p.player, avatar: null }).name, teamId: p.teamIds[0]!, state: p.state as PlayerState,
-      online: presence.isOnline(p.playerId), percent: p.state === 'downloading' ? presence.percent(current.id, p.playerId) : null, error: p.error, waived: p.waived,
+      online: presence.isOnline(p.playerId), percent: p.state === 'downloading' ? presence.percent(current.id, p.playerId) : null, error: p.error, waived: p.waived, readied: p.readied,
     }));
     run = {
       id: current.id, mapId: map.id, hash: map.hash, difficulty: map.difficulty, mode: map.mode, attempt: current.attempt, phase,
@@ -184,7 +187,8 @@ export function viewOf(match: LoadedMatch, playerId: string, presence: Presence,
       startAt: current.startAt?.getTime() ?? null,
       noFail: true,
       players,
-      waitingFor: waitingFor({ phase, players }),
+      autoStart: match.autoStart,
+      waitingFor: waitingFor({ phase, autoStart: match.autoStart, players }),
     };
   }
 

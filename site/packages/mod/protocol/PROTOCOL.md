@@ -61,6 +61,10 @@ is. `link.expired`: ask for a new code. `unlink` is the player's own "Not you?".
 | its id is in `stopped` | Leave the song, back to the room | `result` with `end: "stopped"`, if the song had begun |
 | the song ends | Save the result to disk, then send it. Back to the room | `result` |
 
+- **Ready** (`ready` in `site.can`; older servers have neither the word nor the fields): while `phase` is `loading` and the game has said `loaded`, the
+  player has a Ready button. It sends `{"type": "ready", "runId", "ready": true}`, and with `false` takes it back. The answer is the next `state`:
+  `readied` on each of the run's `players`. It is lost when the map has to be loaded again. With `run.autoStart` the song starts by itself once everyone
+  is `readied` and connected; without it an organiser starts it as always, and `readied` only tells them. An organiser can start either way.
 - After reconnecting, say where the run stands again with `progress`.
 - `failed` can be followed by another try: `loading`, `loaded`.
 - A held song (entered, not begun) ends the same way when its run is gone altogether, because its match was deleted or the game
@@ -77,7 +81,7 @@ is. `link.expired`: ask for a new code. `unlink` is the player's own "Not you?".
 
 ## Looking around (3)
 
-`welcome.site` says what the site is called and what it has: `look`, `watch`, `manage`, `logs`, `beside`. A mod shows only those parts, and none when it
+`welcome.site` says what the site is called and what it has: `look`, `watch`, `manage`, `logs`, `beside`, `ready`. A mod shows only those parts, and none when it
 is left out. Nothing here has any part in playing a match: `state` alone decides that.
 
 - `look` says what the player has open: `home`, a `tournament`, a `match`, or null for nothing. One at a time; the newest counts. The

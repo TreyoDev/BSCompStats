@@ -78,7 +78,7 @@ export async function matchRuns(matchId: string, playerIds: string[]) {
       orderBy: { createdAt: 'desc' },
       select: {
         id: true, matchMapId: true, attempt: true, phase: true, startAt: true,
-        players: { select: { playerId: true, state: true, error: true, waived: true, counted: true, notCounted: true, deviceId: true, result: true }, orderBy: { playerId: 'asc' } },
+        players: { select: { playerId: true, state: true, error: true, waived: true, readied: true, counted: true, notCounted: true, deviceId: true, result: true }, orderBy: { playerId: 'asc' } },
       },
     }),
     gamesOf(playerIds),

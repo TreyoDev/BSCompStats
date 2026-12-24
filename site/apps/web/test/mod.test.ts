@@ -412,7 +412,7 @@ describe('the Mod tab, and TA out of sight where the mod is on', () => {
   const id = F.tournament.id as string;
   const [tab, event, settings, custom] = [`/t/${slug}/mod`, `/t/${slug}`, `/t/${slug}/settings`, `/t/${slug}/custom`];
   const nav = (html: string) => /<nav aria-label="Tournament sections"[\s\S]*?<\/nav>/.exec(html)?.[0] ?? '';
-  const set = (data: { modAllowed?: boolean; taModeDefault?: boolean; organisersPickDefault?: boolean }) => prisma.tournament.update({ where: { id }, data });
+  const set = (data: { modAllowed?: boolean; taModeDefault?: boolean; organisersPickDefault?: boolean; autoStartDefault?: boolean }) => prisma.tournament.update({ where: { id }, data });
   const tournament = () => prisma.tournament.findUniqueOrThrow({ where: { id } });
   const ticked = (html: string, name: string) => /checked=""/.test(new RegExp(`<input[^>]*name="${name}"[^>]*>`).exec(html)![0]);
   const isNewMatch = (f: Form) => f.has('teamAId') && f.has('coinFlip');
@@ -452,7 +452,7 @@ describe('the Mod tab, and TA out of sight where the mod is on', () => {
     bracketId = bracket.id;
   });
   afterAll(async () => {
-    await set({ modAllowed: true, taModeDefault: false, organisersPickDefault: false });
+    await set({ modAllowed: true, taModeDefault: false, organisersPickDefault: false, autoStartDefault: false });
     await prisma.bracket.delete({ where: { id: bracketId } });
     await prisma.match.deleteMany({ where: { id: { in: made } } });
     await prisma.modDevice.deleteMany({});
@@ -559,8 +559,8 @@ describe('the Mod tab, and TA out of sight where the mod is on', () => {
     const form = forms((await page(tab, organiser)).html).find(isPicks)!;
     await sendAs(player, tab, form, { organisersPickDefault: 'on' });
     expect((await tournament()).organisersPickDefault).toBe(false);
-    expect(await press(tab, organiser, isPicks, { organisersPickDefault: 'on' })).toContain('/mod?saved=picks');
-    expect((await tournament()).organisersPickDefault).toBe(true);
+    expect(await press(tab, organiser, isPicks, { organisersPickDefault: 'on' })).toContain('/mod?saved=matches');
+    expect(await tournament()).toMatchObject({ organisersPickDefault: true, autoStartDefault: false });
     for (const path of [event, `/t/${slug}/teams`, custom]) {
       const { html } = await page(path, organiser);
       expect(ticked(html, 'organisersPick'), path).toBe(true);
@@ -579,6 +579,36 @@ describe('the Mod tab, and TA out of sight where the mod is on', () => {
     await press(tab, organiser, isPicks);
     expect((await tournament()).organisersPickDefault).toBe(false);
     expect((await byApi(`/tournaments/${slug}/matches`, pair)).organisersPick).toBe(false);
+  });
+
+  it('keeps "Start when everyone is ready" the same way, and an organiser changes it in the match', async () => {
+    const [form] = forms((await page(tab, organiser)).html).filter(isPicks);
+    await sendAs(player, tab, form!, { autoStartDefault: 'on' });
+    expect((await tournament()).autoStartDefault).toBe(false);
+    await press(tab, organiser, isPicks, { autoStartDefault: 'on' });
+    expect(await tournament()).toMatchObject({ organisersPickDefault: false, autoStartDefault: true });
+    expect(ticked((await page(event, organiser)).html, 'autoStart')).toBe(true);
+    expect((await matchAt(await press(event, organiser, isNewMatch, pair))).autoStart).toBe(false);
+    expect((await matchAt(await press(event, organiser, isNewMatch, { ...pair, autoStart: 'on' }))).autoStart).toBe(true);
+    expect((await byApi(`/tournaments/${slug}/matches`, { ...pair, autoStart: false })).autoStart).toBe(false);
+    const match = await byApi(`/tournaments/${slug}/matches`, pair);
+    expect(match.autoStart).toBe(true);
+    // a map to be played, by someone with a game linked, for the line about it
+    await prisma.modDevice.create({ data: { playerId: Erin, keyHash: 'for-auto-start', platform: 'pc', modVersion: '0', gameVersion: '0' } });
+    const [poolMap] = await prisma.poolMap.findMany({ where: { poolId: F.pools.group }, orderBy: { order: 'asc' }, take: 1 });
+    await prisma.match.update({ where: { id: match.id }, data: { state: 'PLAYING', maps: { create: { poolMapId: poolMap!.id, order: 1, pickedById: Maroon.id, lineups: { create: { teamId: Maroon.id, slots: { create: { playerId: Erin, slot: 0 } } } } } }, actions: { create: { seq: 0, type: 'PICK', teamId: Maroon.id, poolMapId: poolMap!.id } } } });
+    const [path, isToggle] = [`/t/${slug}/match/${match.id}`, (f: Form) => f.has('matchId') && f.fields.on !== undefined];
+    const autoStart = async () => (await prisma.match.findUniqueOrThrow({ where: { id: match.id } })).autoStart;
+    const toggle = forms((await page(path, organiser)).html).find(isToggle)!;
+    await sendAs(player, path, toggle, {});
+    expect(await autoStart()).toBe(true);
+    expect(forms((await page(path, player)).html).some(isToggle)).toBe(false);
+    await press(path, organiser, isToggle);
+    expect(await autoStart()).toBe(false);
+    await press(path, organiser, isToggle);
+    expect(await autoStart()).toBe(true);
+    await press(tab, organiser, isPicks);
+    expect((await tournament()).autoStartDefault).toBe(false);
   });
 
   it('makes no match in TA mode by itself, whatever the stored default says', async () => {

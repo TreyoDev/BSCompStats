@@ -2,7 +2,7 @@
 
 import { parsePlayOrder } from '@/lib/play-order';
 import { parseTaMode } from '@/lib/ta-mode';
-import { parseOrganisersPick } from '@/lib/pick-rules';
+import { parseAutoStart, parseOrganisersPick } from '@/lib/pick-rules';
 
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
@@ -78,6 +78,7 @@ export async function createMatch(formData: FormData): Promise<void> {
     playOrder: parsePlayOrder(formData.get('playOrder')),
     taMode: parseTaMode(formData),
     organisersPick: parseOrganisersPick(formData),
+    autoStart: parseAutoStart(formData),
   });
   if ('error' in opened) failBack(back, opened.error);
 

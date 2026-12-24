@@ -287,6 +287,12 @@ sites('site-typed-wrong', open={'sites': True, 'typed': 'http:tournaments.beatsa
 sites('site-trust', open={'sites': True, 'typed': 'x', 'trust': some[2]})
 bare('site-trust-not-linked', code='K7PX4M', site=SITE, host=OURS, sites=[OURS], open={'path': [], 'sites': True, 'typed': 'example.org', 'trust': 'example.org'})
 
+# the Ready button, on a site that has it
+READY = dict(site=dict(SITE, can=SITE['can'] + ['ready']), host=OURS, sites=[OURS], busy=True)
+show('ready-to-press', picking, run=run(four(('loaded', {'readied': False}), ('loaded', {'readied': True}), ('loaded', {'readied': False}), ('downloading', {'percent': 42}))), **READY)
+show('ready-pressed', picking, run=run(four(('loaded', {'readied': True}), ('loaded', {'readied': True}), ('loaded', {'readied': False}), ('loaded', {'readied': True}))), **READY)
+show('ready-three-a-team', six, run=run([('A0', 'Erin', 'loaded', {'readied': False}), ('A1', 'Trey', 'loading', {}), ('A2', 'Mia', 'loaded', {'readied': True}), ('B0', 'Kaiden', 'waiting', {'online': False}), ('B1', 'Žofie 音', 'failed', {}), ('B2', 'Alex', 'loaded', {'readied': True})]), **READY)
+
 if os.path.exists(os.path.join(local, 'finals.json')):
     pool = []
     for m in json.load(open(os.path.join(local, 'finals.json'))):

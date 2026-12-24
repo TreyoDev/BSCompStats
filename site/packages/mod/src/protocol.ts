@@ -62,6 +62,9 @@ const progress = z.object({
   error: text(300).nullish(),
 });
 
+/** The player's Ready button, while the map is loaded and nobody has started it. `site.can` has "ready" where the server knows it. */
+const readyUp = z.object({ type: z.literal('ready'), runId: id, ready: z.boolean() });
+
 const liveNumbers = {
   /** Seconds into the song. */
   songTime: z.number(),
@@ -135,7 +138,7 @@ const doIt = z.discriminatedUnion('action', [
 ]);
 export type Act = z.infer<typeof doIt>;
 
-const simple = z.discriminatedUnion('type', [hello, linkNew, linkResume, take, unlink, ping, progress, live, result, look]);
+const simple = z.discriminatedUnion('type', [hello, linkNew, linkResume, take, unlink, ping, progress, readyUp, live, result, look]);
 export const fromGame = z.union([simple, doIt]);
 /** Every kind there is, for the tests. */
 export const GAME_TYPES = [...simple.options.map((o) => o.shape.type.value), 'act'] as const;
@@ -221,8 +224,12 @@ const run = z.object({
       error: z.string().nullable(),
       /** An organiser started without them: nobody waits for this player any more. Not sent by older servers. */
       waived: z.boolean().optional(),
+      /** They pressed Ready. Not sent by older servers. */
+      readied: z.boolean().optional(),
     }),
   ),
+  /** It starts by itself once everyone has pressed Ready. Not sent by older servers. */
+  autoStart: z.boolean().optional(),
   /** What everyone is waiting for, ready to show: "Waiting for Will to load the map". Null when nothing. */
   waitingFor: z.string().nullable(),
 });
@@ -324,7 +331,7 @@ export const fromServer = z.discriminatedUnion('type', [
   z.object({
     type: z.literal('welcome'), protocol: z.number().int(), linked: z.boolean(), time: z.number().int(),
     /** Since 3. What the site calls itself, and what it has beyond playing: a mod shows only that. Left out: nothing. */
-    site: z.object({ name: z.string().max(40), can: z.array(z.enum(['look', 'watch', 'manage', 'logs', 'beside'])) }).optional(),
+    site: z.object({ name: z.string().max(40), can: z.array(z.enum(['look', 'watch', 'manage', 'logs', 'beside', 'ready'])) }).optional(),
   }),
   /** The answer to `look`, now and at every change. */
   z.object({ type: z.literal('page'), at: look.shape.at.unwrap(), page }),

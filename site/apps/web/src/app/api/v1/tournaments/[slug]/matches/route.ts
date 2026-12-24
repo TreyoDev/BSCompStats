@@ -8,9 +8,10 @@ export const dynamic = 'force-dynamic';
 
 /**
  * Set up a match, as the "New match" form does.
- * Body: { poolId, teamAId, teamBId, coinFlip?: "A" | "B" | "RANDOM", blindLineups?, name?, scoring?, playOrder?, taMode?, organisersPick? }
+ * Body: { poolId, teamAId, teamBId, coinFlip?: "A" | "B" | "RANDOM", blindLineups?, name?, scoring?, playOrder?, taMode?, organisersPick?, autoStart? }
  * taMode: run it through TournamentAssistant; the tournament's default where left out, or false where the One Fifteen mod is on.
  * organisersPick: only organisers pick and ban; left out, the tournament's default where the mod is on, else false.
+ * autoStart: a loaded map starts by itself once every player has pressed Ready in the mod; left out, as above.
  */
 export async function POST(request: Request, { params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
@@ -26,7 +27,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ slu
     }
     fd.set('coinFlip', typeof b.coinFlip === 'string' ? (b.coinFlip as string) : 'A');
     if (b.blindLineups === true) fd.set('blindLineups', 'on');
-    for (const k of ['taMode', 'organisersPick'] as const) {
+    for (const k of ['taMode', 'organisersPick', 'autoStart'] as const) {
       if (b[k] === undefined) continue;
       if (typeof b[k] !== 'boolean') throw new ApiError(400, `"${k}" is true or false.`);
       fd.set(`${k}Shown`, 'api');

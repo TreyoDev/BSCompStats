@@ -74,7 +74,9 @@ export async function manageOf(match: LoadedMatch, account: { id: string; role: 
       const song = songs.get(r.map.poolMapId)!;
       const allowed = match.tournament.modAllowed;
       const hears = (id: string | null) => presence.hears(id);
-      if (!whyNotStart(r, allowed, false, hears)) add('start', 'Start', { runId: r.id });
+      const sitting = r.players.filter((p) => !p.waived && !p.readied).map((p) => nameOf(p.playerId, p.player.name));
+      // before anyone has pressed Ready nobody may be using it: then there is nothing to ask
+      if (!whyNotStart(r, allowed, false, hears)) add('start', 'Start', { runId: r.id }, sitting.length && sitting.length < r.players.length ? `Start now? ${sitting.join(', ')} ${sitting.length > 1 ? 'have' : 'has'} not pressed Ready.` : null);
       const late = notReady(r, true, hears);
       if (late.length && !whyNotStart(r, allowed, true, hears)) add('anyway', 'Start without them', { runId: r.id }, `Start without ${late.map((p) => nameOf(p.playerId, p.player.name)).join(', ')}? They do not play this time.`);
       add('stop', 'Stop', { runId: r.id }, r.phase === 'loading'

@@ -165,6 +165,16 @@ namespace OneFifteen.Core
         public void Take() { Log.Info("Pressed: use this game"); connection.Say(new { type = "take" }); }
         public void Unlink() { Log.Info("Pressed: unlink"); connection.Say(new { type = "unlink" }); }
 
+        /// <summary>Ready for the map, or not after all. Only while its run waits for the players, with the map there.</summary>
+        public bool ReadyUp(bool on)
+        {
+            var run = State?.run;
+            if (run == null || !run.mine || run.phase != "loading" || loaded != run.id || !State.active || !Can("ready")) return false;
+            Log.Info("Pressed: " + (on ? "ready" : "not ready"));
+            connection.Say(new { type = "ready", runId = run.id, ready = on });
+            return true;
+        }
+
         /// <summary>Opens a page, or none. Not while anything of ours is on, nor in any song.</summary>
         public bool Look(At at)
         {

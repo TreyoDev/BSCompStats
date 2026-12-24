@@ -32,7 +32,7 @@ static class Tests
     {
         examples = args[0];
         Log.Warn = s => Console.WriteLine("  warn: " + s);
-        foreach (var t in new Action[] { LogTests.Everything, BesideTests.Run, UpdateTests.Everything, WatchTests.Everything, TakenTests.Everything, Examples, ReplayFile, Rings, BigBatches, Threads, Windows, Uploads, HeldAlone, HeldForNothing, SteppedOut, LeavingSlowly, LeftUnheard, NoSound, Stale, Playing, KeyMadeAnew,
+        foreach (var t in new Action[] { LogTests.Everything, BesideTests.Run, UpdateTests.Everything, WatchTests.Everything, TakenTests.Everything, Examples, ReplayFile, Rings, BigBatches, Threads, Windows, Uploads, HeldAlone, ReadyUp, HeldForNothing, SteppedOut, LeavingSlowly, LeftUnheard, NoSound, Stale, Playing, KeyMadeAnew,
             Hosts, OldServer, Looks, OwnRunFirst, PastMaps, NotAFile, NothingInASong, PressedOnce, CaptainsTurn, Asks, KeysStayHome, Forgetting, AHundredTimes })
         {
             Console.WriteLine(t.Method.Name);
@@ -389,6 +389,31 @@ static class Tests
         s.Began(Some());
         Until(() => false, s.Tick, 600);
         Is(game.leaves == 1, "nor while playing");
+        s.Stop();
+    }
+
+    /// <summary>Ready is pressed by the player, once the map is there and only until the song is gone into.</summary>
+    static void ReadyUp()
+    {
+        var (server, game, s, _) = New(JObject.Parse("{\"name\":\"Test Site\",\"can\":[\"ready\"]}"));
+        Until(() => s.Site != null, s.Tick);
+        var run = (string)StateOf("loading")["run"]["id"];
+        server.Say(StateOf("loading"));
+        Is(Until(() => game.done != null, s.Tick) && !s.ReadyUp(true), "not before the map is there");
+        game.done(null);
+        Is(s.ReadyUp(true) && Until(() => server.Count("ready") == 1, s.Tick), "pressed");
+        var m = server.Last("ready");
+        Is((string)m["runId"] == run && (bool)m["ready"] && m.Count == 3, "as the protocol has it: " + m);
+        Is(s.ReadyUp(false) && Until(() => server.Count("ready") == 2, s.Tick) && !(bool)server.Last("ready")["ready"], "and taken back");
+        Is(game.enters == 0, "goes into nothing by itself");
+        server.Say(StateOf("entering"));
+        Is(Until(() => game.enters > 0, s.Tick) && !s.ReadyUp(true), "not any more once it is gone into");
+        s.Stop();
+        (server, game, s, _) = New();
+        server.Say(StateOf("loading"));
+        Until(() => game.done != null, s.Tick);
+        game.done(null);
+        Is(!s.ReadyUp(true), "not on a site without it");
         s.Stop();
     }
 

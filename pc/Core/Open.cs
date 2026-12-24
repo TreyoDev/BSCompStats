@@ -51,6 +51,9 @@ namespace OneFifteen.Core
     {
         void Back();
         void GoIn(); void Take(); void Unlink();
+        void ReadyUp(bool on);
+        /// <summary>The game's own player options, on the left in place of ours, or ours again.</summary>
+        void Setup();
         void Home(); void Tournament(string id); void Match(string id); void Scroll(int first);
         void Watch(); void Sound(); void Inside();
         void Choose(string map); void Press(Can what); void Yes(); void No();

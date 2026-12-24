@@ -43,6 +43,7 @@ export interface MatchView {
   taMode: boolean;
   /** Only organisers pick and ban, for both teams. */
   organisersPick: boolean;
+  autoStart: boolean;
   /**
    * TA mode: where each player's live replay can be watched while they play -
    * `liveUrl` with `{platformId}` replaced by the player's `taPlatformId ?? beatLeaderId`.
@@ -435,6 +436,7 @@ export async function loadMatch(matchId: string): Promise<MatchView | null> {
     unlisted: match.unlisted,
     taMode: match.taMode,
     organisersPick: match.organisersPick,
+    autoStart: match.autoStart,
     ta:
       match.taMode && taLink?.enabled
         ? { host: taLink.host, port: taLink.port, liveUrl: `wss://${taLink.host}:${taLink.port}/live/u/{platformId}` }

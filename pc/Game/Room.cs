@@ -81,7 +81,7 @@ namespace OneFifteen
                 float wide = 78 * SideScale, down = (80 - 80 * SideScale) / 2;
                 ProvideInitialViewControllers(
                     Sheet.Of(r => { centre = new CentreScreen(new Group(r, 0, 0), this); NoBackArrow(); }, this),
-                    Sheet.Of(r => left = new LeftScreen(new Group(r, 120 - SideGap - wide, down, SideScale), this), this),
+                    leftSheet = Sheet.Of(r => left = new LeftScreen(new Group(r, 120 - SideGap - wide, down, SideScale), this), this),
                     Sheet.Of(r => right = new RightScreen(new Group(r, SideGap, down, SideScale), this), this));
             }
             if (addedToHierarchy)
@@ -103,6 +103,8 @@ namespace OneFifteen
             Plugin.Log.Info("The room is closed");
             Deaf();
             Host.Instance.Around.Close();
+            // the game takes its own panel away with the rest, and gives us our left screen the next time
+            setup = false;
             Host.Instance.Maps.Keep(Host.Instance.Session.State?.match);
             lookedAt = null;
             left?.Ask(false);
@@ -129,10 +131,36 @@ namespace OneFifteen
 
         protected override void BackButtonWasPressed(ViewController top) => Back();
 
+        Sheet leftSheet;
+        bool setup;
+        /// <summary>
+        /// The game's own panel as in solo, with the tabs other mods have there, in place of our left screen. It keeps what is changed by itself, and
+        /// a song of ours begins with what is kept. Without modifiers: a match has none.
+        /// </summary>
+        void Options(bool on)
+        {
+            if (setup == on || leftSheet == null) return;
+            try
+            {
+                if (on)
+                {
+                    var panel = BeatSaberUI.DiContainer.Resolve<GameplaySetupViewController>();
+                    panel.Setup(false, true, true, false, PlayerSettingsPanelController.PlayerSettingsPanelLayout.Singleplayer);
+                    SetLeftScreenViewController(panel, ViewController.AnimationType.In);
+                }
+                else SetLeftScreenViewController(leftSheet, ViewController.AnimationType.Out);
+                setup = on;
+                Plugin.Log.Info(on ? "The game's settings are open" : "The game's settings are closed");
+            }
+            catch (Exception e) { Plugin.Log.Error(e); }
+        }
+
         // ---- what the buttons do
         static Around Around => Host.Instance.Around;
         public void Back() { if (!Around.Back()) BeatSaberUI.MainFlowCoordinator.DismissFlowCoordinator(this); }
         public void GoIn() => Host.Instance.Session.StepIn();
+        public void ReadyUp(bool on) => Host.Instance.Session.ReadyUp(on);
+        public void Setup() { if (setup || shown?.CanSetup == true) Options(!setup); Show(); }
         public void Take() => Host.Instance.Session.Take();
         public void Unlink() => Host.Instance.Session.Unlink();
         public void Home() => Around.Home();
@@ -213,9 +241,10 @@ namespace OneFifteen
                     site = s.Site, host = host.Sites.Host, sites = host.Sites.All, removing = host.Sites.Removing, busy = s.Busy, open = open, page = s.Page, acting = s.Acting, actError = s.ActError,
                     logs = s.Logs == null || !s.Can("logs") ? null : s.Logs.Choice ?? "ask",
                     updates = host.Updates == null ? null : host.Updates.Choice ?? "ask", version = Plugin.Version, newest = host.Updates?.Newest, ready = host.Updates?.Ready,
-                    beside = !s.Can("beside") ? null : Core.Beside.Word(Neighbours.Shown),
+                    beside = !s.Can("beside") ? null : Core.Beside.Word(Neighbours.Shown), setup = setup,
                     watch = open.watching ? host.Watcher.Now : null, sound = host.Watcher.Sound,
                 };
+                if (setup && !v.CanSetup) { Options(false); v.setup = false; }
                 if (v.Same(shown)) return;
                 shown = v;
                 // what was on another page is let go of when it is left

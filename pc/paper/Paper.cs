@@ -229,7 +229,7 @@ namespace OneFifteen
 
     sealed class Nobody : IRoom
     {
-        public void Back() { } public void GoIn() { } public void Take() { } public void Unlink() { }
+        public void Back() { } public void GoIn() { } public void Take() { } public void Unlink() { } public void ReadyUp(bool on) { } public void Setup() { }
         public void Home() { } public void Tournament(string id) { } public void Match(string id) { } public void Scroll(int first) { }
         public void Watch() { } public void Sound() { } public void Inside() { }
         public void Choose(string map) { } public void Press(Can what) { } public void Yes() { } public void No() { }
@@ -343,6 +343,9 @@ namespace OneFifteen
             Players("loading", "x", P("Trey", "loading"), P("me", "loading")); Is(Says(), "Waiting for you and Trey", "two late");
             Players("loading", "x", P("a", "failed"), P("b", "loading"), P("c", "loaded", false)); Is(Says(), "Waiting for 3 players", "three late");
             Players("loading", "x", P("a", "loaded"), P("b", "ready")); Is(Says(), "Everyone ready", "all loaded");
+            RunPlayer R(string id, bool readied) { var p = P(id, "loaded"); p.readied = readied; return p; }
+            Players("loading", "x", R("me", false), R("b", true)); Is(Says(), "Waiting for you", "one has not pressed Ready"); Is(Words.Player(R("b", false), out _), "Loaded", "not ready yet"); Is(Words.Ready(s.run), "1 of 2 ready", "how many pressed");
+            Players("loading", "x", R("a", true), R("b", true)); Is(Says(), "Everyone ready", "all pressed Ready");
             Players("entering", "x", P("a", "loaded"), P("b", "ready")); Is(Says(), "Waiting for a", "going in");
             Players("entering", "x", P("me", "entering"), P("b", "ready")); Is(Says(), "Getting ready", "going in, only this one still is");
             Players("entering", null, P("a", "loaded"), P("b", "ready")); Is(Says(), "Starting", "started without one, older server");

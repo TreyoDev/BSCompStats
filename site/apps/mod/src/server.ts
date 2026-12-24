@@ -8,7 +8,7 @@ import { WebSocketServer, type WebSocket } from 'ws';
 import { prisma } from '@bscs/db';
 import {
   advance, buildPage, buildState, createLink, deviceInSong, deviceOf, deviceSeen, fromGame, hasRunOn, keepModReplay, linkStatus, lookersOf, loadMatch, looksLikeDeviceKey, matchOf, MAX_REPLAY_BYTES,
-  MOD_CHANNEL, MOD_LIVE_CHANNEL, MOD_ONLINE_KEY, OLDEST_PROTOCOL, PageCache, pictureFor, pictureRun, playFor, press, PROTOCOL, reconcile, recordProgress, recordResult, replayWanted, tryAgain,
+  MOD_CHANNEL, MOD_LIVE_CHANNEL, MOD_ONLINE_KEY, OLDEST_PROTOCOL, PageCache, pictureFor, pictureRun, playFor, press, PROTOCOL, readyUp, reconcile, recordProgress, recordResult, replayWanted, tryAgain,
   unlinkDevice, useDevice, type Act, type Answer, type FromGame, type FromServer, type Game, type Hello, type Live, type LookAt, type MatchCache, type PictureSource, type State,
   dropOldLogs, keepLog, turnOf, looksLikeLogId, MAX_LOG_BYTES,
 } from '@bscs/mod';
@@ -346,7 +346,7 @@ export async function startServer(options: Options): Promise<{ port: number; sto
     send(c, {
       // (a game from before 3 hears exactly what it always did)
       type: 'welcome', protocol: msg.protocol >= 3 ? PROTOCOL : 2, linked: c.device !== null, time: Date.now(),
-      ...(msg.protocol >= 3 ? { site: { name: site.name.slice(0, 40), can: ['look', 'watch', 'manage', 'logs', 'beside'] } } : {}),
+      ...(msg.protocol >= 3 ? { site: { name: site.name.slice(0, 40), can: ['look', 'watch', 'manage', 'logs', 'beside', 'ready'] } } : {}),
     });
     if (!c.device) {
       if (c.hadKey) send(c, { type: 'unlinked' });
@@ -431,6 +431,12 @@ export async function startServer(options: Options): Promise<{ port: number; sto
         await unlinkDevice(id);
         log.info(`unlinked by its player: device ${id}`);
         return dropUnlinked();
+      case 'ready':
+        if (!c.active || !(await readyUp(id, playerId, msg.runId, msg.ready))) return;
+        await step();
+        await changedFor(playerId);
+        return refresh();
+
       case 'progress': {
         if (!c.active) return;
         c.held = msg.state === 'entering' || msg.state === 'ready' ? msg.runId : null;

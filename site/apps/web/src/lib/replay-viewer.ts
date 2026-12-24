@@ -54,7 +54,7 @@ export function replayHref(
     q.set('hideUI', 'true');
     q.set('autoplay', 'true');
   }
-  const settings = saberSettings(options.sabers);
-  if (settings) q.set('settings', JSON.stringify(settings));
+  // no fog: it washes the far end of some maps out (Cosmic Blaster), and the stream's overlay has none either
+  q.set('settings', JSON.stringify({ fog: false, ...saberSettings(options.sabers) }));
   return `${base}/?${q}`;
 }

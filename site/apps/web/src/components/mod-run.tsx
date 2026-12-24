@@ -1,4 +1,4 @@
-import { runMap } from '@/server/mod-actions';
+import { runMap, setAutoStart } from '@/server/mod-actions';
 import type { MatchRuns } from '@/server/mod';
 import { Badge } from './ui';
 import { ConfirmButton } from './confirm-button';
@@ -15,8 +15,11 @@ const main = 'inline-flex h-8 items-center rounded-lg bg-note-blue px-3 text-xs 
 
 /** One map of a match, in the players' games: load it for everyone, start it, stop it. For organisers. */
 export function ModRun({
-  matchMapId, mapName, attempt, lineup, playerName, runs, scoresClosed, matchOver, isNext,
+  matchId, autoStart, matchMapId, mapName, attempt, lineup, playerName, runs, scoresClosed, matchOver, isNext,
 }: {
+  matchId: string;
+  /** The match's maps start by themselves once everyone has pressed Ready. */
+  autoStart: boolean;
   matchMapId: string;
   mapName: string;
   /** The go being played: 1, or the latest replay's. */
@@ -60,6 +63,14 @@ export function ModRun({
             press('restart', 'Restart', button, `Restart ${mapName}?\n\nEveryone loads it again and plays it from the beginning. Every score of this go is taken back, typed ones too.`)}
         </span>
       </div>
+      {!scoresClosed && !matchOver && (isNext || run?.phase === 'loading') && (
+        <form action={setAutoStart} className="flex flex-wrap items-center gap-2 text-muted">
+          <input type="hidden" name="matchId" value={matchId} />
+          <input type="hidden" name="on" value={String(!autoStart)} />
+          {autoStart ? 'Starts by itself once everyone has pressed Ready in the game.' : 'You start it. Players can press Ready in the game.'}
+          <button type="submit" className="underline decoration-faint underline-offset-2 hover:text-ink">{autoStart ? 'Start it by hand' : 'Start when everyone is ready'}</button>
+        </form>
+      )}
       <ul className="grid gap-x-4 gap-y-1 sm:grid-cols-2">
         {(run && (open || run.phase === 'done') ? run.players.map((p) => p.playerId) : [...new Set(lineup)]).map((id) => {
           const p = open || run?.phase === 'done' ? run?.players.find((x) => x.playerId === id) : undefined;
@@ -72,7 +83,7 @@ export function ModRun({
               <span aria-hidden className={online ? 'text-green-300' : 'text-faint'}>●</span>
               <span className="max-w-[10rem] shrink-0 truncate font-medium">{playerName(id)}</span>
               <span className={p?.state === 'failed' || p?.notCounted || gone ? 'text-red-300' : 'text-muted'}>
-                {!online && p?.state !== 'finished' ? (runs.linked.has(id) ? 'not connected' : 'no game linked') : p ? (p.waived && open ? 'left out' : (WORDS[p.state] ?? p.state)) : 'connected'}
+                {!online && p?.state !== 'finished' ? (runs.linked.has(id) ? 'not connected' : 'no game linked') : p ? (p.waived && open ? 'left out' : (run?.phase === 'loading' && p.readied ? 'ready' : (WORDS[p.state] ?? p.state))) : 'connected'}
                 {p?.error ? `: ${p.error}` : ''}
                 {p?.notCounted ? `. Not counted: ${p.notCounted}` : ''}
                 {gone ? '. Their score was removed.' : ''}

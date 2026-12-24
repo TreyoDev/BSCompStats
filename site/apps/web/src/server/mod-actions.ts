@@ -118,17 +118,29 @@ export async function unlinkPlayerGame(formData: FormData): Promise<void> {
   revalidatePath(back);
 }
 
-/** Whether only organisers pick and ban in new matches, unless whoever sets one up says otherwise. */
-export async function setOrganisersPickDefault(formData: FormData): Promise<void> {
+/** Whether only organisers pick and ban in new matches, and whether their maps start by themselves, unless whoever sets one up says otherwise. */
+export async function setMatchDefaults(formData: FormData): Promise<void> {
   const id = String(formData.get('tournamentId'));
   const actor = await getActor(id);
   if (!actor || !can(actor, 'MANAGE_TOURNAMENT')) throw new Error('Only organisers can change this.');
   const tournament = await prisma.tournament.findUniqueOrThrow({ where: { id }, select: { slug: true, modAllowed: true } });
   // the Mod page is not there without the mod; Settings can say why
   if (!tournament.modAllowed) failBack(`/t/${tournament.slug}/settings`, NOT_ALLOWED);
-  await prisma.tournament.update({ where: { id }, data: { organisersPickDefault: formData.get('organisersPickDefault') === 'on' } });
+  await prisma.tournament.update({ where: { id }, data: { organisersPickDefault: formData.get('organisersPickDefault') === 'on', autoStartDefault: formData.get('autoStartDefault') === 'on' } });
   revalidatePath('/t', 'layout');
-  redirect(`/t/${tournament.slug}/mod?saved=picks`);
+  redirect(`/t/${tournament.slug}/mod?saved=matches`);
+}
+
+/** Whether a match's loaded maps start by themselves once everyone has pressed Ready. */
+export async function setAutoStart(formData: FormData): Promise<void> {
+  const match = await prisma.match.findUnique({ where: { id: String(formData.get('matchId')) }, select: { id: true, tournamentId: true, tournament: { select: { slug: true } } } });
+  if (!match) throw new Error('That match is gone.');
+  const actor = await getActor(match.tournamentId);
+  if (!actor || !can(actor, 'START_MAP')) throw new Error('Only organisers can change this.');
+  await prisma.match.update({ where: { id: match.id }, data: { autoStart: formData.get('on') === 'true' } });
+  await poke();
+  await announceMatchChange(match.id);
+  revalidatePath(`/t/${match.tournament.slug}/match/${match.id}`);
 }
 
 // ---- a site admin, for anyone (the Users page)

@@ -5,7 +5,8 @@ import { FINAL_STATES, OPEN_PHASES, type PlayerState, type Progress, type Result
  * A run: one start of a match map, from "load it" to everyone's result.
  *
  *   loading   every game downloads the map and gets it into memory
- *   entering  an organiser pressed Start: every game goes into the song and
+ *   entering  an organiser pressed Start, or everyone Ready where the match
+ *             starts by itself: every game goes into the song and
  *             holds it before the first note
  *   playing   `startAt` is set, once: the song begins for everyone at that moment
  *   done      nobody is playing any more
@@ -222,9 +223,18 @@ export function recordProgress(deviceId: string, playerId: string, msg: Progress
     const state: PlayerState = msg.state === 'left' && !p.run.startAt ? 'waiting' : msg.state;
     await tx.modRunPlayer.update({
       where: { runId_playerId: { runId: msg.runId, playerId } },
-      data: { state, error: state === 'failed' ? (msg.error ?? 'The map did not load.') : null, stateAt: new Date(), deviceId },
+      // whoever has to load it again presses Ready again, and so on another game
+      data: { state, error: state === 'failed' ? (msg.error ?? 'The map did not load.') : null, stateAt: new Date(), deviceId, ...(state === 'loaded' && p.deviceId === deviceId ? {} : { readied: false }) },
     });
     return true;
+  });
+}
+
+/** The player pressed Ready, or took it back. Only while their game has the map and nobody has started it. False when it changes nothing. */
+export function readyUp(deviceId: string, playerId: string, runId: string, ready: boolean): Promise<boolean> {
+  return locked(async (tx) => {
+    const { count } = await tx.modRunPlayer.updateMany({ where: { runId, playerId, deviceId, state: 'loaded', readied: !ready, run: { phase: 'loading' } }, data: { readied: ready } });
+    return count > 0;
   });
 }
 
@@ -241,7 +251,7 @@ export function reconcile(deviceId: string, playerId: string, inRunId: string | 
     for (const p of open) {
       // the map is in the memory of a game that is gone; a new one has to load it again
       const state: PlayerState = p.run.startAt && ['entering', 'ready', 'playing'].includes(p.state) ? 'lost' : 'waiting';
-      await tx.modRunPlayer.update({ where: { runId_playerId: { runId: p.runId, playerId } }, data: { state, stateAt: new Date(), error: null } });
+      await tx.modRunPlayer.update({ where: { runId_playerId: { runId: p.runId, playerId } }, data: { state, stateAt: new Date(), error: null, readied: false } });
     }
     return open.length > 0;
   });
@@ -311,12 +321,22 @@ export function recordResult(deviceId: string, playerId: string, r: Result): Pro
 }
 
 /**
- * Move open runs along: set the start time once everyone waited for is ready
- * and can hear it, and close runs that are over. Returns the matches changed.
+ * Move open runs along: send everyone into the song once all have pressed
+ * Ready, where the match starts by itself; set the start time once everyone
+ * waited for is there and can hear it; and close runs that are over. Returns the matches changed.
  */
 export function advance(isOnline: (deviceId: string | null) => boolean, now = Date.now()): Promise<string[]> {
   return locked(async (tx) => {
     const changed: string[] = [];
+    const loaded = await tx.modRun.findMany({
+      where: { phase: 'loading', matchMap: { match: { autoStart: true, state: { not: 'COMPLETE' }, tournament: { modAllowed: true } } } },
+      include: { players: true, matchMap: { select: { matchId: true } } },
+    });
+    for (const run of loaded) {
+      if (!run.players.length || !run.players.every((p) => p.waived || (p.state === 'loaded' && p.readied && isOnline(p.deviceId)))) continue;
+      await tx.modRun.update({ where: { id: run.id }, data: { phase: 'entering' } });
+      changed.push(run.matchMap.matchId);
+    }
     const runs = await tx.modRun.findMany({
       where: { phase: { in: ['entering', 'playing'] } },
       include: { players: true, matchMap: { select: { matchId: true, poolMap: { select: { leaderboard: { select: { duration: true, map: { select: { duration: true } } } } } } } } },

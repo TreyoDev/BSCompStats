@@ -599,6 +599,7 @@ describe('only organisers pick and ban', () => {
     await prisma.match.delete({ where: { id: made.json.match.id } });
     expect((await api(K.organiser!, 'POST', path, { poolId: F.pools.group, teamAId: maroon, teamBId: white, organisersPick: 'yes' })).status).toBe(400);
     expect((await api(K.organiser!, 'POST', `/api/v1/brackets/${F.bracket.id}/start`, { key: 'x', organisersPick: 1 })).status).toBe(400);
+    expect((await api(K.organiser!, 'POST', path, { poolId: F.pools.group, teamAId: maroon, teamBId: white, autoStart: 'yes' })).status).toBe(400);
   });
 });
 

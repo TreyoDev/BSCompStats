@@ -290,7 +290,7 @@ namespace OneFifteen
         readonly Badge badge;
         readonly Label by, byRight, name, facts;
         readonly PlayerRow[] rows = new PlayerRow[8];
-        readonly Push back;
+        readonly Push back, ready, notReady;
         readonly Box ring;
         readonly Touch touch;
         string shown;
@@ -304,8 +304,9 @@ namespace OneFifteen
             name = new Label(g); facts = new Label(g, Align.Left, Look.Muted);
             for (var i = 0; i < rows.Length; i++) rows[i] = new PlayerRow(g);
             back = new Push(g, "Go back in", 52, 61.6f, 56, 13, true, room.GoIn);
+            ready = new Push(g, "Ready", 5, 66.5f, 40, 9.5f, true, () => room.ReadyUp(true));
+            notReady = new Push(g, "Not ready", 5, 66.5f, 40, 9.5f, false, () => room.ReadyUp(false));
             touch = new Touch(g, 1, () => room.Choose(shown));
-            touch.At(5, 36, 40, 40);
         }
         public bool On { set => g.On = value; }
 
@@ -313,6 +314,12 @@ namespace OneFifteen
         {
             // with more than four a team only your own side fits; the others are on the left screen
             shown = m.id;
+            // the button stands under the cover, which makes room for it
+            var me = v.Readying;
+            ready.On = me?.readied == false;
+            notReady.On = me?.readied == true;
+            float side = me == null ? 40 : 28.5f, x0 = 25 - side / 2;
+            cover.At(x0, 36, side, side); touch.At(x0, 36, side, side); ring.At(x0 - 0.8f, 35.2f, side + 1.6f, side + 1.6f);
             ring.On = v.Chosen == m;
             touch.On = v.Manage != null && v.Manage.can.Any(c => c.mapId == m.id);
             var players = v.Scene == Scene.Run ? v.Run.players : new List<RunPlayer>();
@@ -440,7 +447,7 @@ namespace OneFifteen
         readonly Tile[] tiles = new Tile[12];
         readonly BigMap map;
         readonly Between between;
-        readonly Push take, matches, watch;
+        readonly Push take, matches, watch, setup;
         readonly Pages pages;
 
         public CentreScreen(Group on, IRoom room)
@@ -451,6 +458,7 @@ namespace OneFifteen
             // under Back: beside it there is no room next to a long team name
             matches = new Push(g, "Matches", 5, 17.4f, 20, 9, false, room.Home);
             watch = new Push(g, "Watch", 5, 17.4f, 20, 9, true, room.Watch);
+            setup = new Push(g, "Settings", 135, 17.4f, 20, 9, false, room.Setup);
             logo = new Art(g, "logo", 0, 0, 0, 0);
             wordmark = new Art(g, "wordmark", 37, 7.6f, 36.7f, 5.8f);
             head = new Head(g, false); over = new Head(g, true);
@@ -489,6 +497,7 @@ namespace OneFifteen
             panel.On = back.On = !low;
             matches.On = v.CanLook && !page;
             watch.On = match && (v.CanWatch || v.Play != null);
+            setup.On = v.CanSetup;
             lost.On = !v.connected && !low && scene != Scene.Connecting && scene != Scene.TooOld;
             // the arrows of a long list are where it stands else
             lost.At(page ? -50.5f : 0, page ? 1.5f : 0);
@@ -498,7 +507,7 @@ namespace OneFifteen
             logo.On = !low && scene != Scene.Tournament && (!match || !lost.On);
             head.On = match && scene != Scene.Over;
             over.On = scene == Scene.Over;
-            if (match) (scene == Scene.Over ? over : head).Show(sides, v.Mine, lost.On, matches.On || watch.On);
+            if (match) (scene == Scene.Over ? over : head).Show(sides, v.Mine, lost.On, matches.On || watch.On || setup.On);
             code.On = scene == Scene.Code || scene == Scene.Asked || (scene == Scene.Connecting && !v.linked);
             status.On = !code.On && !page;
             me.On = scene == Scene.NoMatch;
@@ -512,7 +521,7 @@ namespace OneFifteen
             if (match)
             {
                 // as wide as the button beside it leaves it, and still in the middle
-                float left = matches.On || watch.On ? 27 : 2, wide = 160 - 2 * left;
+                float left = matches.On || watch.On || setup.On ? 27 : 2, wide = 160 - 2 * left;
                 if (scene == Scene.Over) status.At(2, 35.5f, 156, 12, 11, 5.5f);
                 else if (two) status.At(left, 19.6f, wide, 9, 8, 5);
                 else status.At(left, 22, wide, 11, 9.5f, 5);
