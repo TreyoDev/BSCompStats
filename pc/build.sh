@@ -9,7 +9,7 @@ done
 for n in 0Harmony Newtonsoft.Json System.IO.Compression System.IO.Compression.FileSystem netstandard Hive.Versioning; do [ -f "$GAME/Libs/$n.dll" ] && refs+=("-r:$GAME/Libs/$n.dll"); done
 for n in BSML SongCore; do refs+=("-r:$GAME/Plugins/$n.dll"); done
 art=(); for p in Game/art/*.png; do art+=("-res:$p,OneFifteen.$(basename "$p")"); done
-csc -nologo -noconfig -nostdlib -target:library -optimize+ -debug:portable -langversion:9 -nowarn:1701,1702,1705 -out:"$out/Plugins/OneFifteen.dll" "${refs[@]}" \
+csc -pathmap:"$(realpath ..)"=. -nologo -noconfig -nostdlib -target:library -optimize+ -debug:portable -langversion:9 -nowarn:1701,1702,1705 -out:"$out/Plugins/OneFifteen.dll" "${refs[@]}" \
   -res:Game/manifest.json,OneFifteen.manifest.json "${art[@]}" \
   Core/*.cs Game/*.cs 2>&1 | grep -v mono_thread | sort -u || true
 [ "${PIPESTATUS[0]:-0}" = 0 ]; ls -la "$out/Plugins/OneFifteen.dll"

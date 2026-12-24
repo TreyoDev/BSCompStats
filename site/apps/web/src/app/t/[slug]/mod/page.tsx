@@ -99,7 +99,10 @@ export default async function ModPage({ params, searchParams }: { params: Promis
 
       <Panel title="How a player gets started">
         <ol className="list-decimal space-y-1.5 pl-5 text-sm">
-          <li>Install the One Fifteen mod.</li>
+          <li>
+            Install the <a href="https://github.com/TreyoDev/one-fifteen/releases/latest" className="underline decoration-faint underline-offset-2 hover:decoration-ink">One Fifteen mod</a>, for PC or Quest.
+            It can update itself after that, if the player says yes.
+          </li>
           <li>Open One Fifteen in Beat Saber&apos;s menu. It shows a code.</li>
           <li>
             Sign in on this site and type the code under <a href="/account/game" className="underline decoration-faint underline-offset-2 hover:decoration-ink">Your game</a>, at the top.

@@ -4,6 +4,17 @@ Runs Beat Saber tournaments: a website for organisers and players, and a mod for
 
 It started as a stats site for the MSU Beat Saber league. It runs at [bs.treyo.dev](https://bs.treyo.dev).
 
+## Getting the mod
+
+Take it from [the newest release](https://github.com/TreyoDev/one-fifteen/releases/latest). Both are for Beat Saber 1.40.8.
+
+- **PC:** unpack the zip into your Beat Saber folder. You also need BSIPA, BeatSaberMarkupLanguage and SongCore.
+- **Quest:** install the qmod with your mod manager. It brings what it needs.
+
+Then open One Fifteen in the game's menu. It shows a code: type it on the site under Your game.
+
+The mod asks once whether it may update itself. If you say no, it only tells you when there is a newer version.
+
 ## How a match goes
 
 1. The organiser sets up teams, map pools and matches on the site.
@@ -32,4 +43,4 @@ The stream overlay is its own repo: [BSOverlayKit](https://github.com/TreyoDev/B
 - **PC:** `GAME="/path/to/Beat Saber" pc/build.sh`. Needs mono and a modded game with BSML and SongCore.
 - **Quest:** `quest/build.sh`. Needs cmake, ninja and Android NDK 27.
 
-Both mods are for Beat Saber 1.40.8. They are in beta, and the Quest one hasn't been tried on a headset yet.
+`release.sh` builds, signs and publishes both. The mods are in beta, and the Quest one hasn't been tried on a headset yet.
