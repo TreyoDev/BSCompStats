@@ -147,6 +147,7 @@ static void TestGameExamples(const fs::path& dir) {
     same("progress.loaded", Progress(R, "loaded"));
     same("progress.failed", Progress(R, "failed", "The map could not be downloaded."));
     same("live", Live{61.25, 402113, 431250, 118, 2, 0.93f, false, false}.Json(R));
+    same("ready", ReadyUp(R, true));
     auto text = ReadFile(dir / "game.result.json");
     auto r = Result::From(text);
     Yes("a result is read back from the disk", r.has_value());

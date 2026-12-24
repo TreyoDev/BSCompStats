@@ -127,19 +127,26 @@ namespace OneFifteen {
         Badge badge{g};
         Label by{g}, byRight{g, {110, 45.6f, 45, 5.2f, 5.2f, 3.8f}, Align::Right}, name{g}, facts{g, Align::Left, Look::Muted};
         Row<PlayerRow> rows;
-        std::unique_ptr<Push> back;
+        std::unique_ptr<Push> back, ready, notReady;
         std::unique_ptr<Touch> touch;
         Text shown;
 
         BigMap(Group& on, IRoom& room) : g(on) {
             for (auto i = 0; i < 8; i++) rows.push_back(std::make_unique<PlayerRow>(g));
             back = std::make_unique<Push>(g, "Go back in", 52, 61.6f, 56, 13, true, [&room] { room.GoIn(); });
+            ready = std::make_unique<Push>(g, "Ready", 5, 66.5f, 40, 9.5f, true, [&room] { room.ReadyUp(true); });
+            notReady = std::make_unique<Push>(g, "Not ready", 5, 66.5f, 40, 9.5f, false, [&room] { room.ReadyUp(false); });
             touch = std::make_unique<Touch>(g, 1, [this, &room] { room.Choose(shown); });
-            touch->At(5, 36, 40, 40);
         }
 
         void Show(const View& v, const MatchMap& m, const Sides& sides) {
             shown = m.id;
+            // the button stands under the cover, which makes room for it
+            auto me = v.Readying();
+            ready->On(me && !*me->readied);
+            notReady->On(me && *me->readied);
+            float side = me ? 28.5f : 40, x0 = 25 - side / 2;
+            cover.At(x0, 36, side, side); touch->At(x0, 36, side, side); ring.At(x0 - 0.8f, 35.2f, side + 1.6f, side + 1.6f);
             ring.On(v.Chosen() == &m);
             touch->On(v.Offers(m.id));
             // with more than four a team only your own side fits; the others are on the left screen
@@ -255,7 +262,7 @@ namespace OneFifteen {
     struct CentreScreen::Things {
         Group& g;
         Box ground{g, 0, 0, 160, 80, Look::Panel, 4};
-        std::unique_ptr<Push> back, matches, watch;
+        std::unique_ptr<Push> back, matches, watch, setup;
         Art logo{g, "logo", 0, 0, 0, 0}, wordmark{g, "wordmark", 37, 7.6f, 36.7f, 5.8f};
         Head head{g, false}, over{g, true};
         Label status{g, Align::Center};
@@ -276,7 +283,8 @@ namespace OneFifteen {
         Things(Group& on, IRoom& room) : g(on), back(std::make_unique<Push>(g, "Back", 5, 5, 14, 11, false, [&room] { room.Back(); })),
             // under Back: beside it there is no room next to a long team name
             matches(std::make_unique<Push>(g, "Matches", 5, 17.4f, 20, 9, false, [&room] { room.Home(); })),
-            watch(std::make_unique<Push>(g, "Watch", 5, 17.4f, 20, 9, true, [&room] { room.Watch(); })) {
+            watch(std::make_unique<Push>(g, "Watch", 5, 17.4f, 20, 9, true, [&room] { room.Watch(); })),
+            setup(std::make_unique<Push>(g, "Settings", 135, 17.4f, 20, 9, false, [&room] { room.Setup(); })) {
             for (auto i = 0; i < 12; i++) tiles.push_back(std::make_unique<Tile>(g, room));
             map = std::make_unique<BigMap>(g, room);
             between = std::make_unique<Between>(g);
@@ -296,9 +304,10 @@ namespace OneFifteen {
             auto page = scene >= Scene::Typing && !match, low = scene == Scene::Watching;
             pages->Show(v, scene, now);
             ground.On(!low); back->On(!low);
-            auto looks = v.CanLook() && !page, live = match && (v.CanWatch() || v.Play()), button = looks || live;
+            auto looks = v.CanLook() && !page, live = match && (v.CanWatch() || v.Play()), sets = v.CanSetup(), button = looks || live || sets;
             matches->On(looks);
             watch->On(live);
+            setup->On(sets);
             auto gone = !v.connected && !low && scene != Scene::Connecting && scene != Scene::TooOld;
             lost->On(gone);
             // the arrows of a long list are where it stands else

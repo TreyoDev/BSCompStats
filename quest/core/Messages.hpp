@@ -40,12 +40,14 @@ namespace OneFifteen::Core {
         const Team* TeamOf(const MaybeText& id) const;
         const MatchMap* MapOf(const MaybeText& id) const;
     };
-    struct RunPlayer : Named { Text teamId, state; MaybeText error; bool online = false; std::optional<int64_t> percent; /* started without them; older servers do not say */ std::optional<bool> waived; };
+    struct RunPlayer : Named { Text teamId, state; MaybeText error; bool online = false; std::optional<int64_t> percent; /* started without them; older servers do not say */ std::optional<bool> waived; /* has pressed Ready, once the map is there; none: an older server, which knows of no such button */ std::optional<bool> readied; };
     struct Run {
         Text id, mapId, hash, difficulty, mode, phase;
         MaybeText waitingFor;
         int attempt = 0;
         bool mine = false, enter = false, noFail = false;
+        /// It begins by itself once everyone has pressed Ready.
+        std::optional<bool> autoStart;
         std::optional<int64_t> startAt;
         std::vector<RunPlayer> players;
     };
@@ -170,6 +172,8 @@ namespace OneFifteen::Core {
     Text Look(const std::optional<At>& at);
     /// Names what was on screen when it was pressed: the run, or how many picks and bans there were.
     Text Act(const Text& id, const Text& matchId, const Can& can, int after);
+    /// Ready for the map, or not after all.
+    Text ReadyUp(const Text& runId, bool ready);
     Text Progress(const Text& runId, const char* state, const MaybeText& error = {}, std::optional<int> percent = {});
 
     // ---- watching: what the server says to a viewer

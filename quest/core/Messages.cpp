@@ -60,9 +60,10 @@ namespace OneFifteen::Core {
         n.mine = r["mine"].Yes();
         n.enter = r["enter"].Yes();
         n.noFail = r["noFail"].Yes();
+        n.autoStart = r["autoStart"].OptYes();
         n.startAt = r["startAt"].OptWhole();
         r["players"].Each([&](Read p) {
-            n.players.push_back({ReadNamed(p), p["teamId"].Text(), p["state"].Text(), p["error"].OptText(), p["online"].Yes(), p["percent"].OptWhole(), p["waived"].OptYes()});
+            n.players.push_back({ReadNamed(p), p["teamId"].Text(), p["state"].Text(), p["error"].OptText(), p["online"].Yes(), p["percent"].OptWhole(), p["waived"].OptYes(), p["readied"].OptYes()});
         });
         return n;
     }
@@ -240,6 +241,8 @@ namespace OneFifteen::Core {
         if (can.action == "pick" || can.action == "ban" || can.action == "undo") w.Put("after", after);
         return w.Done();
     }
+
+    Text ReadyUp(const Text& runId, bool ready) { return Write("ready").Put("runId", runId).Put("ready", ready).Done(); }
 
     // ------------------------------------------------------------ watching
 

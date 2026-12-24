@@ -140,11 +140,21 @@ namespace OneFifteen {
         return Last() || Next() ? Between : Pool;
     }
 
+    bool View::CanSetup() const {
+        auto s = Scene();
+        return !Away() && !open.sites && (s == Scene::NoMatch || s >= Scene::Out);
+    }
+    const RunPlayer* View::Readying() const {
+        if (Away() || !Has("ready") || Scene() != Scene::Run || !Run()->mine || Run()->phase != "loading") return nullptr;
+        for (auto& p : Run()->players) if (p.id == You() && p.state == "loaded" && p.readied) return &p;
+        return nullptr;
+    }
+
     bool View::Same(const View& v) const {
         auto site_ = site.has_value() == v.site.has_value() && (!site || (site->name == v.site->name && site->can == v.site->can));
         return !watch && !v.watch && site_ && linked == v.linked && connected == v.connected && steppedOut == v.steppedOut && tooOld == v.tooOld && code == v.code && askedBy == v.askedBy && news == v.news && state == v.state &&
             host == v.host && sites == v.sites && removing == v.removing && busy == v.busy && open == v.open && page == v.page && sound == v.sound && acting == v.acting && actError == v.actError && logs == v.logs && beside == v.beside &&
-            updates == v.updates && version == v.version && newest == v.newest && ready == v.ready;
+            updates == v.updates && version == v.version && newest == v.newest && ready == v.ready && setup == v.setup;
     }
 
     const MatchMap* View::Last() const {
@@ -256,7 +266,7 @@ namespace OneFifteen {
         if (!run.waitingFor && std::none_of(run.players.begin(), run.players.end(), [](auto& p) { return p.waived.has_value(); })) return "Starting";
         std::vector<const RunPlayer*> late;
         for (auto& p : run.players)
-            if (!p.waived.value_or(false) && (!p.online || !(p.state == "ready" || (run.phase == "loading" && p.state == "loaded")))) late.push_back(&p);
+            if (!p.waived.value_or(false) && (!p.online || !(p.state == "ready" || (run.phase == "loading" && p.state == "loaded" && p.readied.value_or(true))))) late.push_back(&p);
         if (late.empty()) return run.phase == "loading" ? "Everyone ready" : "Starting";
         // their own game is still settling: nothing they could do about it
         if (run.phase == "entering" && late.size() == 1 && late[0]->id == you && late[0]->online) return "Getting ready";
@@ -273,6 +283,7 @@ namespace OneFifteen {
         if (p.state == "finished") return "Done";
         if (!p.online || p.state == "lost") { c = Look::Warn; return "Offline"; }
         if (p.state == "downloading" && p.percent) return std::to_string(*p.percent) + "%";
+        if (p.state == "loaded" && !p.readied.value_or(true)) return "Loaded";
         if (p.state == "loaded" || p.state == "ready") { c = Look::Good; return "Ready"; }
         return p.state == "playing" ? "Playing" : p.state == "left" ? "Left" : "Loading";
     }

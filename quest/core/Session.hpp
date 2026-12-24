@@ -62,6 +62,8 @@ namespace OneFifteen::Core {
         // ---- from the screens
         void Take();
         void Unlink();
+        /// Ready for the map, or not after all. Only while its run waits for the players, with the map there.
+        bool ReadyUp(bool on);
         /// The player wants out of the held song. Once it has begun there is no way out but the end, or an organiser.
         void StepOut();
         /// The game is in place but has no sound to play: out again, and not in by itself.

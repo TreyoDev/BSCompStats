@@ -261,6 +261,8 @@ struct Pressed : IRoom {
     void GoIn() override { did = "GoIn"; }
     void Take() override { did = "Take"; }
     void Unlink() override { did = "Unlink"; }
+    void ReadyUp(bool on) override { did = on ? "ReadyUp" : "ReadyUp not"; }
+    void Setup() override { did = "Setup"; }
     void Home() override { did = "Home"; }
     void Tournament(Text id) override { did = "Tournament " + id; }
     void Match(Text id) override { did = "Match " + id; }
@@ -354,7 +356,7 @@ static View ReadView(const rapidjson::Value& v, std::optional<WatchNow>& watch) 
 /// What each word on a button does, wherever it stands. "*": what was pressed has more to say, and `Press` is an organiser's own word.
 static bool Does(const string& word, const string& did) {
     static const std::map<string, std::vector<string>> all{
-        {"Back", {"Back", "HideSites"}}, {"Send logs: on", {"AskLogs"}}, {"Send logs: off", {"AskLogs"}}, {"Opponents: scores", {"Beside"}}, {"Opponents: lanes", {"Beside"}}, {"Opponents: off", {"Beside"}}, {"Update by itself: on", {"AskUpdates"}}, {"Update by itself: off", {"AskUpdates"}}, {"Matches", {"Home"}}, {"Watch", {"Watch"}}, {"Use this game", {"Take"}}, {"Go back in", {"GoIn"}}, {"Site", {"ShowSites"}}, {"Unlink", {"Unlink"}}, {"Not you?", {""}}, {"Keep", {""}},
+        {"Back", {"Back", "HideSites"}}, {"Send logs: on", {"AskLogs"}}, {"Send logs: off", {"AskLogs"}}, {"Opponents: scores", {"Beside"}}, {"Opponents: lanes", {"Beside"}}, {"Opponents: off", {"Beside"}}, {"Update by itself: on", {"AskUpdates"}}, {"Update by itself: off", {"AskUpdates"}}, {"Matches", {"Home"}}, {"Watch", {"Watch"}}, {"Use this game", {"Take"}}, {"Go back in", {"GoIn"}}, {"Ready", {"ReadyUp"}}, {"Not ready", {"ReadyUp not"}}, {"Settings", {"Setup"}}, {"Site", {"ShowSites"}}, {"Unlink", {"Unlink"}}, {"Not you?", {""}}, {"Keep", {""}},
         {"Go in", {"Inside"}}, {"Sound on", {"Sound"}}, {"Sound off", {"Sound"}}, {"Yes", {"Yes", "Logs on", "Updates on"}}, {"No", {"No", "Logs off", "Updates off"}}, {"Delete", {"Erase"}}, {"Add", {"Typed", "Trust", "StartTyping"}}, {"Remove", {"Remove", "AskRemove *"}},
         {"Up", {"Scroll *", "ScrollSites *"}}, {"Down", {"Scroll *", "ScrollSites *"}}, {"(a row or tile)", {"Match *", "Tournament *", "Choose *", "Use *"}}};
     if (word == "Port") return did == "Type :";
@@ -483,6 +485,10 @@ static void Check() {
     runs("loading", true, {p("Trey", "loading"), p("me", "loading")}, "Waiting for you and Trey", "two late");
     runs("loading", true, {p("a", "failed"), p("b", "loading"), p("c", "loaded", false)}, "Waiting for 3 players", "three late");
     runs("loading", true, {p("a", "loaded"), p("b", "ready")}, "Everyone ready", "all loaded");
+    auto r = [&](const char* id, bool readied) { auto one = p(id, "loaded"); one.readied = readied; return one; };
+    Color c;
+    runs("loading", true, {r("me", false), r("b", true)}, "Waiting for you", "one has not pressed Ready"); Is(Words::Player(r("b", false), c), "Loaded", "not ready yet"); Is(Words::Ready(*run), "1 of 2 ready", "how many pressed");
+    runs("loading", true, {r("a", true), r("b", true)}, "Everyone ready", "all pressed Ready");
     runs("entering", true, {p("a", "loaded"), p("b", "ready")}, "Waiting for a", "going in");
     runs("entering", true, {p("me", "entering"), p("b", "ready")}, "Getting ready", "going in, only this one still is");
     runs("entering", false, {p("a", "loaded"), p("b", "ready")}, "Starting", "started without one, older server");

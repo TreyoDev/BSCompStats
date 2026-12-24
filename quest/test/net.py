@@ -360,6 +360,14 @@ def answer(s, command, ev):
     n = count(s, ev); s.tell(command); until(command, lambda: count(s, ev) > n); return last(s, ev)['ok']
 def met(m): until('met', lambda: m.of('hello')); time.sleep(.1)
 
+# Ready is pressed by the player, once the map is there and only until the song is gone into
+def ready(on): return answer(s, 'ready ' + on, 'readied')
+r = Site(['ready']); s = Sim(good, r, loadMs=700); met(r); r.state('loading'); time.sleep(.2); check('not before the map is there', not r.says('loaded') and not ready('on'))
+until('loaded', lambda: r.says('loaded')); check('pressed', ready('on')); until('said', lambda: r.of('ready')); check('as the protocol has it', r.of('ready') == [{'type': 'ready', 'runId': R, 'ready': True}], r.of('ready'))
+check('and taken back', ready('off')); until('said', lambda: len(r.of('ready')) == 2); check('as not ready', r.of('ready')[1]['ready'] is False and not s.has('entered'))
+r.state('entering'); until('in the song', lambda: s.has('entered')); check('not any more once it is gone into', not ready('on') and len(r.of('ready')) == 2); s.end()
+r = Site(); s = Sim(good, r); met(r); r.state('loading'); until('loaded', lambda: r.says('loaded')); check('not on a site without it', not ready('on') and not r.of('ready')); s.end()
+
 # pages: only the one that was asked for, asked again after a drop
 m = Site(); s = Sim(good, m); met(m)
 check('home', answer(s, 'look home', 'look')); until('asked', lambda: m.of('look')); check('for home', m.of('look')[0]['at'] == {'page': 'home'})

@@ -97,11 +97,12 @@ static void Put(Write& w, const std::optional<Run>& r) {
     for (auto& p : r->players) {
         w.Open(nullptr).Put("id", p.id).Put("name", p.name).Put("teamId", p.teamId).Put("state", p.state).Put("online", p.online);
         OrNull(w, "percent", p.percent); OrNull(w, "error", p.error);
-        w.Put("waived", p.waived);
+        w.Put("waived", p.waived).Put("readied", p.readied);
         w.Close();
     }
     w.CloseList();
     OrNull(w, "waitingFor", r->waitingFor);
+    w.Put("autoStart", r->autoStart);
     w.Close();
 }
 
@@ -492,6 +493,7 @@ int main(int argc, char** argv) {
             else if (word == "stepout") session.StepOut();
             else if (word == "stepin") session.StepIn();
             else if (word == "unlink") session.Unlink();
+            else if (word == "ready") Out(Write().Put("ev", "readied").Put("ok", session.ReadyUp(one == "on")).Done());
             else if (word == "raw" && a != string::npos) session.Line().Say(c.substr(a + 1));
             // look home, look tournament <id>, look match <id>, look nothing
             else if (word == "look") Out(Write().Put("ev", "look").Put("ok", session.Look(one == "nothing" ? std::nullopt : std::optional(At{one, two}))).Done());

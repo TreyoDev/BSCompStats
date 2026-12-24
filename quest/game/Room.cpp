@@ -3,7 +3,9 @@
 #include "../core/Beside.hpp"
 #include "Game.hpp"
 #include "../look/Screens.hpp"
+#include "GlobalNamespace/GameplaySetupViewController.hpp"
 #include "GlobalNamespace/MainFlowCoordinator.hpp"
+#include "GlobalNamespace/PlayerSettingsPanelController.hpp"
 #include "HMUI/FlowCoordinator.hpp"
 #include "HMUI/ImageView.hpp"
 #include "HMUI/ScreenSystem.hpp"
@@ -53,6 +55,9 @@ namespace OneFifteen {
         std::unique_ptr<On<LeftScreen>> left;
         std::unique_ptr<On<RightScreen>> right;
         SafePtrUnity<RoomFlow> flow;
+        SafePtrUnity<Sheet> leftSheet;
+        /// The game's own player options are there in its place.
+        bool setup = false;
         SafePtrUnity<HMUI::ImageView> bar;
         SafePtr<BSML::MenuButton> button;
         UnityEngine::UI::Button* marked = nullptr;
@@ -72,6 +77,22 @@ namespace OneFifteen {
     // The side screens are 120 units wide, but the outer half of that is out of sight for someone who looks ahead.
     static constexpr float SideScale = 0.75f, SideGap = 2.5f;
 
+    /// The game's own panel as in solo, with the tabs other mods have there, in place of our left screen. It keeps what is changed by itself, and
+    /// a song of ours begins with what is kept. Without modifiers: a match has none.
+    static void Options(bool on) {
+        if (room.setup == on || !room.flow || !room.leftSheet) return;
+        Safely("The game's settings", [&] {
+            if (on) {
+                using namespace GlobalNamespace;
+                auto panel = Need<GameplaySetupViewController*>(BSML::Helpers::GetDiContainer());
+                panel->Setup(false, true, true, false, PlayerSettingsPanelController_PlayerSettingsPanelLayout::Singleplayer);
+                room.flow->SetLeftScreenViewController(panel, HMUI::ViewController::AnimationType::In);
+            } else room.flow->SetLeftScreenViewController(room.leftSheet.ptr(), HMUI::ViewController::AnimationType::Out);
+            room.setup = on;
+            Log.info("{}", on ? "The game's settings are open" : "The game's settings are closed");
+        });
+    }
+
     /// What the buttons do.
     struct Buttons : IRoom {
         static Core::Session& S() { return Game::Instance->Session(); }
@@ -80,6 +101,11 @@ namespace OneFifteen {
         void GoIn() override { S().StepIn(); }
         void Take() override { S().Take(); }
         void Unlink() override { S().Unlink(); }
+        void ReadyUp(bool on) override { S().ReadyUp(on); }
+        void Setup() override {
+            if (room.setup || (room.shown && room.shown->CanSetup())) Options(!room.setup);
+            ShowRoom();
+        }
         void Home() override { A().Home(); }
         void Tournament(Text id) override { A().Tournament(id); }
         void Match(Text id) override { A().Match(id); }
@@ -165,7 +191,9 @@ namespace OneFifteen {
                     s->which = which;
                     return s;
                 };
-                ProvideInitialViewControllers(sheet(Sheet::Centre), sheet(Sheet::Left), sheet(Sheet::Right), nullptr, nullptr);
+                auto left = sheet(Sheet::Left);
+                room.leftSheet = left;
+                ProvideInitialViewControllers(sheet(Sheet::Centre), left, sheet(Sheet::Right), nullptr, nullptr);
             }
             if (!addedToHierarchy) return;
             room.open = true;
@@ -180,6 +208,8 @@ namespace OneFifteen {
     static void Shut() {
         if (room.open) Log.info("The room is closed");
         room.open = false;
+        // the game takes its own panel away with the rest, and gives us our left screen the next time
+        room.setup = false;
         Safely("Leaving the pages", [] {
             Game::Instance->around.Close();
             Game::Instance->maps.Keep({Own()});
@@ -216,6 +246,11 @@ namespace OneFifteen {
             if (u.Can()) v.updates = u.Choice().value_or("ask");
             v.version = u.Version(); v.newest = u.Newest(); v.ready = u.Ready();
             v.watch = v.open.watching ? g.watcher.Now() : nullptr; v.sound = g.watcher.Sound();
+            v.setup = room.setup;
+            if (room.setup && !v.CanSetup()) {
+                Options(false);
+                v.setup = false;
+            }
             if (!again && room.shown && v.Same(*room.shown)) return;
             room.shown = v;
             // what was on another page is let go of when it is left
@@ -258,7 +293,7 @@ namespace OneFifteen {
         Log.info("Pressed: One Fifteen, in the menu");
         if (!Game::Instance) return Log.warn("Not ready yet");
         if (!room.flow) {
-            room.open = false;
+            room.open = room.setup = false;
             room.centre.reset();
             room.left.reset();
             room.right.reset();

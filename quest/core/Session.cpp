@@ -62,6 +62,12 @@ namespace OneFifteen::Core {
 
     void Session::Take() { Log::Info("Pressed: use this game"); connection.Say(Write("take").Done()); }
     void Session::Unlink() { Log::Info("Pressed: unlink"); connection.Say(Write("unlink").Done()); }
+    bool Session::ReadyUp(bool on) {
+        if (!OwnRun() || state->run->phase != "loading" || loaded != state->run->id || !state->active || !Can("ready")) return false;
+        Log::Info(on ? "Pressed: ready" : "Pressed: not ready");
+        connection.Say(Core::ReadyUp(state->run->id, on));
+        return true;
+    }
 
     MaybeText Session::Logs() const {
         if (!MayLog()) return {};

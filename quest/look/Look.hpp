@@ -81,6 +81,8 @@ namespace OneFifteen {
         MaybeText logs;
         /// Whether the others are shown beside the player while they play: "off", "scores" or "lanes". None: this site cannot.
         MaybeText beside;
+        /// The game's own player options are on the left.
+        bool setup = false;
         /// Whether this mod updates itself: "ask" (never answered), "off" or "on". None: it cannot.
         MaybeText updates;
         /// This one, a newer one there is, and the one the next start will have.
@@ -109,6 +111,10 @@ namespace OneFifteen {
         /// The press that is asked about, as the page has it now: who is late, for one, may have changed since. Null when it is not there any more.
         const Core::Can* Asked() const;
         bool CanLook() const { return linked && !tooOld && Has("look") && !busy && !Away(); }
+        /// The game's player options can be changed: in the player's own match, or with none, and for as long as no song has begun.
+        bool CanSetup() const;
+        /// The player in the run that waits for its players, with the map there: Ready can be pressed, or taken back. Null: it cannot.
+        const Core::RunPlayer* Readying() const;
         bool CanWatch() const { return Away() && page && page->match && Has("watch") && !busy && page->run && page->run->phase == "playing"; }
 
         /// The match that is open as if it were the player's own, so that the same screens show it.
@@ -180,6 +186,9 @@ namespace OneFifteen {
         // texts and the like are copies: a press changes what the screens hold
         virtual void Back() = 0;
         virtual void GoIn() = 0; virtual void Take() = 0; virtual void Unlink() = 0;
+        virtual void ReadyUp(bool on) = 0;
+        /// The game's own player options, on the left in place of ours, or ours again.
+        virtual void Setup() = 0;
         virtual void Home() = 0; virtual void Tournament(Text id) = 0; virtual void Match(Text id) = 0; virtual void Scroll(int first) = 0;
         virtual void Watch() = 0; virtual void Sound() = 0; virtual void Inside() = 0;
         virtual void Choose(Text map) = 0; virtual void Press(Core::Can what) = 0; virtual void Yes() = 0; virtual void No() = 0;
