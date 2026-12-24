@@ -1,5 +1,6 @@
 using System;
 using System.Collections;
+using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -21,15 +22,17 @@ namespace OneFifteen
         public Maps Maps { get; private set; }
         public Watcher Watcher { get; private set; }
         public Around Around { get; private set; }
+        public Updates Updates { get; private set; }
         /// <summary>A picture more is there.</summary>
         public event Action PictureCame;
         UserInfo user;
-        volatile bool started;
+        volatile bool started, updated;
         Song song;
         GameScenesManager scenes;
 
         /// <param name="instead">For testing: another address for our own site.</param>
-        public void Begin(string dir, Uri instead)
+        /// <param name="file">The mod's own.</param>
+        public void Begin(string dir, Uri instead, string file)
         {
             Instance = this;
             var version = UnityGame.GameVersion.ToString();
@@ -42,6 +45,12 @@ namespace OneFifteen
             Watcher = new Watcher(() => Session.Server, () => Session.Store.Key, () => Session.Page?.match);
             Around = new Around(Sites, Watcher.Begin, Watcher.End);
             Watcher.Finished += Around.Watched;
+            // the loader puts what lies in Pending in its place before anything is loaded
+            var own = Path.GetFileName(file ?? "");
+            if (own.EndsWith(".dll", StringComparison.OrdinalIgnoreCase))
+                Updates = Around.Updates = new Updates(dir, Path.Combine(UnityGame.InstallPath, "IPA", "Pending", "Plugins", own), Plugin.Version, "pc " + version.Split('_')[0],
+                    instead == null ? new Uri(Updates.Home) : new UriBuilder(instead) { Scheme = "http", Path = "/releases/" }.Uri);
+            if (Updates != null) Updates.Changed += () => updated = true;
             Sites.Moved += Moved;
             Moved();
             SceneManager.activeSceneChanged += (from, to) => { inGameCore = to.name == "GameCore"; if (inGameCore) visit = Theatre.On; };
@@ -80,10 +89,11 @@ namespace OneFifteen
             Told.Machine();
             started = true;
             Session.Start();
+            Updates?.Start();
         }
 
         void OnApplicationQuit() => Quit();
-        public void Quit() { try { Watcher?.End(); } finally { Sites?.Stop(); } }
+        public void Quit() { try { Watcher?.End(); } finally { Updates?.Stop(); Sites?.Stop(); } }
 
         // after the game has moved everything for this frame: what is taken down is what is seen
         void LateUpdate()
@@ -98,6 +108,8 @@ namespace OneFifteen
             try
             {
                 Sites.Tick();
+                if (updated) { updated = false; PictureCame?.Invoke(); }
+                Updates?.Allow(!inGameCore && song == null && !Session.Busy && !Around.Now.watching);
                 song?.Tick();
             }
             catch (Exception e) { Plugin.Log.Error(e); }

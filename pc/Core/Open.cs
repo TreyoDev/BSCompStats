@@ -34,6 +34,8 @@ namespace OneFifteen.Core
 
         /// <summary>The question whether the player's logs may be sent is open.</summary>
         public bool log;
+        /// <summary>The question whether this mod may update itself is open.</summary>
+        public bool update;
 
         /// <summary>For mapFor.</summary>
         public static string For(Page p) => p?.manage == null ? null : p.manage.after + " " + p.run?.id;
@@ -54,7 +56,8 @@ namespace OneFifteen.Core
         void ShowSites(bool on); void ScrollSites(int first); void Use(string host); void AskRemove(string host); void Remove();
         void StartTyping(); void Type(string what); void Erase(); void Typed(); void Trust();
         void AskLogs(); void Logs(bool on);
-        /// <summary>The others beside the player while they play: on or off.</summary>
+        void AskUpdates(); void Updates(bool on);
+        /// <summary>The others beside the player while they play: off, scores or lanes.</summary>
         void Beside();
     }
 }

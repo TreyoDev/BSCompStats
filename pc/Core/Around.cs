@@ -14,6 +14,8 @@ namespace OneFifteen.Core
         readonly Action<string, MatchMap> watch;
         readonly Action unwatch;
         Session session;
+        /// <summary>Null: this mod does not update itself.</summary>
+        public Updates Updates;
         public Open Now { get; private set; } = new Open();
         public event Action Changed;
 
@@ -157,12 +159,27 @@ namespace OneFifteen.Core
             Set(o => o.log = false);
         }
 
+        // ---- whether this mod updates itself: the same way
+
+        public void AskUpdates()
+        {
+            if (Updates == null) return;
+            if (Updates.Choice == "on") Update(false);
+            else if (!session.Busy) Set(o => { o.update = true; o.remove = null; o.note = null; });
+        }
+
+        public void Update(bool on)
+        {
+            Updates?.Set(on);
+            Set(o => o.update = false);
+        }
+
         // ---- sites
 
         public void ShowSites(bool on)
         {
             if (on && session.Busy) return;
-            Set(o => { o.sites = on; o.remove = o.trust = o.typed = o.note = null; o.log = false; o.firstSite = 0; });
+            Set(o => { o.sites = on; o.remove = o.trust = o.typed = o.note = null; o.log = o.update = false; o.firstSite = 0; });
         }
         public void ScrollSites(int first) => Set(o => o.firstSite = Math.Max(0, first));
         public void Use(string host)

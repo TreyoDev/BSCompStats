@@ -473,12 +473,13 @@ namespace OneFifteen
     sealed class SiteList
     {
         sealed class Row { public Group g; public Label host, use; public Push remove; public Touch touch; public string shown; }
-        readonly Group g, normal, ask, log;
+        readonly Group g, normal, ask, log, update;
         readonly Row[] rows = new Row[3];
         readonly Label note, question, place;
         readonly Push up, down, add;
         readonly Label host;
-        readonly Push sends, sendsNot, besideNot, scores, lanes;
+        readonly Push sends, sendsNot, besideNot, scores, lanes, updates, updatesNot;
+        readonly Label version;
         int first;
         public SiteList(Group on, IRoom room)
         {
@@ -490,17 +491,20 @@ namespace OneFifteen
             normal = new Group(g);
             for (var i = 0; i < rows.Length; i++)
             {
-                var r = rows[i] = new Row { g = new Group(normal, 4, 15 + i * 12.3f) };
-                new Box(r.g, 0, 0, 70, 11, Look.Card, 1.6f);
-                r.host = new Label(r.g); r.use = new Label(r.g, 3, 6.2f, 40, 4, 4, c: Look.Good); r.use.Text = "In use";
+                var r = rows[i] = new Row { g = new Group(normal, 4, 15 + i * 10.9f) };
+                new Box(r.g, 0, 0, 70, 9.8f, Look.Card, 1.6f);
+                r.host = new Label(r.g); r.use = new Label(r.g, 3, 5.4f, 40, 4, 4, c: Look.Good); r.use.Text = "In use";
                 r.touch = new Touch(r.g, 1.6f, () => room.Use(r.shown));
-                r.remove = new Push(r.g, "Remove", 50.6f, 1.2f, 18, 8.6f, false, () => room.AskRemove(r.shown));
+                r.remove = new Push(r.g, "Remove", 50.6f, 0.6f, 18, 8.6f, false, () => room.AskRemove(r.shown));
             }
-            sends = new Push(normal, "Send logs: on", 4, 53, 34, 10, true, room.AskLogs);
-            sendsNot = new Push(normal, "Send logs: off", 4, 53, 34, 10, false, room.AskLogs);
-            scores = new Push(normal, "Opponents: scores", 40, 53, 34, 10, true, room.Beside);
-            lanes = new Push(normal, "Opponents: lanes", 40, 53, 34, 10, true, room.Beside);
-            besideNot = new Push(normal, "Opponents: off", 40, 53, 34, 10, false, room.Beside);
+            sends = new Push(normal, "Send logs: on", 4, 47.6f, 34, 8, true, room.AskLogs);
+            sendsNot = new Push(normal, "Send logs: off", 4, 47.6f, 34, 8, false, room.AskLogs);
+            scores = new Push(normal, "Opponents: scores", 40, 47.6f, 34, 8, true, room.Beside);
+            lanes = new Push(normal, "Opponents: lanes", 40, 47.6f, 34, 8, true, room.Beside);
+            besideNot = new Push(normal, "Opponents: off", 40, 47.6f, 34, 8, false, room.Beside);
+            updates = new Push(normal, "Update by itself: on", 4, 56.6f, 34, 8, true, room.AskUpdates);
+            updatesNot = new Push(normal, "Update by itself: off", 4, 56.6f, 34, 8, false, room.AskUpdates);
+            version = new Label(normal, 40, 56.6f, 34, 8, 4.8f, Align.Center, Look.Muted, 3.6f);
             new Push(normal, "Back", 4, 66, 16.4f, 10, false, () => room.ShowSites(false));
             add = new Push(normal, "Add", 21.9f, 66, 16.4f, 10, false, room.StartTyping);
             up = new Push(normal, "Up", 39.8f, 66, 16.4f, 10, false, () => room.ScrollSites(first - rows.Length));
@@ -519,16 +523,30 @@ namespace OneFifteen
             for (var i = 0; i < what.Length; i++) new Label(log, 5, 30.4f + i * 5.4f, 68, 5.4f, 5, Align.Center, Look.Muted).Text = what[i];
             new Push(log, "Yes", 9, 57, 28, 11, true, () => room.Logs(true));
             new Push(log, "No", 41, 57, 28, 11, false, () => room.Logs(false));
+            // whether this mod may change itself
+            update = new Group(on);
+            new Box(update, 0, 0, 78, 80, Look.Panel, 4);
+            new Label(update, 5, 14, 68, 9, 8, Align.Center).Text = "Update by itself?";
+            what = new[] { "New versions of this mod are downloaded", "from github.com while in the menu,", "and used the next time the game starts.", "Never while you play.", "You can change this under Site." };
+            for (var i = 0; i < what.Length; i++) new Label(update, 5, 25 + i * 5.4f, 68, 5.4f, 5, Align.Center, Look.Muted).Text = what[i];
+            new Push(update, "Yes", 9, 57, 28, 11, true, () => room.Updates(true));
+            new Push(update, "No", 41, 57, 28, 11, false, () => room.Updates(false));
         }
-        public bool On { get => g.On || log.On; set { g.On = value; if (!value) log.On = false; } }
+        public bool On { get => g.On || log.On || update.On; set { g.On = value; if (!value) log.On = update.On = false; } }
 
         public void Show(View v)
         {
             log.On = v.AskLogs;
-            g.On = !log.On;
+            update.On = v.AskUpdates;
+            g.On = !log.On && !update.On;
+            if (update.On) return;
             if (log.On) { host.Text = "To " + v.host; return; }
             sends.On = v.logs == "on"; sendsNot.On = v.logs != null && v.logs != "on";
             scores.On = v.beside == "scores"; lanes.On = v.beside == "lanes"; besideNot.On = v.beside == "off";
+            updates.On = v.updates == "on"; updatesNot.On = v.updates != null && v.updates != "on";
+            version.On = v.updates != null;
+            version.Text = v.ready != null ? v.ready + " at the next start" : v.newest != null ? v.newest + " is out" : "Version " + v.version;
+            version.Color = v.ready != null ? Look.Good : v.newest != null ? Look.Ink : Look.Muted;
             normal.On = v.open.remove == null;
             ask.On = !normal.On;
             if (ask.On) question.Text = "Remove " + v.open.remove + "?";
@@ -550,10 +568,10 @@ namespace OneFifteen
                 // ours stays for good, and the one in use as long as it is
                 var fixed_ = now || r.shown == "bs.treyo.dev" || going;
                 r.remove.On = !fixed_;
-                r.host.At(3, now || going ? 1.4f : 0, fixed_ ? 64 : 46, now || going ? 5 : 11, 5.4f, 3.6f); r.host.Text = r.shown;
+                r.host.At(3, now || going ? 0.7f : 0, fixed_ ? 64 : 46, now || going ? 5 : 9.8f, 5.4f, 3.6f); r.host.Text = r.shown;
                 r.use.On = now || going; r.use.Text = going ? "Removing" : "In use"; r.use.Color = going ? Look.Warn : Look.Good;
                 r.touch.On = !now && !going;
-                r.touch.At(0, 0, fixed_ ? 70 : 49.4f, 11);
+                r.touch.At(0, 0, fixed_ ? 70 : 49.4f, 9.8f);
             }
         }
     }

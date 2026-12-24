@@ -17,6 +17,7 @@ namespace OneFifteen
         internal static Two Log;
         internal static Core.LogFile File_;
         internal static string Version;
+        static string file;
 
         [Init]
         public Plugin(IPA.Logging.Logger log, PluginMetadata meta)
@@ -25,6 +26,7 @@ namespace OneFifteen
             File_.Start();
             Log = new Two(log, File_);
             Version = meta.HVersion.ToString();
+            file = meta.File?.FullName;
             Core.Log.Info = Log.Info;
             Core.Log.Warn = Log.Warn;
             Core.Log.Error = Log.Error;
@@ -42,7 +44,7 @@ namespace OneFifteen
             new Harmony("dev.treyo.onefifteen").PatchAll(typeof(Plugin).Assembly);
             var host = new GameObject("One Fifteen");
             UnityEngine.Object.DontDestroyOnLoad(host);
-            host.AddComponent<Host>().Begin(dir, instead);
+            host.AddComponent<Host>().Begin(dir, instead, file);
         }
 
         [OnExit]

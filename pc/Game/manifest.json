@@ -3,7 +3,7 @@
   "id": "OneFifteen",
   "name": "One Fifteen",
   "author": "Treyo",
-  "version": "0.1.3",
+  "version": "0.1.0",
   "description": "Tournament matches from bs.treyo.dev, in the game.",
   "gameVersion": "1.40.8",
   "dependsOn": {
